@@ -147,12 +147,13 @@
         ".rdd/tests/role-handoff/test-preset-crlf.mjs",
         "rdd-engine/tests/test-multi-owner-routing.ps1",
         "rdd-engine/tests/test-multi-owner-routing-qa.ps1",
-        "rdd-engine/tests/test-session-reuse.ps1"
+        "rdd-engine/tests/test-session-reuse.ps1",
+        "rdd-engine/tests/test-handoff-overview-qa.ps1"
       ],
-      "activeCount": 61,
+      "activeCount": 77,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-10-20",
-      "lastChange": "2026-10-20-single-point-session-reuse"
+      "lastUpdated": "2026-11-26",
+      "lastChange": "2026-11-26-downstream-context-enhancement"
     },
     {
       "feature": "session-badges",

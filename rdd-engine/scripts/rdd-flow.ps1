@@ -382,8 +382,10 @@ function Clean-Cell {
     return ($Value -replace [regex]::Escape('`'), "" -replace '<br\s*/?>', " " -replace '\s+', " ").Trim()
 }
 
-# Markdown route-table parser — kept ONLY for `migrate`'s one-shot task.md -> task.json
-# conversion. The read side (next/start/handoff/validate/claim) never parses rows again.
+# Markdown table parser for two consumer families: `migrate`'s one-shot task.md ->
+# task.json route conversion (route rows), and the overview distilled context's
+# two fixed tables (诉求清单 / 需求索引). The route read side (next/start/handoff/
+# validate/claim) never parses routing rows again.
 function Parse-MarkdownTable {
     param(
         [string[]]$Lines,
@@ -758,16 +760,240 @@ function Get-DesignSummary {
     }
 }
 
+# === Overview distilled context (requirements/overview.md live projection) ===
+# One archive-level context shared by handoff/claim per command: five fixed
+# sections + the claims table (R# rows) + the requirement index table (task id ->
+# covered R# refs) + the reverse dependency map (依赖关系 fields of the routed
+# requirement docs). Transmission-only view: never written back to the archive.
+# Absent requirements/overview.md -> $null (field-level gate: zero injection, the
+# no-overview handoff/claim output stays byte-identical).
+
+function Get-OverviewH2Section {
+    param([string]$Content, [string]$Heading)
+
+    # Exact-heading H2 extractor (the bridge's acceptance-criteria anchor family:
+    # a renamed heading is a miss -> null, never an error). The lookahead stops at
+    # the next H2 line only, so H3 subsections (### 诉求清单 etc.) stay part of
+    # their H2 parent section.
+    $match = [regex]::Match($Content, ('(?ms)^##[ \t]*' + [regex]::Escape($Heading) + '[ \t]*\r?\n(.*?)(?=^##[ \t]|\z)'))
+    if ($match.Success) { return $match.Groups[1].Value.Trim() }
+    return $null
+}
+
+function Get-OverviewH3Section {
+    param([string]$Content, [string]$Heading)
+
+    # Same family at three hashes; the lookahead must stop at ANY ##-prefixed line
+    # (## or ###), otherwise a same-level sibling (### 开放问题) would be
+    # swallowed into the section.
+    $match = [regex]::Match($Content, ('(?ms)^###[ \t]*' + [regex]::Escape($Heading) + '[ \t]*\r?\n(.*?)(?=^##|\z)'))
+    if ($match.Success) { return $match.Groups[1].Value.Trim() }
+    return $null
+}
+
+# 诉求清单 row -> {id, content, type, sourceAnchor} entry (columns per the PM
+# overview-template: # / 内容（用户确认的原意） / 类型 / 来源锚点).
+function Convert-ClaimRowToPoint {
+    param($Row)
+
+    return @{
+        id          = [string]$Row.'#'
+        content     = [string]$Row.'内容（用户确认的原意）'
+        type        = [string]$Row.'类型'
+        sourceAnchor = [string]$Row.'来源锚点'
+    }
+}
+
+# Claims table (### 诉求清单) -> R# -> point entry map.
+function Get-OverviewClaimsMap {
+    param([string]$Content)
+
+    $claimMap = @{}
+    $claimsSection = Get-OverviewH3Section -Content $Content -Heading "诉求清单"
+    if ($null -ne $claimsSection) {
+        $claimRows = Parse-MarkdownTable -Lines ($claimsSection -split "\r?\n") -RequiredHeader "内容"
+        foreach ($row in @($claimRows)) {
+            $rid = [string]$row.'#'
+            if ($rid -match '^R\d+$') { $claimMap[$rid] = (Convert-ClaimRowToPoint $row) }
+        }
+    }
+    return $claimMap
+}
+
+# Requirement index (## 需求索引) -> @{ indexMap; indexSection }: task id ->
+# 覆盖诉求 raw cell; the per-task parse happens in Get-TaskOverviewFields so a
+# malformed cell rides that task's own resolution as a warning.
+function Get-OverviewIndex {
+    param([string]$Content)
+
+    $indexMap = @{}
+    $indexSection = Get-OverviewH2Section -Content $Content -Heading "需求索引"
+    if ($null -ne $indexSection) {
+        $indexRows = Parse-MarkdownTable -Lines ($indexSection -split "\r?\n") -RequiredHeader "覆盖诉求"
+        foreach ($row in @($indexRows)) {
+            $rowId = [string]$row.'#'
+            if ($rowId -match '^\d+$') { $indexMap[[int]$rowId] = [string]$row.'覆盖诉求' }
+        }
+    }
+    return @{ indexMap = $indexMap; indexSection = $indexSection }
+}
+
+# Reverse dependency map: scanned over the DISTINCT requirement docs of the
+# routed tasks (task.json is the identity source; the first routed task
+# represents a doc shared by several tasks, orphan docs outside the route never
+# participate). Declaration parsing mirrors delivery-bridge's
+# Get-RequirementDepTaskIds (bracket stripping then 需求/#N) with the FIRST
+# bracket group kept as the note (调用上下文). Ids that do not exist as routed
+# tasks are dropped silently (soft reference).
+function Get-OverviewDependentsMap {
+    param([string]$ArchivePath, $RouteTasks)
+
+    $routeIds = @()
+    foreach ($t in @($RouteTasks)) { $routeIds += [int]$t.id }
+
+    $dependentsMap = @{}
+    $seenDocs = @{}
+    foreach ($task in @($RouteTasks)) {
+        $reqCell = Clean-Cell ([string]$task.requirement)
+        $reqPath = Resolve-ArchiveFile -ArchivePath $ArchivePath -CellValue $reqCell
+        if ($null -eq $reqPath -or -not (Test-Path -LiteralPath $reqPath -PathType Leaf)) { continue }
+        if ($seenDocs.ContainsKey($reqPath)) { continue }
+        $seenDocs[$reqPath] = $true
+
+        $reqContent = Read-TextFile $reqPath
+        $depMatch = [regex]::Match($reqContent, '(?m)^\s*-\s*\*\*依赖关系\*\*[：:]\s*(.+?)\s*$')
+        if (-not $depMatch.Success) { continue }
+
+        $field = [string]$depMatch.Groups[1].Value
+        $note = $null
+        $noteMatch = [regex]::Match($field, '[（(]([^（）()]*)[）)]')
+        if ($noteMatch.Success) { $note = $noteMatch.Groups[1].Value }
+
+        $stripped = $field
+        while ($stripped -match '[（(][^（）()]*[）)]') { $stripped = $stripped -replace '[（(][^（）()]*[）)]', '' }
+        $stripped = $stripped -replace '[（(].*$', ''
+
+        foreach ($mm in [regex]::Matches($stripped, '(?:需求|#)\s*(\d+)')) {
+            $n = [int]$mm.Groups[1].Value
+            if ($n -eq [int]$task.id) { continue }
+            if ($routeIds -notcontains $n) { continue }
+            if (-not $dependentsMap.ContainsKey($n)) { $dependentsMap[$n] = @() }
+            $entry = @{ id = [int]$task.id; title = Clean-Cell ([string]$task.title) }
+            if (-not [string]::IsNullOrWhiteSpace($note)) { $entry['note'] = $note }
+            $dependentsMap[$n] += $entry
+        }
+    }
+    return $dependentsMap
+}
+
+function Get-ArchiveOverviewContext {
+    param([string]$ArchivePath, $RouteTasks)
+
+    $overviewPath = Join-Path $ArchivePath "requirements\overview.md"
+    if (-not (Test-Path -LiteralPath $overviewPath -PathType Leaf)) { return $null }
+
+    $content = Read-TextFile $overviewPath
+    $index = Get-OverviewIndex -Content $content
+
+    return @{
+        overview = @{
+            path = (Get-RelativePath $overviewPath)
+            background = Get-OverviewH2Section -Content $content -Heading "背景"
+            index = $index.indexSection
+            constraints = Get-OverviewH2Section -Content $content -Heading "关键约束"
+            outOfScope = Get-OverviewH3Section -Content $content -Heading "范围外（明确排除）"
+            acceptance = Get-OverviewH2Section -Content $content -Heading "整体验收判据"
+        }
+        claimMap = (Get-OverviewClaimsMap -Content $content)
+        indexMap = $index.indexMap
+        dependentsMap = (Get-OverviewDependentsMap -ArchivePath $ArchivePath -RouteTasks $RouteTasks)
+    }
+}
+
+# Overview distilled fields for one resolved task (only called when the archive
+# carries overview.md): the covered R# rows filtered to THIS task (not the full
+# claims table) plus the reverse dependents. Returns @{ confirmedPoints;
+# dependents; warnings }: warnings is the per-task channel folded into the
+# top-level handoff warnings by Build-Handoff (claim drops it by design). A
+# missing index row, an empty or an unparseable 覆盖诉求 cell yields an empty
+# array and exactly one warning (edge-case 2 family); an R# without a matching
+# claims row is skipped silently (selector truth vs content source).
+function Get-TaskOverviewFields {
+    param($OverviewContext, [int]$TaskId, [string]$Title)
+
+    $confirmed = @()
+    $warning = $null
+    $rawRefs = $null
+    if ($OverviewContext.indexMap.ContainsKey($TaskId)) {
+        $rawRefs = $OverviewContext.indexMap[$TaskId]
+    }
+
+    if ($null -eq $rawRefs) {
+        $warning = "Overview index has no row for task $TaskId '$Title': confirmedPoints is empty"
+    }
+    elseif ([string]::IsNullOrWhiteSpace($rawRefs) -or $rawRefs -eq "-") {
+        $warning = "Task $TaskId '$Title' has an empty 覆盖诉求 cell in the overview index: confirmedPoints is empty"
+    }
+    else {
+        $refs = @([regex]::Matches($rawRefs, 'R\d+') | ForEach-Object { $_.Value })
+        if ($refs.Count -eq 0) {
+            $warning = "Task $TaskId '$Title' carries an unparseable 覆盖诉求 cell in the overview index: confirmedPoints is empty"
+        }
+        else {
+            foreach ($ref in $refs) {
+                if ($OverviewContext.claimMap.ContainsKey($ref)) {
+                    $confirmed += $OverviewContext.claimMap[$ref]
+                }
+            }
+        }
+    }
+
+    $dependents = @()
+    if ($OverviewContext.dependentsMap.ContainsKey($TaskId)) {
+        $dependents = @($OverviewContext.dependentsMap[$TaskId])
+    }
+
+    $warnings = @()
+    if ($warning) { $warnings = @($warning) }
+    return @{ confirmedPoints = $confirmed; dependents = $dependents; warnings = $warnings }
+}
+
+# Task entry core: the eleven stock fields (identity, routing, requirement
+# summary, design summary, involvedFiles, worker state) every resolved task
+# carries verbatim — extracted from Resolve-TaskEntry so the overview injection
+# tail keeps the function inside the code-metrics budget.
+function Build-TaskEntryBase {
+    param($Task, $Context, $Title, $Remark, $RequirementSummary, $Worker)
+
+    return @{
+        id          = if ($null -ne $Task.id) { [int]$Task.id } else { 0 }
+        title       = $Title
+        workMode    = $Context.workMode
+        routeOwner  = ((@($Task.currentOwners) | ForEach-Object { [string]$_ }) -join "+")
+        phase       = $(if ($null -ne $Task.phase -and ([string]$Task.phase) -ne "") { [string]$Task.phase } else { $null })
+        remark      = $Remark
+        requirement = $RequirementSummary
+        design      = $Context.designSummary
+        involvedFiles = @($Context.involvedFiles)
+        currentWorker = $Worker
+        running       = ($Worker.Count -gt 0)
+    }
+}
+
 # Shared single-task assembly pipeline (requirement/design summaries, workMode, involvedFiles,
 # currentWorker + running passthrough). Consumes the structured task object directly (no row
 # projection). No owner gate here: handoff (Resolve-TaskForRole) treats non-owner tasks as
 # ignored, while claim (Invoke-Claim) has its own ROLE_NOT_OWNER guard and must keep assembling
 # info for parallel-owner tasks (currentOwners=["CTO","UX"] etc.).
+# $OverviewContext (optional, from Get-ArchiveOverviewContext) attaches the task-level
+# distilled fields (confirmedPoints / dependents); the warnings channel is folded into the
+# top-level handoff warnings by Build-Handoff (claim ignores it by design).
 function Resolve-TaskEntry {
     param(
         $Task,
         [string]$ArchivePath,
-        [string]$TargetRole
+        [string]$TargetRole,
+        $OverviewContext = $null
     )
 
     $requirementCell = Clean-Cell ([string]$Task.requirement)
@@ -803,19 +1029,18 @@ function Resolve-TaskEntry {
     $requirementSummary = Get-RequirementSummary -RequirementPath $requirementPath -Content $requirementContent
     $worker = @(Convert-CurrentWorkerToArray $Task.currentWorker)
 
-    return @{ outcome = "task"; entry = @{
-        id          = if ($null -ne $Task.id) { [int]$Task.id } else { 0 }
-        title       = $title
-        workMode    = $context.workMode
-        routeOwner  = ((@($Task.currentOwners) | ForEach-Object { [string]$_ }) -join "+")
-        phase       = $(if ($null -ne $Task.phase -and ([string]$Task.phase) -ne "") { [string]$Task.phase } else { $null })
-        remark      = $remark
-        requirement = $requirementSummary
-        design      = $context.designSummary
-        involvedFiles = @($context.involvedFiles)
-        currentWorker = $worker
-        running       = ($worker.Count -gt 0)
-    }}
+    $entry = Build-TaskEntryBase -Task $Task -Context $context -Title $title -Remark $remark -RequirementSummary $requirementSummary -Worker $worker
+
+    $entryWarnings = @()
+    if ($null -ne $OverviewContext) {
+        $ovFields = Get-TaskOverviewFields -OverviewContext $OverviewContext -TaskId ([int]$entry.id) -Title $title
+        $entry.confirmedPoints = @($ovFields.confirmedPoints)
+        $entry.dependents = @($ovFields.dependents)
+        $entryWarnings = @($ovFields.warnings)
+    }
+
+    if ($entryWarnings.Count -gt 0) { return @{ outcome = "task"; entry = $entry; warnings = $entryWarnings } }
+    return @{ outcome = "task"; entry = $entry }
 }
 
 # Resolve the structured designDocs array against the archive: every listed doc resolves
@@ -891,7 +1116,8 @@ function Resolve-TaskForRole {
     param(
         $Task,
         [string]$ArchivePath,
-        [string]$TargetRole
+        [string]$TargetRole,
+        $OverviewContext = $null
     )
 
     $requirementCell = Clean-Cell ([string]$Task.requirement)
@@ -907,7 +1133,34 @@ function Resolve-TaskForRole {
         return @{ outcome = "ignored"; entry = @{ requirement = $requirementCell; reason = "currentOwner=$routeOwner" } }
     }
 
-    return (Resolve-TaskEntry -Task $Task -ArchivePath $ArchivePath -TargetRole $TargetRole)
+    return (Resolve-TaskEntry -Task $Task -ArchivePath $ArchivePath -TargetRole $TargetRole -OverviewContext $OverviewContext)
+}
+
+# Handoff instructions: the four stock lines verbatim (wording and positions
+# frozen), plus the overview appendix when the archive carries overview.md —
+# the guide line (all executor roles) and the QA-only requirement-side note
+# against the design/ ban. Append-only: a no-overview archive gets exactly the
+# stock four, byte-identical to the pre-feature output.
+function Get-HandoffInstructions {
+    param([string]$TargetRole, $OverviewContext)
+
+    $instructions = @(
+        "Use this handoff packet as the entry context.",
+        "Read only the listed requirement/design documents first.",
+        "Do not scan unrelated archive documents unless a listed dependency is missing or unclear.",
+        "Treat ignored items as out of scope for this role."
+    )
+    if ($null -ne $OverviewContext) {
+        $instructions = @($instructions) + @(
+            "overview 摘录已内联；完整文件在 $($OverviewContext.overview.path)，仅当摘录不足或与本件关系不清时查阅"
+        )
+        if ($TargetRole -eq "QA") {
+            $instructions = @($instructions) + @(
+                "QA 只能读取需求文档和项目代码，禁止读取 design/ 目录；overview 摘录属需求侧文档，不在禁读范围。"
+            )
+        }
+    }
+    return $instructions
 }
 
 function Build-Handoff {
@@ -918,14 +1171,22 @@ function Build-Handoff {
 
     $route = Get-RouteTasks -ArchivePath $ArchivePath
 
+    # One overview parse per command: the top-level block and every task's
+    # confirmedPoints/dependents share this single context (same-source
+    # consistency). $null on archives without requirements/overview.md.
+    $overviewContext = Get-ArchiveOverviewContext -ArchivePath $ArchivePath -RouteTasks $route.tasks
+
     $tasks = @()
     $ignored = @()
     $warnings = @()
 
     foreach ($task in $route.tasks) {
-        $result = Resolve-TaskForRole -Task $task -ArchivePath $ArchivePath -TargetRole $TargetRole
+        $result = Resolve-TaskForRole -Task $task -ArchivePath $ArchivePath -TargetRole $TargetRole -OverviewContext $overviewContext
         switch ($result.outcome) {
-            "task"    { $tasks += $result.entry }
+            "task"    {
+                $tasks += $result.entry
+                if ($result.warnings) { $warnings += @($result.warnings) }
+            }
             "ignored" { $ignored += $result.entry }
             "warning" { $warnings += $result.entry }
         }
@@ -945,25 +1206,20 @@ function Build-Handoff {
         $tasks = @($tasks[$TaskIndex])
     }
 
-    return @{
-        success = $true
-        data = @{
-            type = "rdd-handoff"
-            role = $TargetRole
-            archive = (Get-RelativePath $ArchivePath)
-            taskTracker = (Get-RelativePath $route.taskPath)
-            generatedAt = (Get-Date).ToString("s")
-            instructions = @(
-                "Use this handoff packet as the entry context.",
-                "Read only the listed requirement/design documents first.",
-                "Do not scan unrelated archive documents unless a listed dependency is missing or unclear.",
-                "Treat ignored items as out of scope for this role."
-            )
-            tasks = $tasks
-            ignored = $ignored
-            warnings = $warnings
-        }
+    $data = @{
+        type = "rdd-handoff"
+        role = $TargetRole
+        archive = (Get-RelativePath $ArchivePath)
+        taskTracker = (Get-RelativePath $route.taskPath)
+        generatedAt = (Get-Date).ToString("s")
+        instructions = (Get-HandoffInstructions -TargetRole $TargetRole -OverviewContext $overviewContext)
+        tasks = $tasks
+        ignored = $ignored
+        warnings = $warnings
     }
+    if ($null -ne $overviewContext) { $data.overview = $overviewContext.overview }
+
+    return @{ success = $true; data = $data }
 }
 
 function Get-RoleSkillPath {
@@ -1186,6 +1442,9 @@ function Build-StartGuide {
     $scopeLine = "请使用以下 handoff packet 作为入口上下文，只读取其中列出的需求/设计文档。"
     if ($TargetRole -eq "QA") {
         $scopeLine = "请使用以下 handoff packet 作为入口上下文；QA 只能读取需求文档和项目代码，禁止读取 design/ 目录。"
+        if ($handoff.data.ContainsKey("overview")) {
+            $scopeLine = "请使用以下 handoff packet 作为入口上下文；QA 只能读取需求文档和项目代码，禁止读取 design/ 目录；overview 摘录属需求侧文档，不在禁读范围。"
+        }
     }
 
     $promptLines = @(
@@ -1580,7 +1839,11 @@ function Invoke-Claim {
     $routeTask = Find-TaskById -Tasks $route.tasks -Id $TaskId
     if ($null -eq $routeTask) { Write-ErrorResult "TASK_NOT_FOUND" "TaskId $TaskId not found in route tasks" 1 }
 
-    $resolved = Resolve-TaskEntry -Task $routeTask -ArchivePath $ArchivePath -TargetRole $Role
+    # Same overview context as handoff (zero extra route reads — $route.tasks is
+    # already in hand). The warnings channel is intentionally dropped here: claim
+    # reports the claim state, handoff surfaces the context warnings.
+    $overviewContext = Get-ArchiveOverviewContext -ArchivePath $ArchivePath -RouteTasks $route.tasks
+    $resolved = Resolve-TaskEntry -Task $routeTask -ArchivePath $ArchivePath -TargetRole $Role -OverviewContext $overviewContext
     if ($resolved.outcome -ne "task") {
         Write-ErrorResult "TASK_NOT_CLAIMABLE" "TaskId $TaskId cannot be claimed: $($resolved.entry)" 1
     }

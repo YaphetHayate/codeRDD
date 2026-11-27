@@ -921,6 +921,286 @@
         "夹具 C：reject → 断言复用目标与计数"
       ],
       "expected": "pointer-failed（路由已落库、success=true）+ 零 session.create（防原会话晚到消费+新会话重复处理）+ reentries 不变 + stderr 手动二选一指引；垃圾主文件无 bak→no-anchor fail-soft（exit 0 不崩）；有 bak→按 bak 锚复用并续计（reentries 2→3）——advisory 边车永不阻断路由"
+    },
+    {
+      "id": "TC-185",
+      "title": "overview 块结构与六字段段提取（快照夹具）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开（handoff 输出含 data.overview 键——DEV 交付后同命令复跑自动激活；交付前记 SKIP）；hox-snap 快照夹具 = openspec 真实归档 overview.md 全文快照（LF、2026-11-26 时点）+ 3 需求件 + 3 CTO 任务 + 1 QA 探针任务",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-snap",
+        "断言 data.overview 六字段齐备（path/background/index/constraints/outOfScope/acceptance）",
+        "逐字段内容锚：background 含「团队交付门禁要求 OpenSpec 格式」；index 含三个需求件文件名；constraints 含「适配层」；outOfScope 含「双向同步」；acceptance 含「开启到归档的完整闭环」；path 含 hox-snap 与 overview.md"
+      ],
+      "expected": "六字段齐备且各取自对应固定标题段（## 背景 / ## 需求索引 / ## 关键约束 / ### 范围外（明确排除） / ## 整体验收判据）；path 锚定目录名+文件名（引擎现状输出绝对路径，绝对/相对两种形态均通过——形态由实现自由裁量）"
+    },
+    {
+      "id": "TC-190",
+      "title": "overview 段缺失或改名 → 对应字段 null 不报错",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-miss 夹具 = 快照 overview.md 删除「## 关键约束」段（程序化派生）",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-miss",
+        "断言 exit 0（不报错）",
+        "断言 overview 块仍齐备六字段且 constraints 为 null、其余字段正常提取（background 锚在）"
+      ],
+      "expected": "段缺失字段 null、其余字段照常、exit 0——固定标题提取的缺失容错（与 bridge 读 ## 整体验收判据 同款机制）；PS5.1 JSON null 反序列化映射经 machinery mock 演练验证"
+    },
+    {
+      "id": "TC-195",
+      "title": "confirmedPoints 按覆盖诉求过滤：恰 13 项、非全量、含行内容",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-snap 夹具需求索引 #1 行覆盖诉求列 = R1、R3、R4、R5、R7、R8、R9、R10、R11、R12、R17、R19、R21（13 项）",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-snap",
+        "断言 tasks[0].confirmedPoints 条目数 = 13 且 R# 集合恰等于期望集（集合等价即排除 R2/R6 等全量混入——非全量锚）",
+        "断言条目内容含诉求清单行文本（R1 锚「完整产出」、R12 锚「ADDED」）"
+      ],
+      "expected": "13 项精确集合；条目 = 诉求清单对应行（含行内容而非仅编号）；断言机构对字符串/对象两种条目形态均兼容（machinery mock 演练覆盖）"
+    },
+    {
+      "id": "TC-200",
+      "title": "覆盖诉求列空或格式异常 → confirmedPoints 空数组 + warnings",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-claims 夹具 = 定制 overview（索引 #1 行覆盖诉求列为「-」、#2 行为「RXX」格式异常）+ 2 条 CTO 任务",
+      "steps": [
+        "handoff -Role CTO -Archive hox-claims（不带 TaskId，两条任务都在包内）",
+        "断言两条 task 的 confirmedPoints 均为空数组",
+        "断言 warnings ≥ 1 条"
+      ],
+      "expected": "空/格式异常同归空数组兜底；「warnings 一条」按每异常 task 一条的口径宽松断言 ≥1（粒度差异不构成驳回依据，用例注明）"
+    },
+    {
+      "id": "TC-205",
+      "title": "dependents 反向依赖机械推导：恰含 id 2/3、title 与括号备注 note",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-snap 快照需求件 #2/#3 的依赖关系字段保真（依赖：#1（指针读取 #1 定义的配置文件路径；…）与依赖：#1（选项落到 #1 定义的配置文件与 enable/disable 命令））",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-snap：断言 tasks[0].dependents 恰含 id 2（title 锚「角色流程」、note 锚「指针读取」）与 id 3（title 锚「安装期」、note 锚「选项落到」）",
+        "handoff -TaskId 2 / -TaskId 3 对照：无依赖方 → dependents 空数组"
+      ],
+      "expected": "dependents 数组恰 2 项、id/title/note 齐备（note = 依赖关系字段括号备注）；无人依赖的 task 为空数组；note 空则省略的形态由 machinery 断言兼容"
+    },
+    {
+      "id": "TC-210",
+      "title": "依赖关系指向不存在的 task → 忽略不崩",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-dep 夹具 = 需求件 #2 声明依赖：#99（幽灵任务备注锚）",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-dep",
+        "断言 exit 0（忽略不崩）",
+        "断言 task 1 的 dependents 为空数组（不产生幽灵 dependent）"
+      ],
+      "expected": "与 promulgate 软引用语义一致：幽灵引用被静默忽略，不产生 dependent、不报错、不崩"
+    },
+    {
+      "id": "TC-215",
+      "title": "instructions 新增 overview 指引条目；QA 面保留禁读 design 并注明 overview 属需求侧",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "分两段执行：a 段（现状锚，交付前后都跑）start -Role QA prompt 保留「禁止读取 design/」；b 段（守卫组，交付后激活）handoff instructions 新条目与 QA 需求侧说明",
+      "steps": [
+        "a：start -Role QA -TaskId 4 -Archive hox-snap，断言 data.prompt 含「禁止读取 design/」（现状 Build-StartGuide scopeLine 保留）",
+        "b：handoff -Role CTO -TaskId 1 的 instructions 数组中存在含「摘录已内联」+「完整文件在」+「overview.md」的条目（AC-4 点名文案锚）",
+        "b：handoff -Role QA -TaskId 4 的 instructions 展开含「禁止读取 design/」（判据 2 口径）且含 overview + 需求侧/需求文档 锚（注明 overview 属需求侧）"
+      ],
+      "expected": "三段断言齐过：指引条目文案按 AC-4 点名原文锚定；QA 面禁读 design 语义在 handoff instructions（判据 2）与 start prompt（AC-4 scope 行）两处成立"
+    },
+    {
+      "id": "TC-220",
+      "title": "无 overview.md 归档：handoff 输出与现状逐字节一致（基线锚）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-5",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "hox-plain 夹具（无 overview.md）；基线 = 现状实现首跑捕获并内嵌（归一化 generatedAt 时间戳与一次性工作区绝对路径后逐字节比对——时间噪声归一化依据 qa-workflow 出厂自检②，路径归一化因引擎现状输出绝对路径）",
+      "steps": [
+        "handoff -Role DEV -Archive hox-plain",
+        "归一化后与内嵌基线字符串逐字节比对（首差位置报告）"
+      ],
+      "expected": "输出与现状逐字节一致：无 overview 字段、无 confirmedPoints/dependents、无新 instructions 条目——现在绿（现状即基线），DEV 交付后同命令复跑必须仍绿；基线重生成须附需求依据"
+    },
+    {
+      "id": "TC-225",
+      "title": "夹具数值面：overview 块内容行数 ≤ 60（R10 上下文预算）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-snap 快照夹具（AC-6 点名夹具 2026-11-26-openspec-one-way-sync 的快照化）；行数口径 = 六字段字符串内容按换行拆分求和（JSON 本身是 -Compress 单行，唯一有意义的「行」是蒸馏内容行——对逐段搬运与压缩蒸馏两种实现策略口径公平）",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-snap",
+        "Get-OverviewContentLineCount(data.overview) ≤ 60"
+      ],
+      "expected": "快照夹具 overview 块内容行数 ≤ 60——R10 上下文成本预算的机械可检形态"
+    },
+    {
+      "id": "TC-230",
+      "title": "审视者/编排者路径零变化：show 输出基线一致 + handoff 不写归档目录",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-7",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "hox-snap 夹具；show 基线 = 现状首跑捕获内嵌（show 输出为相对路径无时间戳，仍走归一化管道保险）；文件树 hash = 递归文件清单相对路径+SHA256",
+      "steps": [
+        "show -Archive hox-snap，归一化后与基线比对（AC-7：rdd-flow show 行为不变）",
+        "handoff -Role CTO -TaskId 1 前后各取夹具文件树 hash 并比对"
+      ],
+      "expected": "show 输出与现状一致（AUDITOR/EVAL/PLANNER 读路径不受影响）；handoff 前后文件树 hash 一致（摘录只存在于交接包，不落归档——R9）；现在绿、交付后必须仍绿"
+    },
+    {
+      "id": "TC-235",
+      "title": "现有 handoff 字段保留值不变（tasks[0] 既有 11 字段基线投影）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-8",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "hox-snap 夹具；投影 = Select-Object 固定字段集（id/title/workMode/routeOwner/phase/remark/requirement 整对象/design/involvedFiles/currentWorker/running）后 ConvertTo-Json——新增字段（confirmedPoints/dependents）不进入投影，交付前后同一锚",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-snap",
+        "tasks[0] 投影归一化后与内嵌基线逐字节比对"
+      ],
+      "expected": "需求件摘要 9 字段（path/title/description/acceptance/priority/impact/userScenario/edgeCases/dependencies）、design 摘要、involvedFiles、currentWorker、running 等既有字段值与现状一致；现在绿、交付后（新增字段旁挂）必须仍绿"
+    },
+    {
+      "id": "TC-240",
+      "title": "零改动文件锚：四角色 SKILL.md 与 overview-template.md 内容 hash 不变",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-9",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "源仓检出态；五文件 = rdd-cto/rdd-ux/rdd-dev/rdd-qa 的 SKILL.md + rdd-pm/references/overview-template.md；基线 = 现状 SHA256 锚（内容级零改动的机械实现，git 状态锚不可靠——工作区并行流共享，见 tips 多流提交边界）",
+      "steps": [
+        "逐文件计算 SHA256 与内嵌基线比对"
+      ],
+      "expected": "五文件内容 hash 与现状锚一致——包内 instructions 自解释、SKILL.md 与 overview-template.md 零改动（AC-9）；其他并行流对这五文件的任何改动也会真实触发此锚（属变更协调信号，用例注明）"
+    },
+    {
+      "id": "TC-245",
+      "title": "多 task 包（不带 TaskId）：overview 顶层单块、各 task 各自 confirmedPoints/dependents",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-snap CTO 面 3 条任务（不带 TaskId 全量包）",
+      "steps": [
+        "handoff -Role CTO -Archive hox-snap（无 TaskId）",
+        "断言 tasks 数组 3 条、data.overview 为顶层单块",
+        "断言 tasks[1] confirmedPoints = 9 项（R1,R2,R6,R8,R13,R15,R16,R21,R22）、tasks[2] = 6 项（R2,R14,R15,R18,R19,R21）、tasks[0].dependents 仍为 id 2/3"
+      ],
+      "expected": "overview 块只出一次（顶层单对象）；各 task 的 confirmedPoints 按各自索引行过滤、dependents 按各自被依赖关系推导——多 task 包不膨胀、不串档"
+    },
+    {
+      "id": "TC-250",
+      "title": "段落超长不截断（保真优先）",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-1",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开；hox-long 夹具 = overview.md 背景段程序化 100 行",
+      "steps": [
+        "handoff -Role CTO -TaskId 1 -Archive hox-long",
+        "断言 background 字段同时含「背景行 1」与「背景行 100」"
+      ],
+      "expected": "超长段保真不截断（截断会丢失末行锚）；长度约束归 PM 模板指引，不在引擎侧截断"
+    },
+    {
+      "id": "TC-255",
+      "title": "QA 包形状（整体验收判据 2）：design=null + overview 块 + instructions 含禁读 design",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "判据-2",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "守卫开（design=null 段现为现状行为可独立成立，但整条用例随守卫组激活）；hox-snap QA 探针任务 id 4（快照夹具内加挂——真实归档路由演进不可控，快照固定化，判据 2 语义不变：QA 角色的包形状）",
+      "steps": [
+        "handoff -Role QA -TaskId 4 -Archive hox-snap",
+        "断言 tasks[0].design 为 null（QA 独立性，现状行为保持）",
+        "断言 data.overview 块存在（QA 也在受众内——R6 执行类角色同一块）",
+        "断言 instructions 展开含「禁止读取 design/」（与 TC-215b QA 面同锚，双用例交叉印证）"
+      ],
+      "expected": "QA 拉到的包仍无 design 摘要但有 overview 块、instructions 含禁读 design——QA 独立性不被 overview 注入破坏（R7：overview 属需求侧）"
+    },
+    {
+      "id": "TC-260",
+      "title": "现有 handoff 测试回归面：rdd-engine/tests 既有套件全绿（批跑锚）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-8",
+      "codeRef": "rdd-engine/tests/test-handoff-overview-qa.ps1",
+      "sourceChange": "2026-11-26-downstream-context-enhancement",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "验证模式执行面（非本套件内自动断言——本套件输出 INFO 行提示）；现状证据：test-multi-owner-routing-qa.ps1 48 断言全绿（2026-11-26 本会话留证）",
+      "steps": [
+        "验证模式批跑 rdd-engine/tests 现有 handoff 相关套件（test-multi-owner-routing-qa.ps1、test-multi-owner-routing.ps1、test-session-reuse.ps1、test-handoff-gate.ps1 等）",
+        "确认全部 exit 0"
+      ],
+      "expected": "现有测试全部通过（AC-8 回归面）——先行会话已留现状绿证据，交付后回归对照"
     }
   ]
 }
