@@ -22,6 +22,11 @@
  *      for claim-carrying runs, ?run detail shape)
  *   2j. plugin-perf L2: per-run aggregation cache — TTL debounce floor,
  *      mtime-fingerprint invalidation, reference-stable reuse on hit
+ *   2l. session.create lineage identity (requirement group collapse): a
+ *      parent-bearing request creates the Session WITH `header.parentSession`
+ *      (the field the host sidebar nests by), through the host's own
+ *      composition sequence — identity branch, degraded branch, no-parent
+ *      branch, and the equivalence nail against `sessionController.create`
  *   3. engine regression (real CLI, temp fixture): claim writes the claims
  *      sidecar (with DSH_SESSION_ID when the env is set, null when not) and
  *      start writes planner.json
@@ -737,7 +742,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 {
   const { PlannerCallbackWatcher } = await import('../lib/watcher.js')
   const { readDeliveredMarkers } = await import('../lib/goaltrees.js')
-  const PLUGIN_ID = '@coderrdd/dsh-rdd-goal-tree'
+  const SOURCE_KIND = 'rdd-goal-tree' // the watcher's own MessageSourceMap entry (0.2.x: no shared 'plugin' kind)
   const tmpRoot = join(tmpdir(), `rdgt-smoke-watcher-${Date.now()}`)
   // scanRoot treats its argument as a REPO root and joins .rdd/goal-trees itself
   const runDir = join(tmpRoot, '.rdd', 'goal-trees', 'watch-run')
@@ -797,7 +802,8 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   assert.ok(sends.every(call => call.target === 'next-turn'), 'delivery targets the next-turn boundary')
   assert.ok(sends.every(call => call.wakeup === true), 'F3: delivery wakes the planner driver')
   assert.equal(appends.length, 0, 'F3: no bare inbox.append delivery path')
-  assert.ok(sends.every(call => call.message.source.kind === 'plugin' && call.message.source.plugin === PLUGIN_ID))
+  assert.ok(sends.every(call => call.message.source.kind === SOURCE_KIND && call.message.source.form === 'notice' && typeof call.message.source.summary === 'string'),
+    'every notice carries the producer-owned source kind and a notice summary')
   const ledgerText = sends[0].message.content.map(block => block.text).join('\n')
   const decisionText = sends[1].message.content.map(block => block.text).join('\n')
   assert.ok(ledgerText.includes('(ledger L1)') && ledgerText.includes('verdict=done'), 'ledger notice carries entry + verdict')
@@ -820,8 +826,8 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   // (markers wiped to force the path) — the guard marks and skips, no re-send
   rmSync(join(runDir, '.callback-delivered.json'))
   fakeAgent.inbox.nextTurn.push(
-    { source: { kind: 'plugin', plugin: PLUGIN_ID }, content: [{ type: 'text', text: 'already carrying ledger L1' }] },
-    { source: { kind: 'plugin', plugin: PLUGIN_ID }, content: [{ type: 'text', text: 'already carrying decision D2' }] },
+    { source: { kind: SOURCE_KIND }, content: [{ type: 'text', text: 'already carrying ledger L1' }] },
+    { source: { kind: SOURCE_KIND }, content: [{ type: 'text', text: 'already carrying decision D2' }] },
   )
   const third = new PlannerCallbackWatcher(ctx, true, 0, stubFactory)
   await third.scanRoot(tmpRoot)
@@ -842,7 +848,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 {
   const { PlannerCallbackWatcher } = await import('../lib/watcher.js')
   const { readDeliveredMarkers } = await import('../lib/goaltrees.js')
-  const PLUGIN_ID = '@coderrdd/dsh-rdd-goal-tree'
+  const SOURCE_KIND = 'rdd-goal-tree'
   const tmpRoot = join(tmpdir(), `rdgt-smoke-prefix-${Date.now()}`)
   const runDir = join(tmpRoot, '.rdd', 'goal-trees', 'prefix-run')
   const stateDir = join(runDir, 'state')
@@ -874,7 +880,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
         // a previous plugin life queued the L21 notice; its text naturally
         // contains '(ledger L21).' — under substring matching this ALSO
         // satisfied the pending marker 'ledger L2' (the silent skip)
-        { source: { kind: 'plugin', plugin: PLUGIN_ID }, content: [{ type: 'text', text: 'run "prefix-run" · node n1 reported by DEV — verdict=done (ledger L21).' }] },
+        { source: { kind: SOURCE_KIND }, content: [{ type: 'text', text: 'run "prefix-run" · node n1 reported by DEV — verdict=done (ledger L21).' }] },
       ],
       nextStep: [],
     },
@@ -906,7 +912,6 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 // false); a digest is a state reminder, never a durable exactly-once event.
 {
   const { PlannerCallbackWatcher } = await import('../lib/watcher.js')
-  const PLUGIN_ID = '@coderrdd/dsh-rdd-goal-tree'
   const tmpRoot = join(tmpdir(), `rdgt-smoke-digest-${Date.now()}`)
   const runDir = join(tmpRoot, '.rdd', 'goal-trees', 'digest-run')
   const stateDir = join(runDir, 'state')
@@ -938,7 +943,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
     inbox: { nextTurn: [], nextStep: [] },
     send: (message, target, wakeup) => { sends.push({ message, target, wakeup }) },
     status: 'idle',
-    session: { events: [{ time: Date.now() - 31 * 60_000 }] }, // long quiet
+    session: { ownEvents: () => [{ time: Date.now() - 31 * 60_000 }] }, // long quiet
   })
   const ctx = {
     logger: { info: () => {}, warn: () => {} },
@@ -966,7 +971,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 
   // negative 2: planner active within the quiet window -> no digest
   sends.length = 0
-  fake = quietAgent(); fake.session.events = [{ time: Date.now() - 5 * 60_000 }]
+  fake = quietAgent(); fake.session.ownEvents = () => [{ time: Date.now() - 5 * 60_000 }]
   await watcher.scanRoot(tmpRoot, true)
   assert.equal(sends.length, 0, 'recently active planner is left alone')
 
@@ -1115,6 +1120,299 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   console.log('[smoke] per-run aggregation cache (TTL debounce + fingerprint invalidation + stable reuse) OK')
 }
 
+// --- 2l. session.create lineage identity (requirement group collapse) ----------
+// The 0.2.x host create request carries no parent field, so a parent-bearing RDD
+// dispatch used to land as a top-level sidebar row: the plugin recorded the
+// requirement in its own store, but the Session HEADER — the only source the
+// sidebar's `nestByParent` nests by (`parentId ?? parentSessionId`) — carried
+// nothing. The plugin's create path now reproduces the host's own composition
+// sequence (workspace resolve → preset compose → canonical cwd →
+// `ctx.agents.create` → workspace attach) with that one field added. The cases
+// below pin the three branches and the equivalence nail that keeps the copy
+// from drifting away from `sessionController.create` (design R1).
+//
+// `sessionController.create` in the fixture is an independent encoding of the
+// host contract (`commands.ts:120-159` + `agent.ts:262-275,437-452`): the same
+// durable four facts — header cwd, header agentPreset, workspace membership —
+// plus, on the plugin path only, `parentSession`.
+{
+  const { createServer } = await import('node:http')
+  const { serveRddApi } = await import('../lib/rdd-api.js')
+  const { BadgeStore } = await import('../lib/badges.js')
+  const { LineageStore } = await import('../lib/lineage.js')
+
+  const fixtureRoot = join(tmpdir(), `rdgt-smoke-lineage-${Date.now()}`)
+  mkdirSync(fixtureRoot, { recursive: true })
+  let seq = 0
+
+  /**
+   * One self-contained world: the plugin's ctx services plus the controllers it
+   * drives, every call recorded. `sessionController.create` mirrors the host
+   * (including its use of the SAME `ctx.agents.create` registry entry) so the
+   * equivalence comparison below is real, not a restatement of the plugin.
+   */
+  const makeWorld = (options = {}) => {
+    const workspacePath = options.workspacePath ?? join(fixtureRoot, `ws-${++seq}`)
+    mkdirSync(workspacePath, { recursive: true })
+    const lineageFile = join(fixtureRoot, `lineage-${seq}.json`)
+    // `session-child-a` is itself a recorded CHILD. The engine's parent must
+    // reach the header VERBATIM: an archive's root session is routinely created
+    // from the previous requirement's session, so folding it would merge two
+    // requirements into one sidebar group (the 2026-11-27 ruling).
+    writeFileSync(lineageFile, JSON.stringify({
+      version: 1,
+      sessions: { 'session-child-a': { root: 'session-root', at: 1 } },
+    }), 'utf8')
+    const lineage = new LineageStore(lineageFile)
+    const badges = new BadgeStore(join(fixtureRoot, `badges-${seq}.json`))
+
+    const calls = { agents: [], host: [], attaches: [], mounts: [], warns: [], clusters: [], setups: [] }
+    const headers = new Map()
+    const members = new Set()
+
+    const workspace = {
+      id: 'ws-1',
+      path: workspacePath,
+      get sessionIds() { return [...members] },
+      attachSession: async (sessionId) => { members.add(sessionId); calls.attaches.push(sessionId) },
+    }
+    const workspaceRegistry = { get: id => (id === 'ws-1' ? workspace : undefined) }
+    const workspaceController = {
+      create: async () => ({ workspace: { workspaceId: 'ws-1', sessionIds: [...members] } }),
+      insertSessionBefore: async request => { calls.clusters.push(request) },
+    }
+    const presets = {
+      list: async () => [{ id: 'rdd-dev' }],
+      resolve: async id => ({ id: id ?? 'preset-default' }),
+      mount: async (agentCtx, id) => { calls.mounts.push({ id }); return { id } },
+    }
+    const agentDefaultModel = {
+      currentSelection: () => ({ provider: 'provider-x', model: 'model-y', reasoningEffort: 'high' }),
+    }
+    // NOT the identity function: a path that forgets to canonicalize the cwd is
+    // then visibly different from the host path (and from the literal nail).
+    const fsStub = {
+      resolve: async path => ({ raw: path }),
+      processPath: target => `canonical:${target.raw}`,
+    }
+    const canonical = async cwd => fsStub.processPath(await fsStub.resolve(cwd))
+
+    /** The `ctx.agents.create` registry entry: records the call, registers the header. */
+    const agentsCreate = async (request) => {
+      calls.agents.push(request)
+      if (options.invokeSetup === true) {
+        const agentCtx = { on: () => () => {} }
+        await request.setup(agentCtx)
+        calls.setups.push(agentCtx)
+      }
+      if (options.rejectParent === true && request.meta?.parentSession !== undefined) {
+        // A plugin-specific rejection: the real host's own call passes no
+        // parentSession, so the degradation target still works (which is what
+        // the degraded branch must fall back to).
+        throw new Error('registry rejected the lineage meta')
+      }
+      headers.set(request.sessionId, {
+        cwd: request.meta?.cwd,
+        agentPreset: request.meta?.agentPreset,
+        parentSession: request.meta?.parentSession,
+      })
+      return { agent: { id: request.sessionId } }
+    }
+
+    /** `sessionController.create` — the host's own create path, verbatim in shape. */
+    const hostCreate = async (request) => {
+      calls.host.push(request)
+      if (request.workspaceId !== undefined && request.cwd !== undefined) {
+        throw new Error('session.create accepts workspaceId or cwd, not both')
+      }
+      const ws = request.workspaceId === undefined ? undefined : workspaceRegistry.get(request.workspaceId)
+      const cwd = ws?.path ?? request.cwd
+      const resolvedId = (await presets.resolve(request.agentPreset)).id
+      const sessionId = request.sessionId ?? `session-host-${++seq}`
+      await agentsCreate({
+        sessionId,
+        agentOptions: agentOptionsOfFixture(),
+        meta: { cwd: await canonical(cwd), agentPreset: resolvedId },
+        setup: async (agentCtx) => { await presets.mount(agentCtx, resolvedId) },
+      })
+      if (ws !== undefined) await ws.attachSession(sessionId)
+      return { sessionId, agentPreset: resolvedId }
+    }
+
+    /** The host's live-getter model options, kept for call parity. */
+    const agentOptionsOfFixture = () => ({
+      get provider() { return agentDefaultModel.currentSelection().provider },
+      get model() { return agentDefaultModel.currentSelection().model },
+      get reasoningEffort() { return agentDefaultModel.currentSelection().reasoningEffort },
+    })
+
+    const services = {
+      sessionController: {
+        create: hostCreate,
+        rename: async request => ({ title: request.title, seq: 0 }),
+        prompt: async () => ({}),
+      },
+      workspaceController,
+      agents: { create: agentsCreate },
+      workspaceRegistry,
+      agentPresets: presets,
+      agentDefaultModel,
+      fs: fsStub,
+      sessions: { get: sessionId => (headers.has(sessionId) ? { header: headers.get(sessionId) } : undefined) },
+      logger: {
+        info: () => {},
+        warn: line => calls.warns.push(line),
+      },
+    }
+    const ctx = { get: name => services[name], logger: services.logger }
+    return { ctx, lineage, badges, calls, headers, members, workspacePath, services }
+  }
+
+  const servers = []
+  const startServer = async (world) => {
+    const server = createServer((req, res) => {
+      const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
+      void serveRddApi(req, res, world.ctx, world.badges, world.lineage, pathname).catch((error) => {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+      })
+    })
+    await new Promise(done => server.listen(0, '127.0.0.1', done))
+    servers.push(server)
+    return server
+  }
+  const rpc = async (server, method, payload) => {
+    const { port } = server.address()
+    const response = await fetch(`http://127.0.0.1:${port}/rdd-api/${method}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rpcId: 'smoke-1', method, payload }),
+    })
+    return response.json()
+  }
+
+  try {
+    // ① identity branch: the request's parent is a RECORDED CHILD, so the header
+    //    must carry the folded root — proof it is not the raw payload value.
+    {
+      const world = makeWorld({ invokeSetup: true })
+      const server = await startServer(world)
+      const body = await rpc(server, 'session.create', {
+        workspaceId: 'ws-1', agentPreset: 'rdd-dev', parentSessionId: 'session-child-a',
+      })
+      assert.equal(body.result.ok, true, 'identity create succeeds')
+      const value = body.result.value
+      assert.deepEqual(Object.keys(value).sort(), ['agentPreset', 'sessionId'],
+        'identity branch answers the host shape {sessionId, agentPreset}')
+      assert.ok(value.sessionId.startsWith('session-'), 'the plugin mints the identity (no host reuse branch)')
+      assert.equal(value.agentPreset, 'rdd-dev')
+
+      const call = world.calls.agents[0]
+      assert.equal(call.meta.parentSession, 'session-child-a',
+        "header parentSession is the engine's parent VERBATIM")
+      assert.notEqual(call.meta.parentSession, 'session-root',
+        'a parent that is itself a recorded child is NOT folded (no cross-requirement merge)')
+      assert.equal(call.meta.agentPreset, 'rdd-dev', 'header agentPreset is the resolved preset id')
+      assert.equal(call.meta.cwd, `canonical:${world.workspacePath}`, 'header cwd is the canonical workspace path')
+      assert.deepEqual(world.calls.attaches, [value.sessionId], 'attachSession ran for the new session')
+      assert.equal(world.members.has(value.sessionId), true, 'the session is a workspace member')
+      assert.equal(world.calls.host.length, 0, 'the host create path is not used when the identity path works')
+      // setup composition: model selection installed + the resolved preset mounted
+      assert.equal(world.calls.setups.length, 1, 'the setup callback was composed and runnable')
+      assert.deepEqual(world.calls.mounts.map(mount => mount.id), ['rdd-dev'], 'setup mounts the resolved preset')
+      assert.equal(world.lineage.list()[value.sessionId]?.root, 'session-child-a',
+        'the hover-tag link names the same session as the header')
+      assert.equal(world.calls.warns.length, 0, 'no degradation on the identity branch')
+    }
+
+    // ② degraded branch: the identity create is rejected → the host create takes
+    //    over under the SAME minted identity (so the requirement link stays real).
+    {
+      const world = makeWorld({ rejectParent: true })
+      const server = await startServer(world)
+      const body = await rpc(server, 'session.create', {
+        workspaceId: 'ws-1', agentPreset: 'rdd-dev', parentSessionId: 'session-child-a',
+      })
+      assert.equal(body.result.ok, true, 'a rejected identity create degrades instead of failing the handoff')
+      assert.deepEqual(Object.keys(body.result.value).sort(), ['agentPreset', 'sessionId'],
+        'degraded branch answers the same shape')
+      assert.equal(world.calls.agents.length, 2, 'identity attempt first, then the host path through the registry')
+      assert.equal(world.calls.host.length, 1, 'the host create path took over')
+      assert.equal(world.calls.host[0].workspaceId, 'ws-1')
+      assert.equal('parentSession' in world.calls.host[0], false, 'the host request carries no parent (it cannot)')
+      assert.equal(world.calls.host[0].sessionId, body.result.value.sessionId,
+        'the host create reuses the minted identity')
+      assert.equal(world.calls.warns.length, 1, 'exactly one degradation log line')
+      assert.ok(world.calls.warns[0].includes('degraded') && world.calls.warns[0].includes('agents.create failed'),
+        'the log names the degradation and its cause')
+      assert.equal(world.calls.attaches.at(-1), body.result.value.sessionId, 'the degraded session still attaches')
+      assert.equal(world.lineage.list()[body.result.value.sessionId]?.root, 'session-child-a',
+        'the requirement link survives the degradation (hover tag keeps working)')
+    }
+
+    // ③ no-parent branch: byte-identical to the pre-change path — the host
+    //    create handles it, nothing is recorded, no requirement identity exists.
+    {
+      const world = makeWorld()
+      const server = await startServer(world)
+      const body = await rpc(server, 'session.create', { workspaceId: 'ws-1', agentPreset: 'rdd-dev' })
+      assert.equal(body.result.ok, true, 'a no-parent create succeeds')
+      assert.deepEqual(Object.keys(body.result.value).sort(), ['agentPreset', 'sessionId'],
+        'no-parent branch answers the same shape')
+      assert.equal(world.calls.host.length, 1, 'the host create path handles the request')
+      // the fixture's host path composes through the same registry entry the
+      // real host uses; what must never appear is a lineage identity.
+      assert.ok(world.calls.agents.every(call => call.meta.parentSession === undefined),
+        'the plugin never takes the identity branch without a parent')
+      assert.equal(world.lineage.list()[body.result.value.sessionId], undefined, 'no requirement link recorded')
+      assert.equal(world.calls.warns.length, 0, 'no degradation log')
+    }
+
+    // ④ equivalence nail (design R1): the same request through the new path and
+    //    through `sessionController.create` lands on the same durable facts.
+    {
+      // both worlds own the SAME project directory — that is what makes the two
+      // headers comparable at all (the reference must lease one workspace).
+      const sharedPath = join(fixtureRoot, 'ws-shared')
+      const pluginWorld = makeWorld({ workspacePath: sharedPath })
+      const server = await startServer(pluginWorld)
+      const request = { workspaceId: 'ws-1', agentPreset: 'rdd-dev' }
+      const body = await rpc(server, 'session.create', { ...request, parentSessionId: 'session-child-a' })
+      assert.equal(body.result.ok, true, 'nail: identity create succeeds')
+      const pluginSessionId = body.result.value.sessionId
+      const pluginHeader = pluginWorld.headers.get(pluginSessionId)
+
+      // the reference run: a fresh world so no state is shared between the two
+      const hostWorld = makeWorld({ workspacePath: sharedPath })
+      const reference = await hostWorld.services.sessionController.create(request)
+      const hostHeader = hostWorld.headers.get(reference.sessionId)
+
+      assert.equal(pluginHeader.cwd, hostHeader.cwd, 'nail: header cwd matches the host create')
+      assert.equal(pluginHeader.agentPreset, hostHeader.agentPreset, 'nail: header agentPreset matches')
+      assert.equal(pluginWorld.members.has(pluginSessionId), hostWorld.members.has(reference.sessionId),
+        'nail: workspace membership matches')
+      assert.equal(pluginHeader.cwd, `canonical:${pluginWorld.workspacePath}`,
+        'nail: cwd is canonicalized, not passed through raw')
+      assert.equal(pluginHeader.parentSession, 'session-child-a',
+        "nail: the plugin path carries the engine's parent verbatim")
+      assert.equal(hostHeader.parentSession, undefined,
+        'nail: the host path cannot carry it — the single declared difference')
+      // the model route travels the same way (live getters over the default model)
+      const options = pluginWorld.calls.agents[0].agentOptions
+      assert.deepEqual(
+        { provider: options.provider, model: options.model, reasoningEffort: options.reasoningEffort },
+        { provider: 'provider-x', model: 'model-y', reasoningEffort: 'high' },
+        'nail: agentOptions are live getters over the default model selection',
+      )
+    }
+  } finally {
+    // Close listeners before the process ends (no process.exit: let Node drain).
+    await Promise.all(servers.map(server => new Promise(done => server.close(done))))
+    rmSync(fixtureRoot, { recursive: true, force: true })
+  }
+  console.log('[smoke] session.create lineage identity (identity/degraded/no-parent/equivalence) OK')
+}
+
 // --- 3. engine regression: sidecars on the real CLI ---------------------------
 // Runs the patched engine scripts in a temp fixture. Skipped when the ambient
 // sandbox forbids spawning a capturing subprocess (EPERM on piped stdio) — the
@@ -1206,9 +1504,9 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
     'react': { useEffect: () => {}, useState: () => [undefined, () => {}] },
     'react/jsx-runtime': { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' },
     '@deepseek-ai/dsh-client-ui-primitives': {
-      IconGoalOutline16: () => null,
-      IconChevronDownOutline14: () => null,
-      IconChevronUpOutline14: () => null,
+      IconGoalOutlineRegular: () => null,
+      IconChevronDownOutlineRegular: () => null,
+      IconChevronUpOutlineRegular: () => null,
     },
   }
   const face = captured.factory(spec => {
@@ -1217,8 +1515,8 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   })
   assert.equal(typeof face.apply, 'function', 'exports.apply')
   assert.ok(
-    Array.isArray(face.inject) && face.inject.includes('slots') && face.inject.includes('locale') && face.inject.includes('workspaces'),
-    'exports.inject (slots + locale + workspaces for the doc opener)',
+    Array.isArray(face.inject) && face.inject.includes('slots') && face.inject.includes('locale') && face.inject.includes('sidebarRight'),
+    'exports.inject (slots + locale + sidebarRight for the doc opener)',
   )
   assert.equal(typeof face.GoalTreeBar, 'function', 'exports.GoalTreeBar')
   assert.equal(typeof face.WorkerNodeBar, 'function', 'exports.WorkerNodeBar')

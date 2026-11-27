@@ -1,0 +1,193 @@
+{
+  "feature": "session-group-collapse",
+  "status": "active",
+  "relatedCode": [
+    "dsh/rdd-goal-tree/src/rdd-api.ts",
+    "dsh/rdd-goal-tree/src/lineage.ts",
+    "dsh/rdd-goal-tree/src/index.ts",
+    "rdd-engine/scripts/start-role.ps1"
+  ],
+  "testCode": [
+    ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs",
+    "dsh/rdd-goal-tree/tests/smoke.mjs"
+  ],
+  "lastChange": "2026-11-27-session-group-collapse",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "同归档角色会话的 header.parentSession 等于归档登记根（引擎父 verbatim）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:170",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": ["session-list-lineage"],
+      "precondition": "dsh 宿主已装载含本修复的插件；归档已在 .rdd/lineage.json 登记需求根",
+      "steps": [
+        "读取 .rdd/lineage.json 的归档 rootSessionId",
+        "读取该 root 在 rdd-lineage.json 中的全部成员会话",
+        "逐个解压会话日志首帧，取 header.parentSession"
+      ],
+      "expected": "每个成员的 header.parentSession 都等于归档登记根，不出现调用者会话或上一需求的根"
+    },
+    {
+      "id": "TC-002",
+      "title": "同归档成员同父、组内扁平一层（不随交接链加深）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:176",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "组内至少两个已派发成员（DEV 探针 + QA 探针，或真实 CTO/DEV/QA 交接）",
+      "steps": ["取组内成员集合", "检查任一成员的 header.parentSession 是否指向另一个成员"],
+      "expected": "没有任何成员嵌套在另一个成员之下；全部直接挂在需求根上（depth=1）"
+    },
+    {
+      "id": "TC-003",
+      "title": "无父派发（-NoLineage / 未锚定且无 DSH_SESSION_ID）保持宿主原建路径与顶层行",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": "dsh/rdd-goal-tree/tests/smoke.mjs:1353",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "创建请求不带 parentSessionId",
+      "steps": ["POST /rdd-api/session.create 且 payload 无 parentSessionId", "检查响应形状与落盘 header"],
+      "expected": "走宿主 sessionController.create（与改前逐字节一致），header 不含 parentSession，侧栏为顶层独立行"
+    },
+    {
+      "id": "TC-004",
+      "title": "需求根会话自身保持顶层行（组头可见、可折叠）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:180",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "归档需求根会话存在",
+      "steps": ["读取需求根会话 header"],
+      "expected": "需求根 header 无 parentSession（它自己是组头，不是别人的子行）"
+    },
+    {
+      "id": "TC-005",
+      "title": "不同归档分属不同组（组间隔离）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:192",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "注册表中存在另一个已登记归档需求根",
+      "steps": ["取另一归档的成员集合与父值", "与本归档成员集合求交"],
+      "expected": "两组无交集、组头不同；不因派发链重叠把两个需求折进同一组"
+    },
+    {
+      "id": "TC-006",
+      "title": "hover 需求标签读面（/rdd-lineage）返回与 header 同一个根",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:200",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": ["session-badges"],
+      "precondition": "插件已装载、rdd-lineage.json 可读",
+      "steps": ["GET /rdd-lineage/list", "比对成员条目 root 与 header.parentSession"],
+      "expected": "HTTP 200，条目 root 与 header 一致（标签与组头永远指向同一会话）"
+    },
+    {
+      "id": "TC-007",
+      "title": "折叠 chevron、缩进与折叠记忆由宿主原生渲染（插件零客户端改动）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2, AC-5",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:224",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "DSH 0.2.x 宿主检出可读（DSH_INSTALL_DIR）",
+      "steps": [
+        "读宿主 sessions service：header.parentSession 是否投影为 parentId",
+        "读 tree.ts：nestByParent 是否按该链接嵌套",
+        "读 Rows.tsx / stores.ts：lineageGutter + lineageToggle + lineageCollapsed"
+      ],
+      "expected": "chevron、缩进、折叠状态持久化均为宿主原生实现；插件只写 header 字段"
+    },
+    {
+      "id": "TC-008",
+      "title": "侧栏排序切换（manual/updated）下分组与折叠仍成立",
+      "type": "positive",
+      "priority": "P2",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:222",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "宿主 groupByWorkspace 与 deriveFlat 两条渲染路径",
+      "steps": ["确认两种排序都在排序之后统一调用 nestByParent"],
+      "expected": "分组不依赖手动序；updated 等其他排序下同一 parent 的子行仍归组"
+    },
+    {
+      "id": "TC-009",
+      "title": "start-role 血统叙述与侧栏实际表现一致",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:207",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": ["role-handoff"],
+      "precondition": "start-role.ps1 源码可读",
+      "steps": ["检查叙述打印的 parentSessionId 与 create payload 使用同一次解析结果", "检查叙述措辞为折叠组 + 组头箭头"],
+      "expected": "打印的父会话 id 即落盘父；措辞描述折叠组与 chevron 折叠/展开语义"
+    },
+    {
+      "id": "TC-010",
+      "title": "/api 对无凭据 shell 返回 401 时，引擎回退 /rdd-api 仍完成交接",
+      "type": "exception",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:121",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": ["role-handoff"],
+      "precondition": "dsh 0.2.x 网关 /api 需要 launch 凭据",
+      "steps": ["POST /api/agentPreset.list（无凭据）", "POST /rdd-api/agentPreset.list"],
+      "expected": "/api 返回 401；/rdd-api 返回 200 result.ok=true，start-role 据此继续 create→setBadges→rename→prompt"
+    },
+    {
+      "id": "TC-011",
+      "title": "create→rename→setBadges 三段既有 RPC 不被新 create 路径破坏",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:147",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": ["session-badges"],
+      "precondition": "一次带 parentSessionId 的 session.create 已成功",
+      "steps": ["对返回的 sessionId 调 session.rename", "调 session.setBadges"],
+      "expected": "两段均 result.ok=true；徽章落 rdd-badges.json，重命名生效"
+    },
+    {
+      "id": "TC-012",
+      "title": "范围守恒：修复不依赖也未修改 DSH 宿主",
+      "type": "positive",
+      "priority": "P2",
+      "acceptance": "AC-8",
+      "codeRef": ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs:240",
+      "sourceChange": "2026-11-27-session-group-collapse",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "仓库内 dist/plugin/dsh-rdd-goal-tree.tgz 已构建",
+      "steps": ["取宿主 service.ts/tree.ts/Rows.tsx/stores.ts 的 mtime", "与交付构建 mtime 比较"],
+      "expected": "相关宿主文件均早于交付构建（本次修复未改动宿主）；全部改动落在 codeRDD 仓库"
+    }
+  ]
+}

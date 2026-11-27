@@ -388,6 +388,23 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-10-20",
       "lastChange": "2026-10-20-exploration-cache-ux"
+    },
+    {
+      "feature": "session-group-collapse",
+      "relatedCode": [
+        "dsh/rdd-goal-tree/src/rdd-api.ts",
+        "dsh/rdd-goal-tree/src/lineage.ts",
+        "dsh/rdd-goal-tree/src/index.ts",
+        "rdd-engine/scripts/start-role.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs",
+        "dsh/rdd-goal-tree/tests/smoke.mjs"
+      ],
+      "activeCount": 12,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-11-27",
+      "lastChange": "2026-11-27-session-group-collapse"
     }
   ]
 }

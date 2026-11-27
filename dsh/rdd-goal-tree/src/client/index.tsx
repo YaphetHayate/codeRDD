@@ -21,16 +21,17 @@
  * Structured doc rows (node-doc-links): when the node's task text carries the
  * bridge template (delivery-bridge's New-NodeTaskText), the worker view
  * renders the goal sentence, the requirement doc, and the design docs as
- * dedicated rows; doc chips open the file through ctx.workspaces.openPath
- * (the Host's OS-default opener — the same channel the chat view's file
- * paths use), and a not-yet-produced doc (design pending) renders disabled.
+ * dedicated rows; doc chips open the file through ctx.sidebarRight.openResource
+ * with a file resource address (the same channel the chat view's own file
+ * references use — the Sidebar's document tab claims the address), and a
+ * not-yet-produced doc (design pending) renders disabled.
  * Every non-matching task keeps the legacy single-line rendering.
  *
  * UX mockup chips (ux-mockup-links): the host half additionally enumerates the
  * archive's design/mockups/ directory (final.html / gallery page / direction
  * artifacts) into docs.mockups; the worker view renders them as a wrapped
- * "mockups" chip row — a click opens the visual through the same workspaces
- * opener (an .html mockup opens rendered in the default browser). An archive
+ * "mockups" chip row — a click opens the visual through the same sidebar
+ * channel (an .html mockup renders in the Sidebar's html preview). An archive
  * without mockups simply renders no row.
  *
  * Loading, absent, and empty states render nothing at all (the GoalBar
@@ -39,15 +40,20 @@
  * and `@deepseek-ai/dsh-client-ui-primitives`.
  */
 import { useEffect, useState } from 'react'
-import type { ClientContext } from '@deepseek-ai/dsh-client-runtime/client'
-import { IconChevronDownOutline14, IconChevronUpOutline14, IconGoalOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the ui-conversation SlotMap merge (the conversation.input.dock seat),
-// the client-runtime standard-kit merge (useSessions over SessionListState), and the
+// the ui-renderer Context merge (ctx.slots), the ui-session standard-kit merge (useSessions
+// over SessionListState), the sidebar-right Context merge (ctx.sidebarRight), and the
 // locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { pickGoalTreeView } from './view-picker.js'
+import { SessionBadgeHover, SessionBadgeMark, SessionNodeMark } from './session-badges.js'
 
 // ── locale ────────────────────────────────────────────────────────────────────
 
@@ -159,7 +165,7 @@ const NS = 'rddGoalTree'
 interface DocLinkView {
   /** Archive-relative spelling exactly as the task text carries it. */
   rel: string
-  /** Absolute path — what ctx.workspaces.openPath receives on click. */
+  /** Absolute path — what the sidebar file address carries on click. */
   abs: string
   /** Host-side stat: false renders a disabled "not produced" chip. */
   exists: boolean
@@ -558,8 +564,8 @@ function NodeList({ run, t }: { run: GoalTreeRunView; t: (key: GoalTreeKey) => s
 
 /**
  * One document chip (node-doc-links): existing docs open through the
- * workspaces service — the same Host opener the chat view's own file paths
- * use (ctx.workspaces.openPath, OS default application); a doc the archive
+ * Sidebar's document tab — the same resource-address channel the chat view's
+ * own file references use (ctx.sidebarRight.openResource); a doc the archive
  * does not carry yet (design pending) renders disabled with a "not produced"
  * marker instead of a dead click.
  */
@@ -583,7 +589,7 @@ function DocChip({ doc, open, t }: { doc: DocLinkView; open: (abs: string) => vo
  * The click-expandable report digest (report-成果): the collapsed row shows
  * the worker's one-line summary; expanding reveals verdict/confidence/
  * verification plus the artifact chips (full report, citations, rework-round
- * reports) — every chip opens through the SAME workspaces opener as the task
+ * reports) — every chip opens through the SAME sidebar channel as the task
  * doc chips. Tolerates every absent field (legacy payloads, slim runs).
  */
 function ReportDigestBlock({ report, t, openDoc = () => {} }: {
@@ -602,7 +608,7 @@ function ReportDigestBlock({ report, t, openDoc = () => {} }: {
         onClick={() => { setExpanded(v => !v) }}
       >
         <span className="rdgt-chevron" aria-hidden>
-          {expanded ? <IconChevronDownOutline14 /> : <IconChevronUpOutline14 />}
+          {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
         </span>
         <span className="rdgt-rowLabel">{t('report.digest')}</span>
         <span className="rdgt-reportSummary" title={summary}>
@@ -650,14 +656,14 @@ function ReportDigestBlock({ report, t, openDoc = () => {} }: {
  * — id, status badge, the task, the report next-step — with the full tree
  * behind a "show full tree" toggle. Bridge-shaped tasks render as structured
  * rows (goal sentence / requirement doc / design docs, the doc chips clickable
- * through the workspaces opener); every other shape keeps the legacy single
+ * through the sidebar channel); every other shape keeps the legacy single
  * task line (zero-degradation fallback).
  */
 export function WorkerNodeBar({ run, node, t, openDoc = () => {} }: {
   run: GoalTreeRunView
   node: GoalTreeNodeView
   t: (key: GoalTreeKey) => string
-  /** Opens one absolute doc path (injected from ctx.workspaces in apply). */
+  /** Opens one absolute doc path (bound to the dock's Session in GoalTreeDock). */
   openDoc?: (abs: string) => void
 }) {
   ensureCss()
@@ -680,7 +686,7 @@ export function WorkerNodeBar({ run, node, t, openDoc = () => {} }: {
     <div className="rdgt-dock" data-rdd-goal-tree="" data-view="worker">
       <div className="rdgt-card">
         <div className="rdgt-head" title={node.task ?? node.title}>
-          <span className="rdgt-glyph" aria-hidden><IconGoalOutline16 size={14} /></span>
+          <span className="rdgt-glyph" aria-hidden><IconGoalOutlineRegular size={14} /></span>
           <span className="rdgt-title">{t('mine')}</span>
           <span className="rdgt-run">{node.id} · {node.title}</span>
           <span className="rdgt-badge" data-mine={badge.data}>{badge.text}</span>
@@ -760,7 +766,7 @@ export function GoalTreeBar({ run, t, isPlanner = false }: { run: GoalTreeRunVie
           title={run.goal}
           onClick={() => { setExpanded(v => !v) }}
         >
-          <span className="rdgt-glyph" aria-hidden><IconGoalOutline16 size={14} /></span>
+          <span className="rdgt-glyph" aria-hidden><IconGoalOutlineRegular size={14} /></span>
           <span className="rdgt-title">{t('title')}</span>
           <span className="rdgt-run">{run.runId}</span>
           <span className="rdgt-badge" data-running={running ? '1' : '0'}>
@@ -776,7 +782,7 @@ export function GoalTreeBar({ run, t, isPlanner = false }: { run: GoalTreeRunVie
           </span>
           <span className="rdgt-goal">{run.goal}</span>
           <span className="rdgt-chevron" aria-hidden>
-            {expanded ? <IconChevronDownOutline14 /> : <IconChevronUpOutline14 />}
+            {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
           </span>
         </button>
         {verdictDue && (
@@ -792,30 +798,40 @@ export function GoalTreeBar({ run, t, isPlanner = false }: { run: GoalTreeRunVie
 
 /** Full props of the dock entry: session standard kit + global seat + the locale seat. */
 export type GoalTreeDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'rddGoalTree'> & {
-  /** Opens one absolute doc path; injected from ctx.workspaces in apply. */
-  openDoc?: (abs: string) => void
+  /** Opens one absolute doc path through the sidebar of one Session; injected from ctx.sidebarRight in apply. */
+  openDoc?: (sessionId: string, abs: string) => void
 }
 
 /**
- * Dock adapter: reads the current session's cwd and id, polls the repository's
- * runs, and picks the view through the gating table in view-picker.ts —
- * worker (this session claims a node) > planner (this session created a run)
- * > plain degradation (lead run without a planner sidecar) > nothing. A
- * planner/plain pick on a slim run backfills its full detail once
- * (useRunDetail, plugin-perf L3) so the expandable tree carries the task
- * texts the summary payload omits.
+ * Dock adapter: resolves the dock's bound Session (the session-scoped standard
+ * prop `sessionId` — the 0.2.x SessionListState dropped its `current` member,
+ * and the slot renders per Session binding anyway, so the prop is the
+ * authoritative identity), reads that Session's repository cwd from the list's
+ * byId row (the Host list always carries one: session.create resolves
+ * workspace path ?? request cwd ?? deployment default into the Session
+ * header), polls the repository's runs, and picks the view through the gating
+ * table in view-picker.ts — worker (this session claims a node) > planner
+ * (this session created a run) > plain degradation (lead run without a
+ * planner sidecar) > nothing. A planner/plain pick on a slim run backfills
+ * its full detail once (useRunDetail, plugin-perf L3) so the expandable tree
+ * carries the task texts the summary payload omits.
  */
-export function GoalTreeDock({ useSessions, t, openDoc }: GoalTreeDockProps) {
-  const cwd = useSessions(list =>
-    list.current === undefined ? undefined : list.byId[list.current]?.cwd)
-  const sessionId = useSessions(list => list.current)
+export function GoalTreeDock({ useSessions, sessionId, t, openDoc }: GoalTreeDockProps) {
+  const cwd = useSessions(list => list.byId[sessionId]?.cwd)
   const runs = useGoalTreeRuns(cwd)
   const picked = runs === undefined || runs.length === 0
     ? undefined
     : (pickGoalTreeView(runs, sessionId) ?? undefined)
   const detail = useRunDetail(cwd, picked?.run)
   if (picked === undefined) return null
-  if (picked.view === 'worker') return <WorkerNodeBar run={picked.run} node={picked.node} t={t} openDoc={openDoc} />
+  if (picked.view === 'worker') {
+    // The chip's opener is bound to the Session the dock renders in: the
+    // sidebar address is session-scoped, so a Session-less dock opens nothing.
+    const open = openDoc !== undefined
+      ? (abs: string) => openDoc(sessionId, abs)
+      : undefined
+    return <WorkerNodeBar run={picked.run} node={picked.node} t={t} openDoc={open} />
+  }
   const run = detail !== undefined && detail.runId === picked.run.runId
     ? enrichWithDetail(picked.run, detail)
     : picked.run
@@ -824,10 +840,32 @@ export function GoalTreeDock({ useSessions, t, openDoc }: GoalTreeDockProps) {
 
 // ── plugin body ───────────────────────────────────────────────────────────────
 
+/**
+ * Component-encode one id or path segment, keeping `:` literal for drive
+ * letters — the grammar of `@deepseek-ai/dsh-util-workspace-path`'s address
+ * builders, inlined because a plugin bundle's require only reaches baseline
+ * packages.
+ */
+function encodeAddressSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(/%3A/gi, ':')
+}
+
+/**
+ * The `dsh-resource://file/session/<sessionId>/<path>` address the Sidebar's
+ * document tab claims (backslashes normalized, leading `./` dropped).
+ * @param sessionId - the Session whose Host workspace resolves the path.
+ * @param path - absolute path.
+ * @returns the resource address.
+ */
+function sessionFileAddress(sessionId: string, path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+  return `dsh-resource://file/session/${encodeAddressSegment(sessionId)}/${normalized.split('/').map(encodeAddressSegment).join('/')}`
+}
+
 /** Required services: the slot registry, the locale registry, and the
- *  workspaces service (doc chips open through ctx.workspaces.openPath —
- *  the same Host opener the chat view's file paths use). */
-export const inject = ['slots', 'locale', 'workspaces']
+ *  sidebar (doc chips open through ctx.sidebarRight.openResource — the same
+ *  resource-address channel the chat view's own file references use). */
+export const inject = ['slots', 'locale', 'sidebarRight']
 
 /**
  * Client plugin body: register the dictionaries and the dock entry.
@@ -836,11 +874,13 @@ export const inject = ['slots', 'locale', 'workspaces']
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'rdd-goal-tree: dictionaries')
 
-  // Doc chips open through the workspaces service's Host opener (OS default
-  // application) — the exact channel the chat view's own openFile uses. The
-  // promise is fire-and-forget: a Host-side failure surfaces there, never as
-  // an unhandled rejection inside the dock.
-  const openDoc = (abs: string): void => { void ctx.workspaces.openPath(abs) }
+  // Doc chips open in the Sidebar's document tab through the file resource
+  // address — the exact channel the chat view's own openFile uses. The
+  // Sidebar decides which tab type claims the address; a path it cannot
+  // preview surfaces there, never as an error inside the dock.
+  const openDoc = (sessionId: string, abs: string): void => {
+    ctx.sidebarRight.openResource(sessionFileAddress(sessionId, abs))
+  }
 
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
     name: 'conversation.input.dock',
@@ -848,4 +888,23 @@ export function apply(ctx: ClientContext): void {
     order: 30,
     locale: NS,
   }, (props: GoalTreeDockProps) => <GoalTreeDock {...props} openDoc={openDoc} />))
+
+  // Role badges: the compact mark in the row's leading cell plus the full chip
+  // list in its hover card. Both read the host badge store through one shared
+  // poll, so a dispatch pin lands on every open row without a second request.
+  ctx.effect(() => ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
+    name: 'sidebar.session.row.leading',
+    id: 'rdd-badges',
+    order: 5,
+  }, SessionBadgeMark)), 'rdd-goal-tree: role badge mark')
+  ctx.effect(() => ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
+    name: 'sidebar.session.row.trailing',
+    id: 'rdd-badges-node',
+    order: 5,
+  }, SessionNodeMark)), 'rdd-goal-tree: goal node mark')
+  ctx.effect(() => ctx.slots.inject('sidebar.session.row.hover', () => ctx.slots.register({
+    name: 'sidebar.session.row.hover',
+    id: 'rdd-badges',
+    order: 5,
+  }, SessionBadgeHover)), 'rdd-goal-tree: role badge hover')
 }

@@ -39,6 +39,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 // Type-only: pulls the webServer Context declaration merge (ctx.webServer).
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import { BadgeStore, resolveBadgesFile, serveBadges } from './badges.js'
+import { LineageStore, resolveLineageFile } from './lineage.js'
+import { serveRddApi } from './rdd-api.js'
 import { aggregateGoalTrees, projectRunView, readClaimSession } from './goaltrees.js'
 import { PlannerCallbackWatcher } from './watcher.js'
 
@@ -53,6 +56,16 @@ export interface Config {
   notifyPlanner?: boolean
   /** Ledger scan cadence in milliseconds. Default 5000; <= 0 disables the watcher. */
   scanIntervalMs?: number
+  /**
+   * Absolute badge-store path override. Default `<DSH_HOME>/rdd-badges.json`
+   * (the shipped home is the `DSH_HOME` this process runs under).
+   */
+  badgesFile?: string
+  /**
+   * Absolute requirement-lineage store path override. Default
+   * `<DSH_HOME>/rdd-lineage.json`.
+   */
+  lineageFile?: string
 }
 
 /**
@@ -254,6 +267,90 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
     }),
     'rdd-goal-tree: read-only run status + claim liveness route',
+  )
+
+  // Engine liveness probe (inplace-redo-session-reuse): the delivery bridge and
+  // start-role resolve reuse candidates through the session-keyed
+  // GET /rdd-goal-tree/liveness?...&session_id=... form, but those engine
+  // shells hold no launch token — under the prefix route's default
+  // authentication every probe answers 401 and degrades to 'unknown', so
+  // session reuse silently never resolves and dispatch always creates fresh
+  // sessions. Register the exact liveness path anonymously (read-only,
+  // loopback-served, no state mutated); the rest of the prefix — notably the
+  // runs view — keeps requiring authentication.
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'exact',
+      path: LIVENESS_PATH,
+      auth: 'anonymous',
+      handler: (req: IncomingMessage, res: ServerResponse): Promise<void> => serveLiveness(req, res, config, ctx),
+    }),
+    'rdd-goal-tree: anonymous engine liveness probe route',
+  )
+
+  // Role badges: the engine pins chips onto a dispatched session (planner /
+  // task / node / role) and the sidebar client half polls them. Display-layer
+  // data, so it lives in the plugin's own store rather than the Session log.
+  // Anonymous on purpose: the RDD engine's HTTP callers (start-role.ps1 and the
+  // delivery bridge) hold no launch token, exactly like their calls to this
+  // plugin's other routes; the payload is display-only and loopback-served.
+  const badges = new BadgeStore(resolveBadgesFile(config.badgesFile))
+  const lineage = new LineageStore(resolveLineageFile(config.lineageFile))
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'prefix',
+      path: '/rdd-badges',
+      auth: 'anonymous',
+      handler: (req: IncomingMessage, res: ServerResponse): Promise<void> => serveBadges(
+        req,
+        res,
+        badges,
+        decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname),
+      ),
+    }),
+    'rdd-goal-tree: per-session role badge store',
+  )
+
+  // Role handoff carrier: the engine's four `/api` RPCs need a launch credential
+// a shell does not hold (401), so the plugin republishes the same methods under
+// this anonymous prefix with the same envelope and response body. The caller
+// keeps one code path; only its base URL changes. `session.setBadges` here
+// writes the plugin's badge store, replacing the retired Session event.
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'prefix',
+      path: '/rdd-api',
+      auth: 'anonymous',
+      handler: (req: IncomingMessage, res: ServerResponse): Promise<void> => serveRddApi(
+        req,
+        res,
+        ctx,
+        badges,
+        lineage,
+        decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname),
+      ),
+    }),
+    'rdd-goal-tree: anonymous RPC republication for the engine handoff',
+  )
+
+  // Requirement grouping: the recorded child → requirement-root links, read by
+  // the sidebar client half so grouped rows can name their requirement.
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'prefix',
+      path: '/rdd-lineage',
+      auth: 'anonymous',
+      handler: (req: IncomingMessage, res: ServerResponse): void => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: 'method not allowed' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ version: 1, sessions: lineage.list() }))
+      },
+    }),
+    'rdd-goal-tree: requirement lineage store',
   )
 
   if (config.notifyPlanner !== false && (config.scanIntervalMs ?? 5_000) > 0) {

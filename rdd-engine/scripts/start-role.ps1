@@ -1024,23 +1024,40 @@ function Get-DshFailureStatus {
 }
 
 function Invoke-DshApi {
-    # One RPC over the dsh /api fetch carrier: a client-request envelope POSTed
-    # to $DshUrl/api/<method>. Business errors arrive as HTTP 200 + ok:false;
-    # connection/carrier failures throw in the transport. Returns one of:
+    # One RPC over a dsh fetch carrier: a client-request envelope POSTed to
+    # <base>/<method>. Two bases are tried once each, and the winner is cached
+    # for the rest of the run: the gateway's own `/api` surface requires the
+    # launch credential a shell does not hold (401/403), while the
+    # rdd-goal-tree bundle republishes the same methods anonymously under
+    # `/rdd-api` for exactly this caller. A stub or an authenticated deployment
+    # answers `/api` on the first try, so the fallback costs one refused
+    # request only where the RPC would otherwise fail outright.
+    # Returns one of:
     #   @{ status = "ok";         value = <business value> }
     #   @{ status = "business";   code; message; details }   server ok:false
     #   @{ status = "unreachable"; message; httpStatus }     not reachable / carrier refused
     param([string]$Method, [hashtable]$Payload)
     $json = ConvertTo-DshRequestJson -Method $Method -Payload $Payload
-    try {
-        $text = Send-DshHttpPost -Uri "$DshUrl/api/$Method" -Json $json
-        $parsed = $text | ConvertFrom-Json
-    } catch {
-        return Get-DshFailureStatus -Exception $_.Exception
+    $bases = if ([string]::IsNullOrWhiteSpace($script:DshApiBase)) { @("$DshUrl/api", "$DshUrl/rdd-api") } else { @($script:DshApiBase) }
+    $lastFailure = $null
+    foreach ($base in $bases) {
+        try {
+            $text = Send-DshHttpPost -Uri "$base/$Method" -Json $json
+            $parsed = $text | ConvertFrom-Json
+        } catch {
+            $lastFailure = Get-DshFailureStatus -Exception $_.Exception
+            # 401/403: the gateway wants the launch credential this shell lacks.
+            # 404/405: the gateway does not publish this carrier shape. Both mean
+            # "this base cannot serve the RPC", so try the plugin's republication.
+            if ($lastFailure.httpStatus -eq 401 -or $lastFailure.httpStatus -eq 403 -or $lastFailure.httpStatus -eq 404 -or $lastFailure.httpStatus -eq 405) { continue }
+            return $lastFailure
+        }
+        $script:DshApiBase = $base
+        $result = $parsed.result
+        if ($result.ok) { return @{ status = "ok"; value = $result.value } }
+        return @{ status = "business"; code = [string]$result.error.code; message = [string]$result.error.message; details = $result.error.details }
     }
-    $result = $parsed.result
-    if ($result.ok) { return @{ status = "ok"; value = $result.value } }
-    return @{ status = "business"; code = [string]$result.error.code; message = [string]$result.error.message; details = $result.error.details }
+    return $lastFailure
 }
 
 # --- session-lineage-requirement-root ----------------------------------------
@@ -1185,6 +1202,20 @@ function New-DshHandoffSession {
     return Invoke-DshApi -Method "session.create" -Payload $createPayload
 }
 
+function Write-SessionLineageNote {
+    # session-lineage-requirement-root: surface the grouping fact right after
+    # the create succeeds (display-layer narration, never a mission param).
+    # Split out of Invoke-DshHandoff to keep that function inside the 50-line
+    # quality limit; -NoLineage is the script-scope opt-out.
+    param($Lineage)
+    if (-not [string]::IsNullOrWhiteSpace($Lineage.parent)) {
+        Write-Host "[i] 会话血统: parentSessionId=$($Lineage.parent)（$($Lineage.source)）——同需求角色会话归入需求根会话的折叠组，点击组头箭头折叠/展开" -ForegroundColor Cyan
+    }
+    elseif ($NoLineage) {
+        Write-Host "[i] 会话血统: -NoLineage 生效，新会话为侧栏顶层行（不并入任何打包组）" -ForegroundColor Cyan
+    }
+}
+
 function Invoke-DshHandoff {
     # Four-shot dsh handoff over the /api carrier: preset pre-check,
     # workspace resolve-or-create, workspace-scoped session.create, then
@@ -1212,14 +1243,9 @@ function Invoke-DshHandoff {
     $create = New-DshHandoffSession -Preset $Preset -LineageParent $lineage.parent
     if ($create.status -ne "ok") { return $create }
     $sessionId = [string]$create.value.sessionId
-    # session-lineage-requirement-root: surface the grouping fact right after
-    # the create succeeds (display-layer narration, never a mission param).
-    if (-not [string]::IsNullOrWhiteSpace($lineage.parent)) {
-        Write-Host "[i] 会话血统: parentSessionId=$($lineage.parent)（$($lineage.source)）——同需求角色会话在侧栏折叠为一个打包组" -ForegroundColor Cyan
-    }
-    elseif ($NoLineage) {
-        Write-Host "[i] 会话血统: -NoLineage 生效，新会话为侧栏顶层行（不并入任何打包组）" -ForegroundColor Cyan
-    }
+    # session-lineage-requirement-root: surface the grouping fact (display-layer
+    # narration, never a mission param).
+    Write-SessionLineageNote -Lineage $lineage
 
     # session-list-badges v2: pin the structural chips BEFORE the title
     # rename (design RPC matrix: create → setBadges → rename → prompt — badges

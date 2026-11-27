@@ -2,16 +2,19 @@
 /**
  * Build @coderrdd/dsh-rdd-goal-tree into an installable dsh profile bundle.
  *
- * Pipeline (zero DSH-checkout mutation — types resolve through tsconfig paths
- * and a read-only @types/react junction):
+ * Pipeline (zero DSH-checkout mutation — types resolve through generated
+ * tsconfig `paths` and a read-only @types/react junction):
  *   1. ensure node_modules/@types/react (junction into the DSH checkout's
  *      pnpm store — build-time only, never packed)
- *   2. tsc -p tsconfig.json            → lib/          (host half, ESM)
- *   3. tsc -p tsconfig.client.json     → lib/_client/  (browser half, CJS)
- *   4. wrap lib/_client/index.js into lib/client.js — the exact
+ *   2. write tsconfig.gen.json / tsconfig.client.gen.json with every `paths`
+ *      entry re-rooted onto DSH_CHECKOUT (default: the 0.2.x worktree
+ *      ../dsh/deepseek-harness-master)
+ *   3. tsc -p tsconfig.gen.json         → lib/          (host half, ESM)
+ *   4. tsc -p tsconfig.client.gen.json  → lib/_client/  (browser half, CJS)
+ *   5. wrap lib/_client/index.js into lib/client.js — the exact
  *      `window.__ModuleLoader__.load({id, factory})` factory format the web
  *      boot graph expects (mirrors @deepseek-ai client bundles)
- *   5. npm pack → dist/plugin/coderrdd-dsh-rdd-goal-tree-<version>.tgz
+ *   6. npm pack → dist/plugin/coderrdd-dsh-rdd-goal-tree-<version>.tgz
  *      copied to the fixed release name dist/plugin/dsh-rdd-goal-tree.tgz
  *
  * `--check` verifies the built artifacts' shapes without rebuilding.
@@ -25,7 +28,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PKG_DIR = join(REPO_ROOT, 'dsh', 'rdd-goal-tree')
 const CHECKOUT = process.env.DSH_CHECKOUT !== undefined
   ? resolve(process.env.DSH_CHECKOUT)
-  : resolve(REPO_ROOT, '..', 'dsh', 'deepseek-harness')
+  : resolve(REPO_ROOT, '..', 'dsh', 'deepseek-harness-master')
 const PKG_ID = '@coderrdd/dsh-rdd-goal-tree'
 const DIST_DIR = join(REPO_ROOT, 'dist', 'plugin')
 
@@ -67,33 +70,61 @@ function runTsc(project) {
   if (result.status !== 0) throw new Error(`build-dsh-goal-tree: tsc -p ${project} failed (exit ${result.status})`)
 }
 
+/**
+ * Emit `tsconfig.gen.json` / `tsconfig.client.gen.json`: the checked-in
+ * configs carry `paths` relative to the sibling `dsh/deepseek-harness-master`
+ * checkout (the 0.2.x tree this plugin targets); the generated copies re-root
+ * every `paths` entry onto CHECKOUT so `DSH_CHECKOUT` selects the tree
+ * without touching the tracked files.
+ */
+function writeGeneratedTsconfigs() {
+  const checkout = CHECKOUT.replaceAll('\\', '/')
+  const prefix = /\.\.\/\.\.\/\.\.\/dsh\/deepseek-harness[^/]*\//g
+  for (const [base, generated] of [['tsconfig.json', 'tsconfig.gen.json'], ['tsconfig.client.json', 'tsconfig.client.gen.json']]) {
+    const raw = readFileSync(join(PKG_DIR, base), 'utf8')
+    const hits = raw.match(prefix)?.length ?? 0
+    if (hits === 0) throw new Error(`build-dsh-goal-tree: ${base} paths carry no ../../../*/deepseek-harness*/ prefix to re-root`)
+    const out = raw.replaceAll(prefix, `${checkout}/`).replace('"extends": "./tsconfig.json"', '"extends": "./tsconfig.gen.json"')
+    writeFileSync(join(PKG_DIR, generated), out)
+    process.stdout.write(`[build] ${generated}: ${hits} path entries -> ${checkout}\n`)
+  }
+}
+
 /** Wrap the compiled CJS client into the module-loader factory registration. */
 function wrapClientBundle() {
-  const compiledPath = join(PKG_DIR, 'lib', '_client', 'index.js')
-  const compiled = readFileSync(compiledPath, 'utf8')
-  // Dependency-free sibling module(s) compiled alongside the entry get spliced
+  const clientDir = join(PKG_DIR, 'lib', '_client')
+  const compiled = readFileSync(join(clientDir, 'index.js'), 'utf8')
+  // Dependency-free sibling modules compiled alongside the entry get inlined
   // into the same factory scope: the loader's require only resolves baseline
-  // packages, so a relative require would break the bundle — a shadowing
-  // require intercepts the relative spec and serves the inlined module
-  // (view-picker.ts is the picker the smoke suite also imports from
-  // lib/client/view-picker.js via the host compile).
-  const depPath = join(PKG_DIR, 'lib', '_client', 'view-picker.js')
-  const depSplice = existsSync(depPath)
-    ? [
-        '\t\tvar __viewPicker = (function () {',
-        '\t\t\tvar module = { exports: {} };',
-        '\t\t\tvar exports = module.exports;',
-        readFileSync(depPath, 'utf8'),
-        '\t\t\treturn module.exports;',
-        '\t\t})();',
-      ].join('\n')
-    : ''
+  // packages, so a relative require would break the bundle. Each sibling is a
+  // LAZY definition installed before the entry runs, because a sibling may
+  // require another sibling at module scope — evaluating them eagerly would
+  // call `require` before it exists.
+  const siblings = readdirSync(clientDir).filter(name => name.endsWith('.js') && name !== 'index.js').sort()
+  const definitions = []
+  const cases = []
+  for (const name of siblings) {
+    const id = name.replace(/\.js$/, '').replace(/[^A-Za-z0-9]/g, '_')
+    definitions.push(
+      `\t\tvar __def_${id} = function () {`,
+      '\t\t\tvar module = { exports: {} };',
+      '\t\t\tvar exports = module.exports;',
+      readFileSync(join(clientDir, name), 'utf8'),
+      '\t\t\treturn module.exports;',
+      '\t\t};',
+    )
+    cases.push(`\t\t\tif (spec === './${name}') { if (!('${name}' in __mods)) __mods['${name}'] = __def_${id}(); return __mods['${name}']; }`)
+  }
   const bundled = [
     'window.__ModuleLoader__.load({',
     `\tid: "${PKG_ID}",`,
     '\tfactory: (requireBaseline) => {',
-    depSplice,
-    '\t\tvar require = (spec) => (spec === "./view-picker.js" ? __viewPicker : requireBaseline(spec));',
+    '\t\tvar __mods = {};',
+    ...definitions,
+    '\t\tvar require = (spec) => {',
+    ...cases,
+    '\t\t\treturn requireBaseline(spec);',
+    '\t\t};',
     '\t\tvar module = { exports: {} };',
     '\t\tvar exports = module.exports;',
     compiled,
@@ -103,7 +134,7 @@ function wrapClientBundle() {
     '',
   ].join('\n')
   writeFileSync(join(PKG_DIR, 'lib', 'client.js'), bundled)
-  rmSync(join(PKG_DIR, 'lib', '_client'), { recursive: true, force: true })
+  rmSync(clientDir, { recursive: true, force: true })
 }
 
 /** npm pack into dist/plugin and normalize to the fixed release name. */
@@ -143,8 +174,9 @@ if (process.argv.includes('--check')) {
   check()
 } else {
   ensureReactTypes()
-  runTsc('tsconfig.json')
-  runTsc('tsconfig.client.json')
+  writeGeneratedTsconfigs()
+  runTsc('tsconfig.gen.json')
+  runTsc('tsconfig.client.gen.json')
   wrapClientBundle()
   pack()
   check()

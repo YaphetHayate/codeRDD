@@ -23,8 +23,20 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { UserMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed, UserMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { aggregateGoalTrees, artifactLine, collectDecisionEntries, collectReportEntries, readDeliveredMarkers, readPlannerLease, recordDeliveredMarker, type GoalTreeDecisionEntry, type GoalTreeReportEntry, type GoalTreeRunView } from './goaltrees.js'
+
+/**
+ * This producer's message-source kind. `MessageSourceMap` is a merge-extensible
+ * sum type with no shared `plugin` kind: the watcher declares its own entry,
+ * carrying the `notice` presentation so the Planner UI shows the one-line
+ * summary without expanding the row.
+ */
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'rdd-goal-tree': { kind: 'rdd-goal-tree' } & ContextFormed
+  }
+}
 
 /**
  * The identified-message factory planner notices are built with. Injected
@@ -34,8 +46,18 @@ import { aggregateGoalTrees, artifactLine, collectDecisionEntries, collectReport
  */
 export type UserMessageFactory = typeof createUserMessage
 
-/** This plugin's identity in message sources (also the dedupe marker). */
-const PLUGIN_ID = '@coderrdd/dsh-rdd-goal-tree'
+/** This plugin's message-source kind (also the inbox-scan probe in alreadyQueued). */
+const SOURCE_KIND = 'rdd-goal-tree'
+
+/** `@deepseek-ai/dsh-llm`'s bound on a durable `notice` summary, applied at the producer. */
+const CONTEXT_SUMMARY_MAX_CHARS = 120
+
+/** Bound one notice summary to CONTEXT_SUMMARY_MAX_CHARS with an ellipsis (mirrors dsh-llm's boundContextSummary). */
+function boundSummary(summary: string): string {
+  return summary.length <= CONTEXT_SUMMARY_MAX_CHARS
+    ? summary
+    : `${summary.slice(0, CONTEXT_SUMMARY_MAX_CHARS - 1)}…`
+}
 
 /**
  * The backstop arm's cadence (planner-reconcile-throttle): a digest fires when
@@ -206,7 +228,7 @@ class PlannerCallbackWatcher {
       // recently active one (the instant arms or the user just served it).
       let lastActive = 0
       try {
-        const events = agent.session.events
+        const events = agent.session.ownEvents()
         lastActive = events.length > 0 ? events[events.length - 1].time : 0
       } catch { lastActive = 0 } // unreadable log: treat as long-quiet (probe failure must not block the backstop)
       if (agent.status !== 'idle' || Date.now() - lastActive < DIGEST_PLANNER_QUIET_MS) continue
@@ -241,9 +263,9 @@ class PlannerCallbackWatcher {
     return this.createMessage({
       content: [{ type: 'text', text }],
       source: {
-        kind: 'plugin',
-        plugin: PLUGIN_ID,
-        context: { form: 'notice', summary: `goal-tree digest: ${total} node(s) awaiting verdict` },
+        kind: SOURCE_KIND,
+        form: 'notice',
+        summary: boundSummary(`goal-tree digest: ${total} node(s) awaiting verdict`),
       },
     })
   }
@@ -337,7 +359,7 @@ class PlannerCallbackWatcher {
    */
   private alreadyQueued(agent: Agent, marker: string): boolean {
     for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
-      if (message.source.kind !== 'plugin' || message.source.plugin !== PLUGIN_ID) continue
+      if (message.source.kind !== SOURCE_KIND) continue
       for (const block of message.content) {
         if (block.type !== 'text') continue
         for (const token of block.text.match(/\b(?:ledger|decision|digest)\s+[^\s,.;:)]+/g) ?? []) {
@@ -364,9 +386,9 @@ class PlannerCallbackWatcher {
     return this.createMessage({
       content: [{ type: 'text', text }],
       source: {
-        kind: 'plugin',
-        plugin: PLUGIN_ID,
-        context: { form: 'notice', summary: `goal-tree ${entry.nodeId} reported (${entry.verdict ?? 'unknown'})` },
+        kind: SOURCE_KIND,
+        form: 'notice',
+        summary: boundSummary(`goal-tree ${entry.nodeId} reported (${entry.verdict ?? 'unknown'})`),
       },
     })
   }
@@ -393,9 +415,9 @@ class PlannerCallbackWatcher {
     return this.createMessage({
       content: [{ type: 'text', text }],
       source: {
-        kind: 'plugin',
-        plugin: PLUGIN_ID,
-        context: { form: 'notice', summary: `goal-tree ${entry.nodeId} escalation open (${entry.entryId})` },
+        kind: SOURCE_KIND,
+        form: 'notice',
+        summary: boundSummary(`goal-tree ${entry.nodeId} escalation open (${entry.entryId})`),
       },
     })
   }

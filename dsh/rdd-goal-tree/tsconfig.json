@@ -15,12 +15,12 @@
     "rootDir": "src",
     "baseUrl": ".",
     "paths": {
-      "@deepseek-ai/cordis": ["../../../dsh/deepseek-harness/vendor/cordis/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-host-webserver": ["../../../dsh/deepseek-harness/packages/host/webserver/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-agent": ["../../../dsh/deepseek-harness/packages/core/agent/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-session": ["../../../dsh/deepseek-harness/packages/core/session/lib/types/index.d.ts"],
-      "@deepseek-ai/dsh-llm": ["../../../dsh/deepseek-harness/packages/llm/llm/lib/types/index.d.ts"]
+      "@deepseek-ai/cordis": ["../../../dsh/deepseek-harness-master/vendor/cordis/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-host-webserver": ["../../../dsh/deepseek-harness-master/packages/host/webserver/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-agent": ["../../../dsh/deepseek-harness-master/packages/core/agent/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session": ["../../../dsh/deepseek-harness-master/packages/core/session/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-llm": ["../../../dsh/deepseek-harness-master/packages/llm/llm/lib/types/index.d.ts"]
     }
   },
-  "include": ["src/index.ts", "src/watcher.ts", "src/goaltrees.ts", "src/client/view-picker.ts"]
+  "include": ["src/index.ts", "src/watcher.ts", "src/goaltrees.ts", "src/badges.ts", "src/rdd-api.ts", "src/client/view-picker.ts"]
 }
