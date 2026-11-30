@@ -20,6 +20,7 @@
 | 交付编排桥接（规划者） | `delivery-bridge.cmd` | `$rdd = ...同上定位链...; & "$rdd\scripts\delivery-bridge.cmd" -Command promulgate -TaskJson <归档 task.json> [-ReviewMode subagent\|session] [-Shape wake\|legacy]` | PM 归档较重时启动 规划者 接管整批交付：颁布节点（任务×阶段）→ 调动角色会话 → settle 唯一流转通道 → 结案报告。`-ReviewMode` 落 `bridge.json review_mode`（有键 = 评审子代理新链：设计审查纯契约无节点，`design-review -Action submit\|status` 唯一裁定入口；缺键 = 存量链逐字节，审查走 `[设计审查·S<k>]` 节点 settle）。**树形状自引擎 1.2.0 起缺省 `wake`**（`bridge.json shape=wake`：每条需求一个 type=sub 容器 + 角色槽，返工波 redo/reset 不增树；`-Shape legacy` = 旧链头形状兼容路径；形状颁布时钉死，存量 run 不受影响）。协议见 `planner-guide.md`。**两条机械门**（planner-claim-guard）：`claim` 属 worker 侧动作，规划者会话代跑被硬拒 `PLANNER_CANNOT_CLAIM`（硬约束 16）；`reclaim` 的 dead-claim 存活判定在探针不可证实时过了 60min 也需 `-UserVerdict` 用户裁决原文（`RECLAIM_DEATH_UNPROVEN_NEEDS_VERDICT`） |
 | 代码度量（客观指标） | `code-metrics.cmd -Command scan` | `$rdd = ...同上定位链...; & "$rdd\scripts\code-metrics.cmd" -Command scan [-Base <ref>] [-Files <清单>] [-MaxFunctionLines 50] [-MaxNestingDepth 5]` | QA 验证模式硬性项 #4/#5（函数行数/嵌套深度）确定性检查、DEV 自测前置拦截（本期 PowerShell） |
 | tips 记录/碰撞/生命周期 | `tips.cmd -Command add` / `-Command list` / `-Command target` / `-Command collide` / `-Command pin` / `-Command unpin` / `-Command supersede` / `-Command migrate` | `$rdd = ...同上定位链...; & "$rdd\scripts\tips.cmd" -Command add -By <ROLE> [-Title -Problem -Avoidance \| -File <payload.json>]`；`& "$rdd\scripts\tips.cmd" -Command list [-Role <R>] [-All]`；`& "$rdd\scripts\tips.cmd" -Command target -Id <tip-id> -By <ROLE>`；`& "$rdd\scripts\tips.cmd" -Command collide -Id <tip-id> -By <ROLE> [-SawTip]`；`& "$rdd\scripts\tips.cmd" -Command pin\|unpin -Id <tip-id> -By <ROLE>`；`& "$rdd\scripts\tips.cmd" -Command supersede -Id <tip-id> -By <ROLE> [-Note <ascii>]`；`& "$rdd\scripts\tips.cmd" -Command migrate -By <ROLE> [-Pin "<id>,..."]` | 任意角色会话把可复用坑/陷阱/约定沉淀为结构化 tip（`.rdd/tips/entries/` 一条目一 JSON，git 跟踪）。**记录即归属，记录≠注入**（v2 碰撞驱动）：add 出生 latent 并返回 `candidates` 近重复候选（记录 agent 裁决：同根因改 `collide -Id`，不同才保留新条目）；独立碰撞 count≥2 或 `pin` 才入注入池，`supersede`（已固化进工具）terminal 退场；`target` 为已有条目增补本角色（幂等）；`list -Role` 输出供 start-role B2 定向注入消费（8 常青 + 2 试销席位）。中文内容走 `-File` 通道（inline 非 ASCII 机械硬拒） |
+| OpenSpec 单向同步导出（CodeRDD → OpenSpec） | `openspec-sync.cmd -Command <enable\|disable\|stage\|publish\|sync-tasks\|archive>` | `$rdd = ...同上定位链...; & "$rdd\scripts\openspec-sync.cmd" -Command enable [-PublishConfirm:$false]`；`& "$rdd\scripts\openspec-sync.cmd" -Command stage -Archive <归档名或绝对路径> [-RefreshSpecs]`；`& "$rdd\scripts\openspec-sync.cmd" -Command publish -Archive <...> [-DryRun\|-Force\|-Confirmed]`；`& "$rdd\scripts\openspec-sync.cmd" -Command sync-tasks -Archive <...>`；`& "$rdd\scripts\openspec-sync.cmd" -Command archive -Archive <...> [-SkipValidate] [-Confirmed]` | 已开启项目把 CodeRDD 归档投影为 OpenSpec 完整 change 产出（proposal / specs delta / design / tasks）。真相源单向 CodeRDD → OpenSpec；**写面归引擎**——PM/CTO 只改归档内暂存区 `.rdd/changes/archive/<x>/openspec/`，`publish` 纯复制到 `openspec/changes/<归档短名>/` 并跑 `openspec validate --strict`。`openspec` CLI 为可选外部依赖（缺失即跳过 validate/archive 并明示，退出 0）；`archive` 仅显式调用、二次确认不可关、历史同名 change 不可覆盖。规则单源 `rdd-engine/references/openspec-sync-guide.md` |
 
 ---
 
@@ -179,6 +180,17 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 - **退出码/信封**：0 成功 / 1 调用与校验错 / 2 环境错 / 3 数据损坏（对齐 rdd-flow 分层）；输出统一 `{success,data}` / `{success:false,error:{code,message}}` JSON 信封
 - **角色白名单**：`PM/CTO/UX/DEV/QA/EVAL/PSE/PLANNER/AUDITOR`（对齐 start-role.ps1 `-Role` ValidateSet 单源，漂移为 QA 核对项）；`-By` 为记录/操作角色（9 角色之一）
 - 验收测试：`rdd-engine/tests/test-tips.ps1`（97 断言：v1 语义全量保留 + S10 候选召回/legacy 兼容 + S11 collide 晋升与审计 + S12 pin/unpin/supersede + S13 target 归一 + S14 migrate 两遍式幂等；`RDD_PROJECT_ROOT` 指向 %TEMP% 一次性根完全隔离）
+
+### OpenSpec 单向同步导出（openspec-sync.ps1）
+
+可选、单向（CodeRDD → OpenSpec）的适配层：把已归档的 CodeRDD 需求/设计投影为 OpenSpec 完整 change 产出（proposal / specs delta / design / tasks），`publish` 后跑 `openspec validate --strict`，完工 `archive` 后 `openspec/specs/` 完成合并。**未开启项目零变化**（所有写面在开启门之后，核心路由脚本零改动）；`openspec` CLI 为可选外部依赖（缺失即跳过 validate/archive 并明示，退出 0）。
+
+- **两阶段 + 写面归属**：PM 归档后 `stage` 出 proposal + specs 骨架；CTO 设计完成后 `stage` 补 design（`tasks.md` 重生成）；角色只改写归档内暂存区 `.rdd/changes/archive/<x>/openspec/`，`publish` 纯复制到 `openspec/changes/<归档短名>/`——PM/CTO 永不直接写 `openspec/`（与 task.json「引擎写、角色只经 CLI」同模式）
+- **开关项目级且拒绝被记住**：`enable` 要求项目已 `openspec init`（本 CLI 永不创建 `openspec/`），写 `.rdd/openspec/config.json`（schema `rdd-openspec/1`）并把 `.rdd/` 整目录本地化（`.rdd/.gitignore` 标记托管块，用户原有规则不动、重跑幂等）；`disable` 写回 `enabled=false` 并摘掉托管块，此后流程零提示
+- **覆盖策略**：`publish` 默认跳过已存在文件并列出（`-Force` 单次覆盖）；`tasks.md` 每次重写——它是引擎投影，复选框由 task.json lifecycle 推导，`sync-tasks` 同步暂存区与已发布副本
+- **归档不可逆**：`archive` 仅显式调用，前置 `task.json` 全部 completed + `validate --strict` 通过（CLI 缺失须显式 `-SkipValidate`），二次确认不可通过配置关闭；`openspec/changes/archive/` 已存在同名 change 时 `publish` 直接拒绝
+- **配置 schema / 映射表 / capability 命名 / delta 默认 / 错误码与命令手册**：单源 `rdd-engine/references/openspec-sync-guide.md`
+- 验收测试：`rdd-engine/tests/test-openspec-sync.ps1`（引擎回归，`RDD_PROJECT_ROOT` 隔离）；`.rdd/tests/openspec-sync/openspec-sync-contract.ps1`（QA 验收契约）
 
 ---
 

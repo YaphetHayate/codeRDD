@@ -1,0 +1,854 @@
+{
+    "feature":  "openspec-sync",
+    "status":  "active",
+    "relatedCode":  [
+                        "rdd-engine/scripts/openspec-sync.ps1",
+                        "rdd-engine/scripts/openspec-sync.cmd",
+                        "rdd-engine/references/openspec-sync-guide.md",
+                        ".rdd/openspec/config.json"
+                    ],
+    "testCode":  [
+                     ".rdd/tests/openspec-sync/openspec-sync-contract.ps1"
+                 ],
+    "lastChange":  "2026-11-26-openspec-one-way-sync",
+    "cases":  [
+                  {
+                      "id":  "TC-005",
+                      "title":  "enable 在含 openspec/ 项目写出配置（enabled/publishConfirm/命名/覆盖策略）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-1",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:346",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "临时项目存在 openspec/ 目录，未开启同步",
+                      "steps":  [
+                                    "执行 openspec-sync -Command enable",
+                                    "读取 .rdd/openspec/config.json"
+                                ],
+                      "expected":  "退出码 0；配置为合法 JSON；enabled=true；publishConfirm 字段在场；capability 命名策略与覆盖策略默认值字段在场"
+                  },
+                  {
+                      "id":  "TC-010",
+                      "title":  "项目无 openspec/ 时 enable 拒绝并给一行提示、不写配置",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-1",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:366",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "临时项目无 openspec/ 目录",
+                      "steps":  [
+                                    "执行 enable"
+                                ],
+                      "expected":  "非零退出；输出含 openspec 指引；不生成 .rdd/openspec/config.json"
+                  },
+                  {
+                      "id":  "TC-015",
+                      "title":  "disable 写回 enabled=false 并保留其他字段（拒绝被记住）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-1",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:374",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置已存在且 enabled=true，publishConfirm 有值",
+                      "steps":  [
+                                    "执行 disable",
+                                    "读回配置"
+                                ],
+                      "expected":  "退出码 0；enabled=false；publishConfirm 等既有字段保留"
+                  },
+                  {
+                      "id":  "TC-020",
+                      "title":  "损坏配置按未开启处理（fail-safe，不静默开启、不产生文件）",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-2",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:389",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  ".rdd/openspec/config.json 内容为非法 JSON",
+                      "steps":  [
+                                    "执行 stage"
+                                ],
+                      "expected":  "非零退出；项目树指纹不变（不静默开启、不写任何文件）"
+                  },
+                  {
+                      "id":  "TC-025",
+                      "title":  "未开启时 stage 拒绝、一行开启指引、零文件（配置缺失与 enabled=false 同口径）",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-2",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:402",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置缺失；随后写 enabled=false 复跑",
+                      "steps":  [
+                                    "执行 stage（配置缺失）",
+                                    "写 enabled=false 后再次 stage"
+                                ],
+                      "expected":  "两次均非零退出且输出含 openspec 指引；两次项目树指纹均不变、不建暂存区"
+                  },
+                  {
+                      "id":  "TC-030",
+                      "title":  "未开启时 publish 拒绝、一行开启指引、零文件",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-2",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:418",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "项目存在 openspec/，但同步配置缺失",
+                      "steps":  [
+                                    "执行 publish"
+                                ],
+                      "expected":  "非零退出；一行开启指引；项目树指纹不变"
+                  },
+                  {
+                      "id":  "TC-035",
+                      "title":  "未开启时 sync-tasks 拒绝、一行开启指引、零文件",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-2",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:428",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "项目存在 openspec/，但同步配置缺失",
+                      "steps":  [
+                                    "执行 sync-tasks"
+                                ],
+                      "expected":  "非零退出；一行开启指引；项目树指纹不变"
+                  },
+                  {
+                      "id":  "TC-040",
+                      "title":  "未开启时 archive 拒绝（不触碰 openspec CLI）、零文件",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-2",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:438",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置缺失；PATH 上放置记录调用的假 openspec CLI",
+                      "steps":  [
+                                    "执行 archive",
+                                    "检查假 CLI 调用日志"
+                                ],
+                      "expected":  "非零退出；假 CLI 零调用；项目树指纹不变"
+                  },
+                  {
+                      "id":  "TC-045",
+                      "title":  "stage 生成 proposal/tasks/specs 三件产物（夹具 3 子需求）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:455",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "冻结夹具归档 2026-10-20-exploration-cache-ux（requirements + task.json）复制进临时项目；配置已开启",
+                      "steps":  [
+                                    "执行 stage",
+                                    "读取归档内 openspec/proposal.md、tasks.md、specs/artifact-deletion/spec.md"
+                                ],
+                      "expected":  "退出码 0；proposal 含 overview 背景/全貌/关键约束；tasks 含任务标题且 completed→[x]；spec 含 ## ADDED Requirements"
+                  },
+                  {
+                      "id":  "TC-050",
+                      "title":  "capability 命名 = 需求件名（三个 specs 目录精确匹配）",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:475",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "同 TC-045 夹具",
+                      "steps":  [
+                                    "stage 后枚举 openspec/specs/ 子目录名"
+                                ],
+                      "expected":  "恰好 artifact-deletion、artifact-pair-observability、exploration-entry-expansion 三个（不含日期或标题）"
+                  },
+                  {
+                      "id":  "TC-055",
+                      "title":  "CTO 阶段（designDocs ready）追加 design.md 并合并 design/*-cto*.md",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:488",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "合成归档 task.json 的 designDocs 全部 ready，design/ 下有两个含标记文本的 *-cto.md",
+                      "steps":  [
+                                    "执行 stage",
+                                    "读取归档内 openspec/design.md"
+                                ],
+                      "expected":  "退出码 0；design.md 生成且同时含两份来源文件的标记文本"
+                  },
+                  {
+                      "id":  "TC-060",
+                      "title":  "归档无 overview.md → stage 拒绝且不建暂存区",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:509",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "合成归档仅有 requirements/req-b.md 与 task.json，无 overview.md",
+                      "steps":  [
+                                    "执行 stage"
+                                ],
+                      "expected":  "非零退出；提示指向缺失 overview；不创建归档内 openspec/"
+                  },
+                  {
+                      "id":  "TC-065",
+                      "title":  "需求件无验收标准 → 空 ADDED 段 + 警告，仍产出骨架",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:520",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "合成需求件只有描述行、无验收条款字段",
+                      "steps":  [
+                                    "执行 stage",
+                                    "读取 specs/req-c/spec.md 与命令输出"
+                                ],
+                      "expected":  "退出码 0（警告非阻断）；spec.md 含 ## ADDED Requirements；输出含空验收警告"
+                  },
+                  {
+                      "id":  "TC-070",
+                      "title":  "legacy 归档 phase=null → tasks.md 按 owner 分节不崩",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-3",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:534",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "冻结夹具归档 task.json 的 phase 全为 null、lifecycle 全 completed",
+                      "steps":  [
+                                    "执行 stage",
+                                    "读取 openspec/tasks.md"
+                                ],
+                      "expected":  "退出码 0；按 owner（QA）分节；三个任务标题全部在场；不出现 null 分节"
+                  },
+                  {
+                      "id":  "TC-075",
+                      "title":  "stage 重跑保护已改写 spec：跳过并列出，不覆盖",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:551",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "首次 stage 后向 specs/artifact-deletion/spec.md 追加改写标记",
+                      "steps":  [
+                                    "再次执行 stage（不带 -RefreshSpecs）"
+                                ],
+                      "expected":  "退出码 0；改写标记保留；输出含 跳过/skip 且点名 artifact-deletion"
+                  },
+                  {
+                      "id":  "TC-080",
+                      "title":  "-RefreshSpecs 先警告“将丢失已改写内容”再重生成 spec",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:565",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage 且 spec 被改写（含标记）",
+                      "steps":  [
+                                    "执行 stage -RefreshSpecs"
+                                ],
+                      "expected":  "退出码 0；改写标记消失（已重生成）；输出含丢失/警告字样"
+                  },
+                  {
+                      "id":  "TC-085",
+                      "title":  "-RefreshSpecs 在无既有 spec 时不阻断正常生成",
+                      "type":  "boundary",
+                      "priority":  "P2",
+                      "acceptance":  "AC-4",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:577",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "全新开启项目，尚未 stage",
+                      "steps":  [
+                                    "首次执行 stage -RefreshSpecs"
+                                ],
+                      "expected":  "退出码 0；spec 正常生成"
+                  },
+                  {
+                      "id":  "TC-090",
+                      "title":  "publish -DryRun 列出清单且不写任何文件",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:588",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage；项目树指纹已记录；假 openspec CLI 在 PATH",
+                      "steps":  [
+                                    "执行 publish -DryRun",
+                                    "比对项目树指纹与 change 目录"
+                                ],
+                      "expected":  "退出码 0；项目树指纹不变；清单含 proposal.md/tasks.md 与 新建 标注；未创建 change 目录"
+                  },
+                  {
+                      "id":  "TC-095",
+                      "title":  "publish 把暂存区纯复制到 openspec/changes/\u003c归档短名\u003e/",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:603",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage；假 CLI validate 返回 0",
+                      "steps":  [
+                                    "执行 publish",
+                                    "逐文件比对暂存区与 openspec/changes/exploration-cache-ux/"
+                                ],
+                      "expected":  "退出码 0；目标目录名为归档短名；两侧文件逐字节一致"
+                  },
+                  {
+                      "id":  "TC-100",
+                      "title":  "publish 默认跳过已存在文件并列出，不覆盖",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:617",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 publish 一次；随后修改暂存区 proposal.md 追加标记",
+                      "steps":  [
+                                    "再次执行 publish（不带 -Force）"
+                                ],
+                      "expected":  "退出码 0；发布区 proposal.md 不含新标记；输出含 跳过/skip 且点名 proposal.md"
+                  },
+                  {
+                      "id":  "TC-105",
+                      "title":  "publish -Force 覆盖已存在文件",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:633",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 publish 一次；修改暂存区 proposal.md 追加标记",
+                      "steps":  [
+                                    "执行 publish -Force"
+                                ],
+                      "expected":  "退出码 0；发布区 proposal.md 含新标记（已覆盖）"
+                  },
+                  {
+                      "id":  "TC-110",
+                      "title":  "配置已开启但 openspec/ 根缺失 → publish 拒绝并提示先初始化",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:647",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置 enabled=true；项目根无 openspec/；已 stage",
+                      "steps":  [
+                                    "执行 publish"
+                                ],
+                      "expected":  "非零退出；提示含 openspec 与初始化/init；不自动创建 openspec/"
+                  },
+                  {
+                      "id":  "TC-115",
+                      "title":  "同名 change 已归档 → publish 拒绝（归档不可逆）",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:658",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "openspec/changes/archive/ 下已存在同名 change 目录；暂存区就绪",
+                      "steps":  [
+                                    "执行 publish"
+                                ],
+                      "expected":  "非零退出；输出指向归档冲突；不创建 openspec/changes/exploration-cache-ux"
+                  },
+                  {
+                      "id":  "TC-120",
+                      "title":  "CLI 在场：publish 后执行 openspec validate \u003cname\u003e --strict",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-6",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:673",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage；PATH 前置假 openspec CLI（记录 argv、返回 0）",
+                      "steps":  [
+                                    "执行 publish",
+                                    "读取假 CLI 调用日志"
+                                ],
+                      "expected":  "退出码 0；日志至少一条同时含 validate、--strict 与归档短名"
+                  },
+                  {
+                      "id":  "TC-125",
+                      "title":  "CLI 在场但 validate 失败 → 失败项回显且 publish 返回非零",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-6",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:685",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "假 CLI 返回 1 且向 stderr 写失败文本",
+                      "steps":  [
+                                    "执行 publish"
+                                ],
+                      "expected":  "非零退出；输出原样含假 CLI 的失败文本"
+                  },
+                  {
+                      "id":  "TC-130",
+                      "title":  "CLI 缺失：仍完成写入，提示已跳过 validate/archive，返回零",
+                      "type":  "exception",
+                      "priority":  "P0",
+                      "acceptance":  "AC-6",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:695",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage；PATH 中不含 openspec",
+                      "steps":  [
+                                    "执行 publish"
+                                ],
+                      "expected":  "退出码 0；目标文件全部写入；输出含 已跳过/skip 与 openspec"
+                  },
+                  {
+                      "id":  "TC-135",
+                      "title":  "sync-tasks 把 lifecycle 映射为复选框并同步暂存区+发布区",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-7",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:709",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "合成归档 3 任务，其中任务乙 active 其余 completed；已 stage + publish",
+                      "steps":  [
+                                    "stage 后确认任务乙为 [ ]",
+                                    "改 task.json 任务乙为 completed",
+                                    "执行 sync-tasks"
+                                ],
+                      "expected":  "暂存区与已发布 tasks.md 均把任务乙变为 [x]"
+                  },
+                  {
+                      "id":  "TC-140",
+                      "title":  "sync-tasks 在尚无已发布副本时只更新暂存区且不报错",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-7",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:738",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "仅 stage、未 publish",
+                      "steps":  [
+                                    "执行 sync-tasks"
+                                ],
+                      "expected":  "退出码 0；暂存区 tasks.md 更新；不创建 openspec/changes/\u003cname\u003e/"
+                  },
+                  {
+                      "id":  "TC-145",
+                      "title":  "sync-tasks 重复执行幂等（第二次字节一致）",
+                      "type":  "boundary",
+                      "priority":  "P2",
+                      "acceptance":  "AC-7",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:752",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "已 stage + publish",
+                      "steps":  [
+                                    "执行 sync-tasks 两次",
+                                    "比对两次后的文件哈希"
+                                ],
+                      "expected":  "暂存区与发布区 tasks.md 两次哈希一致"
+                  },
+                  {
+                      "id":  "TC-150",
+                      "title":  "archive 前置校验：task.json 未全部 completed → 拒绝",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:783",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "合成归档含 1 个 active 任务；假 CLI 在场；已 stage + publish",
+                      "steps":  [
+                                    "执行 archive 并输入 y"
+                                ],
+                      "expected":  "非零退出；未调用 openspec archive；提示指向未完成任务"
+                  },
+                  {
+                      "id":  "TC-155",
+                      "title":  "archive 前置校验：validate 未通过 → 拒绝",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:802",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "任务全 completed；假 CLI validate 返回 1",
+                      "steps":  [
+                                    "执行 archive 并输入 y"
+                                ],
+                      "expected":  "非零退出；未调用 openspec archive；validate 失败文本回显"
+                  },
+                  {
+                      "id":  "TC-160",
+                      "title":  "CLI 缺失且未给 -SkipValidate → archive 拒绝",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:814",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "任务全 completed；PATH 无 openspec；未传 -SkipValidate",
+                      "steps":  [
+                                    "执行 archive 并输入 y"
+                                ],
+                      "expected":  "非零退出；提示需显式 -SkipValidate"
+                  },
+                  {
+                      "id":  "TC-165",
+                      "title":  "全部完成 + validate 通过 + 确认 → 调用 openspec archive \u003cname\u003e",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:824",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "任务全 completed；假 CLI validate/archive 均返回 0；已 stage + publish",
+                      "steps":  [
+                                    "执行 archive 并输入 y",
+                                    "读取假 CLI 调用日志"
+                                ],
+                      "expected":  "退出码 0；日志含 archive 且带归档短名"
+                  },
+                  {
+                      "id":  "TC-170",
+                      "title":  "二次确认不可通过配置关闭：publishConfirm=false 时 archive 仍询问，拒绝则中止",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:837",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置 publishConfirm=false；任务全 completed；假 CLI 在场",
+                      "steps":  [
+                                    "执行 archive 并输入 n"
+                                ],
+                      "expected":  "未调用 openspec archive"
+                  },
+                  {
+                      "id":  "TC-175",
+                      "title":  "CLI 缺失 + -SkipValidate + 全部完成 → 前置通过并明确提示跳过 archive",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:848",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "任务全 completed；PATH 无 openspec；显式传 -SkipValidate",
+                      "steps":  [
+                                    "执行 archive 并输入 y"
+                                ],
+                      "expected":  "退出码 0；输出明确提示已跳过 archive（R7 降级口径）"
+                  },
+                  {
+                      "id":  "TC-180",
+                      "title":  "夹具全流程走通真实 openspec validate --strict（CLI 在场才可执行）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-9",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:861",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "openspec-sync-role-flow"
+                                       ],
+                      "precondition":  "本机安装 openspec CLI；临时项目带 openspec/；夹具归档就绪",
+                      "steps":  [
+                                    "enable → stage",
+                                    "把 spec 骨架改写为合法 WHEN/THEN",
+                                    "publish",
+                                    "独立复跑 openspec validate --strict"
+                                ],
+                      "expected":  "publish 退出码 0；独立 validate 退出码 0；CLI 缺失时本用例记 SKIP（集成环境复跑）"
+                  },
+                  {
+                      "id":  "TC-185",
+                      "title":  "stage 只写在归档暂存区（.rdd/ 与 openspec/ 之外零写入）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-9",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:898",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置已开启；记录 stage 前项目文件清单",
+                      "steps":  [
+                                    "执行 stage",
+                                    "对比 stage 前后新增文件集合"
+                                ],
+                      "expected":  "新增文件全部位于 .rdd/ 或 openspec/；stage 写面限定归档 openspec/ 暂存区"
+                  },
+                  {
+                      "id":  "TC-190",
+                      "title":  "暂存区镜像 OpenSpec change 结构（proposal/tasks/specs）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-9",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:912",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "同 TC-045 夹具",
+                      "steps":  [
+                                    "执行 stage",
+                                    "枚举归档 openspec/ 结构"
+                                ],
+                      "expected":  "proposal.md + tasks.md 在场；specs/ 下恰三个 spec.md"
+                  },
+                  {
+                      "id":  "TC-195",
+                      "title":  "非 git、无 dsh 环境（最小 PATH）下 enable/stage/publish 可运行",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-10",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:927",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "临时项目无 .git；子进程 PATH 最小化（不含 git/dsh）；假 CLI 由 PATH 前置",
+                      "steps":  [
+                                    "依次执行 enable、stage、publish"
+                                ],
+                      "expected":  "三步均退出码 0"
+                  },
+                  {
+                      "id":  "TC-200",
+                      "title":  "不执行 openspec init：openspec/ 缺失时拒绝且不补建根目录",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-10",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:939",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "配置已开启；项目根无 openspec/；已 stage",
+                      "steps":  [
+                                    "执行 publish",
+                                    "检查项目根"
+                                ],
+                      "expected":  "非零退出；仍无 openspec/ 目录、无 config.yaml（不自动初始化）"
+                  },
+                  {
+                      "id":  "TC-205",
+                      "title":  "实现独立成脚本（含 .cmd 入口与 BOM），不内联进核心路由脚本",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-10",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:949",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "真实入口位于 rdd-engine/scripts/（EntryOverride 指向替身时本用例 SKIP）",
+                      "steps":  [
+                                    "探测入口路径",
+                                    "检查 .ps1 首三字节与配套 .cmd"
+                                ],
+                      "expected":  "入口位于 rdd-engine/scripts/ 且不是三个核心脚本；.ps1 带 EF BB BF；.cmd 经 powershell -File 转发"
+                  },
+                  {
+                      "id":  "TC-210",
+                      "title":  "enable 维护 .rdd/.gitignore 托管块（保留用户规则、重跑幂等、disable 摘除）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:973",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "项目含 openspec/；.rdd/.gitignore 已有用户规则 user-rule.txt",
+                      "steps":  [
+                                    "enable 两次",
+                                    "检查托管块数量与用户规则",
+                                    "disable"
+                                ],
+                      "expected":  "托管块恰一个且用户规则保留；disable 摘除块并保留用户规则；仅含托管块时删除文件"
+                  },
+                  {
+                      "id":  "TC-215",
+                      "title":  "publish 确认门：有 stdin 答 n → CONFIRM_REQUIRED 零写入；-Confirmed 放行",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:997",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "publishConfirm=true；已 stage；假 openspec CLI 在场",
+                      "steps":  [
+                                    "publish 并输入 n",
+                                    "检查目标目录",
+                                    "publish -Confirmed"
+                                ],
+                      "expected":  "答 n 非零退出且零写入；-Confirmed 后退出 0 并写入"
+                  },
+                  {
+                      "id":  "TC-220",
+                      "title":  "publishConfirm=true 且完全无 stdin 通道 → 放行并在 notes 记录确认被跳过（D11 裁决）",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:1013",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "publishConfirm=true；已 stage；stdin 为空（无回答通道）",
+                      "steps":  [
+                                    "publish（空 stdin）",
+                                    "检查文件与输出 notes"
+                                ],
+                      "expected":  "退出 0；文件写入；输出含 confirmation skipped"
+                  },
+                  {
+                      "id":  "TC-225",
+                      "title":  "archive 无任何 stdin 回答（EOF）→ CONFIRM_REQUIRED，不调用 openspec archive",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-8",
+                      "codeRef":  ".rdd/tests/openspec-sync/openspec-sync-contract.ps1:1025",
+                      "sourceChange":  "2026-11-26-openspec-one-way-sync",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "任务全 completed；已 publish；假 CLI 在场；stdin 为空",
+                      "steps":  [
+                                    "archive（空 stdin）",
+                                    "检查假 CLI 调用日志"
+                                ],
+                      "expected":  "非零退出；未调用 openspec archive；提示确认缺失"
+                  }
+              ]
+}

@@ -405,6 +405,22 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-11-27",
       "lastChange": "2026-11-27-session-group-collapse"
+    },
+    {
+      "feature": "openspec-sync",
+      "relatedCode": [
+        "rdd-engine/scripts/openspec-sync.ps1",
+        "rdd-engine/scripts/openspec-sync.cmd",
+        "rdd-engine/references/openspec-sync-guide.md",
+        ".rdd/openspec/config.json"
+      ],
+      "testCode": [
+        ".rdd/tests/openspec-sync/openspec-sync-contract.ps1"
+      ],
+      "activeCount": 45,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-11-26",
+      "lastChange": "2026-11-26-openspec-one-way-sync"
     }
   ]
 }

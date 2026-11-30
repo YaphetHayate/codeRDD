@@ -1,0 +1,67 @@
+{
+    "archive":  "2026-10-20-exploration-cache-ux",
+    "generatedAt":  "2026-10-21T00:10:17",
+    "version":  1,
+    "tasks":  [
+                  {
+                      "remark":  "交互体验优化，纯展示层改造；reader 数据面不变；无 JS 降级可见性为验收项",
+                      "id":  1,
+                      "designDocs":  [
+                                         {
+                                             "path":  "design/exploration-entry-expansion-ux.md",
+                                             "status":  "ready"
+                                         }
+                                     ],
+                      "requirement":  "requirements/exploration-entry-expansion.md",
+                      "currentWorker":  [
+
+                                        ],
+                      "phase":  null,
+                      "lifecycle":  "completed",
+                      "title":  "探索缓存页 KPI 层级式展开交互",
+                      "currentOwners":  [
+                                            "QA"
+                                        ]
+                  },
+                  {
+                      "remark":  "依赖 #1 展开交互基线；新鲜度/时间全部看板侧现算（口径 D2/D3），引擎零改动",
+                      "id":  2,
+                      "designDocs":  [
+                                         {
+                                             "path":  "design/artifact-pair-observability-ux.md",
+                                             "status":  "ready"
+                                         }
+                                     ],
+                      "requirement":  "requirements/artifact-pair-observability.md",
+                      "currentWorker":  [
+
+                                        ],
+                      "phase":  null,
+                      "lifecycle":  "completed",
+                      "title":  "artifact/summary 合并产物条目与状态可观测",
+                      "currentOwners":  [
+                                            "QA"
+                                        ]
+                  },
+                  {
+                      "remark":  "依赖 #2 产物对展开视图；只读看板首次引入写路径（口径 D1），架构形态由 CTO 决策；若须改引擎脚本回呈用户重新对齐范围",
+                      "id":  3,
+                      "designDocs":  [
+                                         {
+                                             "path":  "design/artifact-deletion-cto.md",
+                                             "status":  "ready"
+                                         }
+                                     ],
+                      "requirement":  "requirements/artifact-deletion.md",
+                      "currentWorker":  [
+
+                                        ],
+                      "phase":  null,
+                      "lifecycle":  "completed",
+                      "title":  "探索缓存产物删除能力（写路径）",
+                      "currentOwners":  [
+                                            "QA"
+                                        ]
+                  }
+              ]
+}
