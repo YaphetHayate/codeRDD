@@ -408,6 +408,25 @@
       "lastChange": "2026-11-27-session-group-collapse"
     },
     {
+      "feature": "ops-dashboard-preset-models",
+      "relatedCode": [
+        "rdd-engine/dashboard/lib/views/config.mjs",
+        "rdd-engine/dashboard/lib/readers/config.mjs",
+        "rdd-engine/dashboard/server.mjs",
+        "rdd-engine/dashboard/static/app.js",
+        "dsh/shared/preset-models.ts",
+        "docs/ops-dashboard.md"
+      ],
+      "testCode": [
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs"
+      ],
+      "activeCount": 38,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-02",
+      "lastChange": "2026-12-02-ops-dashboard-project-home"
+    },
+    {
       "feature": "openspec-sync",
       "relatedCode": [
         "rdd-engine/scripts/openspec-sync.ps1",

@@ -1016,6 +1016,386 @@ function bindUxForm(scope) {
   }
 }
 
+// ── preset default models editor (/config · preset module) ────────────
+// Row editors are generated on demand from #preset-editor-template + the
+// #preset-models-data island (no-JS face = disabled button, no fake entry).
+// Because the fieldset DOM does not exist at bind time, every action is wired
+// through document-level delegation (click/change/input/keydown).
+var PRESET_SAVE_ENDPOINT = '/api/config/preset-models'
+var PRESET_RELOAD_MS = 800
+var isPresetBusy = false // single-flight: one layer save at a time
+var presetDelegationBound = false
+var presetLastTrigger = null
+
+function presetClosest(node, selector) {
+  while (node !== null && node !== undefined && node.nodeType === 1) {
+    if (node.matches && node.matches(selector)) return node
+    node = node.parentNode
+  }
+  return null
+}
+
+function presetIsland() {
+  var element = document.getElementById('preset-models-data')
+  if (element === null) return { files: {}, presets: [] }
+  try {
+    return JSON.parse(element.textContent || '{}')
+  } catch (error) {
+    return { files: {}, presets: [] }
+  }
+}
+
+function presetDataOf(presetId) {
+  var found = null
+  Array.prototype.forEach.call(presetIsland().presets || [], function (item) {
+    if (item.id === presetId) found = item
+  })
+  return found
+}
+
+/** Clear field-error decoration inside one layer fieldset. */
+function presetClearFieldErrors(scope) {
+  Array.prototype.forEach.call(scope.querySelectorAll('.is-invalid'), function (field) {
+    field.classList.remove('is-invalid')
+    field.removeAttribute('aria-invalid')
+  })
+  Array.prototype.forEach.call(scope.querySelectorAll('.preset-field-error'), function (note) {
+    if (note.parentNode) note.parentNode.removeChild(note)
+  })
+}
+
+/** Mark one input invalid + attach its field-level message (never colour alone). */
+function presetMarkField(scope, field, message) {
+  var input = scope.querySelector('[data-f="' + field + '"]')
+  if (input === null || input === undefined) return
+  input.classList.add('is-invalid')
+  input.setAttribute('aria-invalid', 'true')
+  var note = document.createElement('span')
+  note.className = 'preset-field-error'
+  note.textContent = message
+  input.parentNode.appendChild(note)
+}
+
+/** Replace the layer feedback area: one note-bar + optional error list. */
+function presetShowNote(scope, kind, text, errors) {
+  var host = scope.querySelector('[data-note]')
+  if (host === null || host === undefined) return
+  host.textContent = ''
+  var bar = document.createElement('div')
+  bar.className = 'note-bar note-' + kind
+  var span = document.createElement('span')
+  span.className = 'note-text'
+  span.textContent = text
+  bar.appendChild(span)
+  if (errors !== null && errors !== undefined && errors.length > 0) bar.appendChild(buildFieldErrorList(errors))
+  host.appendChild(bar)
+}
+
+/** One input's trimmed value inside the layer scope. */
+function presetFieldValue(scope, field) {
+  var input = scope.querySelector('[data-f="' + field + '"]')
+  return input === null || input === undefined ? '' : String(input.value || '').trim()
+}
+
+/** Serialise the edited value: `"default"` or a route built from known fields only. */
+function presetLayerValue(scope) {
+  var mode = scope.querySelector('[data-mode-input]:checked')
+  if (mode !== null && mode !== undefined && mode.value === 'default') return 'default'
+  var value = { provider: presetFieldValue(scope, 'provider'), model: presetFieldValue(scope, 'model') }
+  var effort = presetFieldValue(scope, 'reasoningEffort')
+  if (effort !== '') value.reasoningEffort = effort
+  var fallbackProvider = presetFieldValue(scope, 'fallback.provider')
+  var fallbackModel = presetFieldValue(scope, 'fallback.model')
+  if (fallbackProvider !== '' && fallbackModel !== '') {
+    value.fallback = { provider: fallbackProvider, model: fallbackModel }
+    var fallbackEffort = presetFieldValue(scope, 'fallback.reasoningEffort')
+    if (fallbackEffort !== '') value.fallback.reasoningEffort = fallbackEffort
+  }
+  return value
+}
+
+/** Canonical JSON (sorted keys) for the client dirty check. */
+function presetCanonical(value) {
+  if (value === null || value === undefined) return 'null'
+  if (typeof value !== 'object') return JSON.stringify(value)
+  var parts = []
+  Array.prototype.forEach.call(Object.keys(value).sort(), function (key) {
+    parts.push(JSON.stringify(key) + ':' + presetCanonical(value[key]))
+  })
+  return '{' + parts.join(',') + '}'
+}
+
+function presetOriginalValue(scope) {
+  try {
+    return JSON.parse(scope.getAttribute('data-original') || 'null')
+  } catch (error) {
+    return null
+  }
+}
+
+/** Enable/disable one layer's actions while a request is in flight. */
+function presetSetBusy(scope, busy) {
+  var save = scope.querySelector('[data-act="save-layer"]')
+  var remove = scope.querySelector('[data-act="remove-entry"]')
+  var layer = scope.getAttribute('data-layer-edit') === 'user' ? '用户级' : '项目级'
+  if (save !== null && save !== undefined) {
+    save.disabled = busy
+    if (busy) save.setAttribute('aria-busy', 'true')
+    else save.removeAttribute('aria-busy')
+    save.textContent = busy ? '保存中…' : '保存' + layer
+  }
+  if (remove !== null && remove !== undefined) remove.disabled = busy
+}
+
+/** Prefill one layer fieldset from the data island (status + current value). */
+function presetFillLayer(scope, layer, presetId, value, file) {
+  var current = value === null || value === undefined ? undefined : value
+  scope.setAttribute('data-preset', presetId)
+  scope.setAttribute('data-path', file.path || '')
+  scope.setAttribute('data-original', JSON.stringify(current === undefined ? null : current))
+  var legendId = scope.querySelector('.preset-legend-id')
+  if (legendId !== null) legendId.textContent = presetId
+  var path = scope.querySelector('.preset-layer-path')
+  if (path !== null) path.textContent = file.path || ''
+  var status = scope.querySelector('.preset-layer-status')
+  if (status !== null) {
+    status.textContent = ''
+    var dot = document.createElement('span')
+    dot.className = 'dot ' + (file.state === 'present' ? 'dot-success' : file.state === 'invalid' ? 'dot-error' : 'dot-neutral')
+    dot.setAttribute('aria-hidden', 'true')
+    status.appendChild(dot)
+    status.appendChild(document.createTextNode(
+      file.state === 'present' ? '文件存在 · ' + file.count + ' 条' : file.state === 'invalid' ? '文件非法 · 本层只读' : '文件不存在 · 未配置'
+    ))
+  }
+  var isDefault = current === 'default'
+  var route = current !== undefined && current !== 'default' && typeof current === 'object' ? current : {}
+  var radios = scope.querySelectorAll('[data-mode-input]')
+  Array.prototype.forEach.call(radios, function (radio) {
+    radio.name = 'preset-mode-' + presetId + '-' + layer
+    radio.checked = radio.value === (isDefault ? 'default' : 'route')
+  })
+  var routeFields = scope.querySelector('[data-route-fields]')
+  if (routeFields !== null) routeFields.hidden = isDefault
+  Array.prototype.forEach.call(scope.querySelectorAll('[data-f]'), function (input) {
+    var key = input.getAttribute('data-f') || ''
+    var fieldValue = key.indexOf('fallback.') === 0
+      ? (route.fallback ? route.fallback[key.slice(9)] : '')
+      : route[key]
+    input.value = fieldValue === null || fieldValue === undefined ? '' : String(fieldValue)
+    input.id = 'preset-' + presetId + '-' + layer + '-' + key.replace('.', '-')
+    var label = input.parentNode.querySelector('.config-label')
+    if (label !== null) label.setAttribute('for', input.id)
+  })
+  var remove = scope.querySelector('[data-act="remove-entry"]')
+  if (remove !== null) remove.hidden = current === undefined
+  if (file.state === 'invalid') {
+    // An unparseable layer cannot be edited without destroying unknown keys.
+    var save = scope.querySelector('[data-act="save-layer"]')
+    if (save !== null) save.disabled = true
+    if (remove !== null) remove.hidden = true
+  }
+}
+
+/** Clone the template + fill both layers for one preset (once per row). */
+function presetBuildEditor(presetId) {
+  var data = presetDataOf(presetId)
+  var template = document.getElementById('preset-editor-template')
+  if (data === null || template === null || template.content === undefined || template.content === null) return null
+  var root = template.content.firstElementChild.cloneNode(true)
+  root.querySelector('.preset-edit-id').textContent = presetId
+  root.querySelector('.preset-edit-role').textContent = data.role || ''
+  var files = presetIsland().files || {}
+  presetFillLayer(root.querySelector('[data-layer-edit="user"]'), 'user', presetId, data.user, files.user || {})
+  presetFillLayer(root.querySelector('[data-layer-edit="project"]'), 'project', presetId, data.project, files.project || {})
+  return root
+}
+
+/** Collapse every open editor (single-open semantics). */
+function presetCloseAll() {
+  Array.prototype.forEach.call(document.querySelectorAll('tr.preset-editor'), function (row) {
+    row.setAttribute('hidden', '')
+  })
+  Array.prototype.forEach.call(document.querySelectorAll('[data-act="toggle-editor"]'), function (button) {
+    button.setAttribute('aria-expanded', 'false')
+    button.textContent = button.getAttribute('data-label') || '编辑'
+  })
+}
+
+function presetToggleEditor(button) {
+  var row = document.getElementById(button.getAttribute('data-editor') || '')
+  if (row === null) return
+  var willOpen = row.hasAttribute('hidden')
+  presetCloseAll()
+  presetLastTrigger = button
+  if (!willOpen) return
+  if (row.getAttribute('data-built') !== '1') {
+    var cell = row.querySelector('td')
+    var editor = presetBuildEditor(row.getAttribute('data-preset') || '')
+    if (editor === null || cell === null) return
+    cell.textContent = ''
+    cell.appendChild(editor)
+    row.setAttribute('data-built', '1')
+  }
+  row.removeAttribute('hidden')
+  button.setAttribute('aria-expanded', 'true')
+  button.textContent = '收起'
+}
+
+/** Map server fieldError paths onto the editor inputs; returns the display list. */
+function presetApplyFieldErrors(scope, fieldErrors) {
+  var presetId = scope.getAttribute('data-preset') || ''
+  var display = []
+  Array.prototype.forEach.call(fieldErrors, function (error) {
+    var path = String(error.path === undefined || error.path === null ? '' : error.path)
+    if (path.indexOf(presetId + '.') === 0) path = path.slice(presetId.length + 1)
+    if (path === presetId) path = '条目'
+    presetMarkField(scope, path, error.reason || '不合法')
+    display.push({ path: path, reason: error.reason, value: error.value })
+  })
+  return display
+}
+
+/** One save/remove request for one layer fieldset (single-flight). */
+function presetSubmit(scope, payload) {
+  if (isPresetBusy) return
+  isPresetBusy = true
+  presetSetBusy(scope, true)
+  window
+    .fetch(PRESET_SAVE_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    .then(readControlResponse)
+    .then(function (result) {
+      var body = result.payload
+      if (body !== null && body !== undefined && body.ok === true) {
+        var shownPath = scope.getAttribute('data-path') || body.path
+        var text = '已写入 ' + shownPath + '（' + body.bytes + ' 字节 · 未知键与其它条目原样保留） · 下一次 start-role / delivery-bridge / goal-tree 拉起或 rdd_explore 派遣即按新值运行，无需重启 DSH。'
+        if (payload.layer === 'user') text += ' 用户级影响本机所有项目。'
+        presetShowNote(scope, 'success', text)
+        window.setTimeout(function () {
+          window.location.reload()
+        }, PRESET_RELOAD_MS)
+        return
+      }
+      isPresetBusy = false
+      presetSetBusy(scope, false)
+      var message =
+        body !== null && body !== undefined && typeof body.message === 'string'
+          ? body.message
+          : '保存失败（HTTP ' + result.status + '）。原文件保持不变。'
+      var fieldErrors = body !== null && body !== undefined ? body.fieldErrors : null
+      if (fieldErrors === null || fieldErrors === undefined || fieldErrors.length === 0) {
+        presetShowNote(scope, 'error', message)
+        return
+      }
+      presetShowNote(scope, 'error', message, presetApplyFieldErrors(scope, fieldErrors))
+    })
+    .catch(function (error) {
+      isPresetBusy = false
+      presetSetBusy(scope, false)
+      presetShowNote(scope, 'error', '请求失败（' + error.message + '）。原文件保持不变，可重试。')
+    })
+}
+
+/** Client precheck (server is the single source of truth; this only saves a trip). */
+function presetSaveLayer(button) {
+  var scope = presetClosest(button, 'fieldset[data-layer-edit]')
+  if (scope === null) return
+  var layer = scope.getAttribute('data-layer-edit') || ''
+  var presetId = scope.getAttribute('data-preset') || ''
+  var path = scope.getAttribute('data-path') || ''
+  presetClearFieldErrors(scope)
+  var problems = []
+  var value = presetLayerValue(scope)
+  if (value !== 'default') {
+    if (value.provider === '') problems.push(['provider', '不能为空（引擎要求非空字符串）'])
+    if (value.model === '') problems.push(['model', '不能为空（引擎要求非空字符串）'])
+    var fallbackProvider = presetFieldValue(scope, 'fallback.provider')
+    var fallbackModel = presetFieldValue(scope, 'fallback.model')
+    if ((fallbackProvider !== '' && fallbackModel === '') || (fallbackProvider === '' && fallbackModel !== '')) {
+      problems.push(['fallback.provider', 'provider 与 model 必须同时填写（或都留空）'])
+    }
+  }
+  if (problems.length > 0) {
+    Array.prototype.forEach.call(problems, function (problem) {
+      presetMarkField(scope, problem[0], problem[1])
+    })
+    presetShowNote(scope, 'error', '未保存：字段校验未通过 · 文件 ' + path + '（原文件字节不变）', problems.map(function (problem) {
+      return { path: problem[0], reason: problem[1] }
+    }))
+    return
+  }
+  if (presetCanonical(value) === presetCanonical(presetOriginalValue(scope))) {
+    presetShowNote(scope, 'info', '未改动：' + presetId + ' 在' + (layer === 'user' ? '用户级' : '项目级') + '的取值与文件一致（文件 ' + path + ' 保持原样）。')
+    return
+  }
+  if (layer === 'user') {
+    var confirmed = window.confirm('保存用户级条目会同时影响本机所有项目（文件 ' + path + '）。确认保存？')
+    if (!confirmed) return
+  }
+  var entries = {}
+  entries[presetId] = value
+  presetSubmit(scope, { layer: layer, entries: entries })
+}
+
+/** Remove one entry from one layer (file-level merge keeps everything else). */
+function presetRemoveEntry(button) {
+  var scope = presetClosest(button, 'fieldset[data-layer-edit]')
+  if (scope === null) return
+  var presetId = scope.getAttribute('data-preset') || ''
+  var path = scope.getAttribute('data-path') || ''
+  var layer = scope.getAttribute('data-layer-edit') || ''
+  var confirmed = window.confirm('从 ' + path + ' 移除 ' + presetId + ' 条目？文件内其它条目与未知键保持原样。')
+  if (!confirmed) return
+  presetSubmit(scope, { layer: layer, remove: [presetId] })
+}
+
+function bindPresetModels(scope) {
+  // Document-level delegation is only needed where the module actually renders
+  // (every other page keeps its listener set untouched).
+  if (scope.querySelector('#ops-module-preset') === null) return
+  Array.prototype.forEach.call(scope.querySelectorAll('[data-act="toggle-editor"][disabled]'), function (button) {
+    button.removeAttribute('disabled')
+  })
+  if (presetDelegationBound) return
+  presetDelegationBound = true
+  document.addEventListener('click', function (event) {
+    var button = presetClosest(event.target, '[data-act]')
+    if (button === null) return
+    var action = button.getAttribute('data-act')
+    if (action === 'toggle-editor') presetToggleEditor(button)
+    else if (action === 'save-layer') presetSaveLayer(button)
+    else if (action === 'remove-entry') presetRemoveEntry(button)
+  })
+  document.addEventListener('change', function (event) {
+    var input = presetClosest(event.target, '[data-mode-input]')
+    if (input === null) return
+    var scope = presetClosest(input, 'fieldset[data-layer-edit]')
+    var fields = scope === null ? null : scope.querySelector('[data-route-fields]')
+    if (fields === null) return
+    if (input.value === 'default') fields.setAttribute('hidden', '')
+    else fields.removeAttribute('hidden')
+  })
+  document.addEventListener('input', function (event) {
+    var field = presetClosest(event.target, '[data-f]')
+    if (field === null) return
+    field.classList.remove('is-invalid')
+    field.removeAttribute('aria-invalid')
+    Array.prototype.forEach.call(field.parentNode.querySelectorAll('.preset-field-error'), function (note) {
+      if (note.parentNode) note.parentNode.removeChild(note)
+    })
+  })
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return
+    if (document.querySelector('tr.preset-editor:not([hidden])') === null) return
+    presetCloseAll()
+    if (presetLastTrigger !== null && typeof presetLastTrigger.focus === 'function') presetLastTrigger.focus()
+  })
+}
+
 // ── pair deletion (/exploration, artifact-deletion #3) ────────────────
 var isDeleteBusy = false // single-flight: at most one pair deletion in flight
 
@@ -1300,14 +1680,46 @@ function bindFilter(scope) {
   }
 }
 
+/** Open a collapsed module before the browser scrolls to its anchor or editor. */
+function revealConfigAnchor(hash) {
+  if (!hash) return
+  var target = document.getElementById(hash.slice(1))
+  var module = target && target.closest('details.config-module')
+  if (module) module.open = true
+  return module
+}
+
+function syncConfigAnchor() {
+  var module = revealConfigAnchor(window.location.hash)
+  Array.prototype.forEach.call(document.querySelectorAll('.config-nav-item'), function (link) {
+    if (module && link.hash === '#' + module.id) link.setAttribute('aria-current', 'location')
+    else link.removeAttribute('aria-current')
+  })
+}
+
+function bindConfigNavigation(scope) {
+  var nav = scope.querySelector('.config-nav')
+  if (!nav) return
+  syncConfigAnchor()
+  Array.prototype.forEach.call(scope.querySelectorAll('.config-nav a, .config-shortcuts a'), function (link) {
+    link.addEventListener('click', function (event) {
+      if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) revealConfigAnchor(link.hash)
+    })
+  })
+  window.removeEventListener('hashchange', syncConfigAnchor)
+  window.addEventListener('hashchange', syncConfigAnchor)
+}
+
 /** Re-bind the behaviours that live inside the swapped <main> content. */
 function bindContent(scope) {
   enhanceKpiExpansion(scope)
   bindCopy(scope)
   bindRows(scope)
   bindFilter(scope)
+  bindConfigNavigation(scope)
   bindConfigForm(scope)
   bindUxForm(scope)
+  bindPresetModels(scope)
   bindHome(scope)
 }
 

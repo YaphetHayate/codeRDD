@@ -4,8 +4,8 @@
 // dashboard must also survive BOM-carrying writers and half-written lines while
 // other role sessions keep writing the same files. Every helper therefore
 // degrades to null/[] plus a note instead of throwing.
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 
 import { isExcludedPath } from './paths.mjs'
 
@@ -130,6 +130,40 @@ export function countExcludedDirs(absolutePath, accept = () => true) {
 export function isoFromMs(mtimeMs) {
   if (!Number.isFinite(mtimeMs) || mtimeMs <= 0) return ''
   return new Date(mtimeMs).toISOString()
+}
+
+/**
+ * Write one JSON document atomically: mkdir -p the parent, write a sibling tmp
+ * file, rename it over the target (same directory ⇒ same volume ⇒ atomic).
+ * On failure the tmp file is best-effort unlinked and the ORIGINAL file stays
+ * untouched — the caller never has to roll back.
+ *
+ * Serialisation is the shared write-face format: 2-space indent + one trailing
+ * newline (identical to the search-config / ux-subagents writers).
+ *
+ * @param {string} targetPath absolute destination path
+ * @param {unknown} value JSON-serialisable value
+ * @returns {{path: string, bytes: number, writtenAt: string}}
+ */
+let atomicTmpSeq = 0
+export function writeJsonAtomic(targetPath, value) {
+  const body = `${JSON.stringify(value, null, 2)}\n`
+  const dir = dirname(targetPath)
+  atomicTmpSeq += 1
+  const tmp = join(dir, `${basename(targetPath)}.${process.pid}-${atomicTmpSeq}.tmp`)
+  try {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(tmp, body, 'utf8')
+    renameSync(tmp, targetPath)
+  } catch (error) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* best effort — the error below is the actionable one */
+    }
+    throw error
+  }
+  return { path: targetPath, bytes: Buffer.byteLength(body, 'utf8'), writtenAt: new Date().toISOString() }
 }
 
 /**

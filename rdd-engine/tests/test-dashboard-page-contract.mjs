@@ -120,8 +120,8 @@ async function checkConfigPageContract() {
   const text = visibleText(page.html)
   assertTrue(page.status === 200, 'config contract: /config serves 200', `status=${page.status}`)
   assertTrue(/<title>配置中心 · RDD 运营看板<\/title>/.test(page.html), 'config contract: the page carries its title')
-  // R2 migration (design §6.4 row 4): dual-writable declaration + module titles.
-  assertMarkersPresent(text, ['两个可写点', 'search-config.json', '观测点'], 'config contract: the two declaration bars render (dual writable points)')
+  // R2 migration (design §6.4 row 4): tri-writable declaration + module titles.
+  assertMarkersPresent(text, ['三个可写点', 'search-config.json', '观测点'], 'config contract: the two declaration bars render (three writable points)')
   assertMarkersPresent(
     text,
     ['跨模块公用配置', '探索检索与缓存向量化', 'UX 视觉稿子代理'],

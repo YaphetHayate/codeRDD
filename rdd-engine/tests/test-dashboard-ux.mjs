@@ -80,8 +80,8 @@ function agentMd(model, temperature) {
 }
 
 // ── unit: module-table coverage (risk R-UX10) ───────────────────────────
-const MODULE_ORDER = ['shared', 'search', 'delivery', 'handoff', 'metrics', 'tips', 'ux', 'dashboard']
-assertTrue(MODULE_DEFS.map((module) => module.key).join(',') === MODULE_ORDER.join(','), 'modules: the eight modules render in the design order (地基先行)')
+const MODULE_ORDER = ['shared', 'search', 'delivery', 'handoff', 'preset', 'metrics', 'tips', 'ux', 'dashboard']
+assertTrue(MODULE_DEFS.map((module) => module.key).join(',') === MODULE_ORDER.join(','), 'modules: the nine modules render in the design order (地基先行)')
 assertTrue(MODULE_DEFS.every((module) => module.title !== '' && module.subtitle !== ''), 'modules: every module carries a plain title and subtitle')
 const allItemsText = MODULE_DEFS.flatMap((module) => module.items.map((entry) => entry.item)).join('\n')
 for (const envName of ['RDD_ENGINE_HOME', 'RDD_PROJECT_ROOT', 'RDD_RUNTIME', 'DSH_WEB_URL', 'RDD_EMBED_APIKEY']) {
@@ -101,7 +101,7 @@ for (const token of ['rdd-ux/ux_subagent.json', '.opencode/agent/', 'dsh/presets
 const engineVersion = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version
 assertTrue(allItemsText.includes(`引擎版本 ${engineVersion}`), `coverage: the engine-version row reports the live version ${engineVersion} from the engine package`, engineVersion)
 const editableRows = MODULE_DEFS.flatMap((module) => module.items.filter((entry) => entry.editable === true).map(() => module.key))
-assertTrue(editableRows.join(',') === 'search,search,search,ux', 'modules: exactly four editable rows (three tuning rows + the UX agent list)', editableRows.join(','))
+assertTrue(editableRows.join(',') === 'search,search,search,preset,preset,ux', 'modules: exactly six editable rows (three tuning rows + the two preset-model layer files + the UX agent list)', editableRows.join(','))
 const crossRows = MODULE_DEFS.flatMap((module) => module.items.filter((entry) => entry.crossModule === true).map(() => module.key))
 assertTrue(crossRows.length === 7, 'modules: seven cross-module (公用) rows — shared×4 / search×2 / handoff×1', crossRows.join(','))
 assertTrue(CROSS_MODULE_PATHS.length === 7 && CROSS_MODULE_PATHS.every((path) => path.startsWith('recallers.vector.')), 'impact: CROSS_MODULE_PATHS is exactly the seven vector fields')
@@ -220,7 +220,7 @@ await new Promise((resolvePromise, rejectPromise) => {
 })
 
 const envelope = await (await fetch(`${BASE}/api/config`)).json()
-assertTrue(envelope.data.modules.defs.length === 8 && envelope.data.modules.items.length === 30, 'API: GET /api/config carries data.modules (8 defs / 30 items)')
+assertTrue(envelope.data.modules.defs.length === 9 && envelope.data.modules.items.length === 34, 'API: GET /api/config carries data.modules (9 defs / 34 items)')
 assertTrue(envelope.data.ux.fileExists === true && envelope.data.ux.agents.length === 2 && envelope.data.ux.syncStatus.state === 'drift', 'API: GET /api/config carries data.ux with the probe verdict')
 const uxRow = envelope.data.modules.items.find((row) => row.editable === true && row.module === 'ux')
 assertTrue(uxRow !== undefined && uxRow.exists === true, 'API: the module items merge the ecosystem probe result (ux row exists=true)')
@@ -321,7 +321,7 @@ const text = html
   .replace(/<script[\s\S]*?<\/script>/g, ' ')
   .replace(/<style[\s\S]*?<\/style>/g, ' ')
   .replace(/<[^>]+>/g, ' ')
-for (const marker of ['跨模块公用配置', '探索检索与缓存向量化', 'UX 视觉稿子代理', '两个可写点', 'GoalRoot', 'goal-root 模式', `引擎版本 ${engineVersion}`, 'ux-mockup-a', 'p/m-a-NEW', '同步状态探测', 'rules 摘要', '添加子代理']) {
+for (const marker of ['跨模块公用配置', '探索检索与缓存向量化', 'UX 视觉稿子代理', '三个可写点', 'GoalRoot', 'goal-root 模式', `引擎版本 ${engineVersion}`, 'ux-mockup-a', 'p/m-a-NEW', '同步状态探测', 'rules 摘要', '添加子代理']) {
   assertTrue(text.includes(marker), `SSR: /config carries "${marker}" without JavaScript`)
 }
 assertTrue(!/\bL[1-5]\b/.test(text), 'SSR: the page never shows L1–L5 jargon')

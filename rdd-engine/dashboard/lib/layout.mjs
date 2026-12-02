@@ -32,7 +32,7 @@ function renderSidebar(activeKey, counts) {
     navItem({ key: 'overview', title: '总览', route: '/overview', icon: 'overview' }, activeKey, undefined),
     ...DOMAIN_DEFS.map((definition) => navItem(definition, activeKey, counts[definition.key])),
   ].join('')
-  return `<aside class="sidebar" id="ops-sidebar"><div class="brand"><span class="brand-mark">${icon('home', 'brand-icon')}</span><div class="brand-text"><span class="brand-name">RDD 看板</span><span class="brand-sub">本地 · 双点可写</span></div></div><div class="nav-group"><span class="nav-group-title">数据域</span>${items}</div><div class="sidebar-foot"><span class="chip chip-strong">只读数据面</span><span class="sidebar-note">消费 .rdd/ · 可写：search-config.json + ux_subagent.json（配置中心）</span><span class="sidebar-note">清单存 ~/.rdd/dashboard/projects.json，不写各项目 .rdd/</span></div></aside>`
+  return `<aside class="sidebar" id="ops-sidebar"><div class="brand"><span class="brand-mark">${icon('home', 'brand-icon')}</span><div class="brand-text"><span class="brand-name">RDD 看板</span><span class="brand-sub">本地 · 三点可写</span></div></div><div class="nav-group"><span class="nav-group-title">数据域</span>${items}</div><div class="sidebar-foot"><span class="chip chip-strong">只读数据面</span><span class="sidebar-note">消费 .rdd/ · 可写：search-config.json + ux_subagent.json + preset-models.json（配置中心）</span><span class="sidebar-note">preset-models.json 的用户级在 ~/.rdd/，首次跨出数据根、影响本机所有项目</span><span class="sidebar-note">清单存 ~/.rdd/dashboard/projects.json，不写各项目 .rdd/</span></div></aside>`
 }
 
 /** One managed-project row inside the switcher panel (SSR, truthful without JS). */
@@ -95,7 +95,7 @@ function renderFooter(options) {
     fixture === undefined || fixture.excludedCount === 0
       ? '统计口径：仅含真实交付数据，未发现测试夹具目录。'
       : `统计口径：已排除 ${fixture.excludedCount} 个测试夹具目录（枚举 ${fixture.enumeratedCount} 个交付树目录）。`
-  return `<footer class="page-foot"><span>数据面只读 · 可写：search-config.json / ux_subagent.json（配置中心） · 当前项目 <code>${esc(options.projectRoot)}</code></span><span>生成时间 ${esc(dateTime(options.generatedAt))} UTC</span><span>${esc(fixtureText)}</span><span class="engine-version" title="运行中的 rdd-engine 自身版本，不随所选项目变化"><span class="ev-label">引擎版本</span> <code>${esc(ENGINE_VERSION)}</code></span></footer>`
+  return `<footer class="page-foot"><span>数据面只读 · 可写：search-config.json / ux_subagent.json / preset-models.json（配置中心；preset 用户级在 ~/.rdd/，跨数据根、影响本机所有项目） · 当前项目 <code>${esc(options.projectRoot)}</code></span><span>生成时间 ${esc(dateTime(options.generatedAt))} UTC</span><span>${esc(fixtureText)}</span><span class="engine-version" title="运行中的 rdd-engine 自身版本，不随所选项目变化"><span class="ev-label">引擎版本</span> <code>${esc(ENGINE_VERSION)}</code></span></footer>`
 }
 
 /**

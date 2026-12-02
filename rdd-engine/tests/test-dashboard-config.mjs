@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
   FIELD_DEFS,
+  MODULE_DEFS,
   SEARCH_CONFIG_DEFAULTS,
   computeVectorReadiness,
   loadEffectiveSearchConfig,
@@ -186,8 +187,28 @@ const page = await fetch(`${BASE}/config`)
 const html = await page.text()
 const text = pageText(html)
 assertTrue(page.status === 200, 'HTTP: /config serves 200')
+// Check the SSR structure, not href strings in scripts or styles. Keep the
+// editor shortcuts above the first module and preserve exactly two editors.
+const markup = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+const classes = tag => (tag.match(/\sclass="([^"]*)"/)?.[1] ?? '').split(/\s+/)
+const moduleTags = (markup.match(/<details\b[^>]*>/g) ?? []).filter(tag =>
+  classes(tag).includes('panel') && classes(tag).includes('config-module'))
+assertTrue(moduleTags.length === 9, 'HTTP: exactly nine native details.panel.config-module panels', String(moduleTags.length))
+const moduleNav = (markup.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/g) ?? []).find(nav => /href="#ops-module-/.test(nav)) ?? ''
+for (const { key } of MODULE_DEFS) {
+  const id = `ops-module-${key}`
+  assertTrue(moduleTags.some(tag => tag.includes(` id="${id}"`)) && moduleNav.includes(`href="#${id}"`),
+    `HTTP: the module navigation links to the ${key} disclosure`)
+}
+const topMarkup = moduleTags.length ? markup.slice(0, markup.indexOf(moduleTags[0])) : ''
+const formTags = (markup.match(/<form\b[^>]*>/g) ?? []).filter(tag => classes(tag).includes('config-form'))
+assertTrue(formTags.length === 2, 'HTTP: only two config editors exist (shortcuts do not clone forms)', String(formTags.length))
+for (const id of ['ops-config-form', 'ops-ux-form']) {
+  assertTrue((topMarkup.match(/<a\b[^>]*>/g) ?? []).some(tag => tag.includes(` href="#${id}"`)), `HTTP: the page top links directly to #${id}`)
+  assertTrue(formTags.filter(tag => tag.includes(` id="${id}"`)).length === 1, `HTTP: exactly one original #${id} form`)
+}
 // R2 marker migration (design §6.4 row 2): module titles, no L1–L5 jargon.
-for (const marker of ['配置中心', '两个可写点', '探索检索与缓存向量化', '跨模块公用配置', 'UX 视觉稿子代理', '热区保留期', 'MaxRounds', 'ux_subagent.json']) {
+for (const marker of ['配置中心', '三个可写点', '探索检索与缓存向量化', '跨模块公用配置', 'UX 视觉稿子代理', '热区保留期', 'MaxRounds', 'ux_subagent.json']) {
   assertTrue(text.includes(marker), `HTTP: /config SSR carries "${marker}" without JavaScript`)
 }
 assertTrue(!/\bL[1-5]\b/.test(text) && !text.includes('唯一可写点'), 'HTTP: /config carries no L1–L5 jargon and no retired single-writable wording')
@@ -195,7 +216,7 @@ assertTrue(html.includes('id="ops-config-form"') && html.includes('id="ops-confi
 assertTrue(html.includes('保存需启用 JavaScript'), 'HTTP: the no-JS caveat states that saving needs JavaScript')
 assertTrue(!html.includes(APIKEY), 'HTTP: the APIKEY value never appears in the page HTML')
 assertTrue(html.includes('href="/config"') && html.includes('配置中心'), 'HTTP: the sidebar links the config domain')
-assertTrue(html.includes('可写：search-config.json / ux_subagent.json（配置中心）'), 'HTTP: the footer carries the dual-writable-surface wording')
+assertTrue(html.includes('可写：search-config.json / ux_subagent.json / preset-models.json（配置中心；preset 用户级在 ~/.rdd/') && html.includes('可写：search-config.json + ux_subagent.json + preset-models.json（配置中心）') && /preset-models\.json 的用户级在 ~\/\.rdd\//.test(html), 'HTTP: the footer + sidebar carry the three-writable-surface wording (including the user-level cross-data-root note)')
 
 const navDef = DOMAIN_DEFS.find((definition) => definition.key === 'config')
 assertTrue(navDef !== undefined && navDef.route === '/config' && navDef.icon === 'gear', 'nav: DOMAIN_DEFS carries the config entry from the design')

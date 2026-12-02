@@ -25,7 +25,7 @@
 | 检索质量 | `/quality` | `.rdd/tests/explore-search/results.json` |
 | Tips | `/tips` | `.rdd/tips/entries/*.json` |
 | 交付树 | `/goal-trees` | `.rdd/goal-trees/**` + `goal-trees-archive/**`（只读轻量文件 manifest / tree / round-log） |
-| 配置中心 | `/config` | env + `search-config.json` + 内置镜像常量（含向量就绪度、跨模块影响、ux-subagents 编辑） |
+| 配置中心 | `/config` | env + `search-config.json` + `preset-models.json`（用户级/项目级两层 + 合并有效值视图 + 条目级编辑） + 内置镜像常量（含向量就绪度、跨模块影响、ux-subagents 编辑） |
 
 交付树域只读轻量树文件，`report/` 与 `claims/` 不进聚合——聚合规模随树数增长、不随节点数增长。goal-tree 本身的运行语义见 [goal-tree](./goal-tree.md)。
 
@@ -55,6 +55,7 @@
 |------|------|
 | `/api/config/search-config` | 探索检索参数 patch（校验 + 原子写）——参数语义见[探索缓存](./exploration-cache.md) |
 | `/api/config/ux-subagents` | UX 子代理配置（`+sync` 触发 ux-sync） |
+| `/api/config/preset-models` | 预设默认模型**两层**条目级 patch：`POST {"layer":"user"\|"project","entries":{"<presetId>":<路由对象\|"default">},"remove":["<presetId>"]}`（`layer` 是枚举不是路径；`remove` 删除该层该键）。读 → 校验 → 行级合并 → 原子写 → 回读，只改提交的条目，**其它条目与未知键原样保留（含被编辑条目自身的未知子键：已知字段以提交值为准，`fallback` 整体移除时其内部未知键不复活）**；非法输入 422（`unknown-preset` / `invalid-field` / `invalid-file`，带目标文件绝对路径与字段级错因）且原文件字节不变。项目级写 `<数据根>/.rdd/preset-models.json`，用户级写 `~/.rdd/preset-models.json`——**首个跨出数据根的写面**（影响本机所有项目，前端二次确认）；条目值只接受路由对象或 `"default"`（`null` 是非法条目值，删除走 `remove`） |
 | `/api/project/pick` / `/api/project/switch` | 原生目录对话框切换数据根 |
 | `/api/exploration/pair/delete` | 产物对**成对删除**（`POST {"slug": "..."}`）：移除 artifact 与 summary 两文件并同步移除 hot.json / index.json 对应条目，全删或全留（失败回滚）；前端二次确认在触发路径上；孤儿产物对拒绝（422）；条目匹配对齐引擎 Get-PathIdentity 语义，zone 写面为引擎同款紧凑形状（往返兼容） |
 

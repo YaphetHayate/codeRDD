@@ -1,6 +1,6 @@
 // Config centre view (#/config) — ops-config-panel-r2 design §2/§3/§5.
 //
-// The page is organised by FUNCTIONAL MODULE (eight panels, MODULE_DEFS is
+// The page is organised by FUNCTIONAL MODULE (nine panels, MODULE_DEFS is
 // the single source) instead of the engine's internal layering; every row
 // carries a plain-language layer chip (环境变量/调参文件/…, never L1–L5).
 // Everything renders server-side: module tables, the tuning-file comparison
@@ -11,6 +11,7 @@ import { esc } from '../format.mjs'
 import { domainHeader, renderLayout } from '../layout.mjs'
 import { CROSS_MODULE_PATHS, FIELD_DEFS, MODULE_DEFS } from '../readers/config.mjs'
 import { notesBlock } from './shared.mjs'
+import { renderPresetModelsPanels } from './preset-models.mjs'
 
 /** Render one JSON-ish config value for the comparison table. */
 function valueText(value) {
@@ -26,7 +27,7 @@ function declarationBars() {
     noteBar({
       variant: 'info',
       badge: '写边界',
-      text: '本页两个可写点：.rdd/exploration/search-config.json（检索调参，POST 校验后原子写入）与 rdd-ux/ux_subagent.json（UX 子代理清单，保存后自动触发同步脚本）；其余配置全部只读。',
+      text: '本页三个可写点：.rdd/exploration/search-config.json（检索调参，POST 校验后原子写入）、rdd-ux/ux_subagent.json（UX 子代理清单，保存后自动触发同步脚本）、项目级 .rdd/preset-models.json 与用户级 ~/.rdd/preset-models.json（预设默认模型，用户级首次跨出数据根、影响本机所有项目）；其余配置全部只读。',
     }),
     noteBar({
       variant: 'info',
@@ -335,9 +336,10 @@ function moduleExtras(moduleKey, data) {
   if (moduleKey === 'shared') return envValueTable(data.l1.vars, ['RDD_ENGINE_HOME', 'RDD_PROJECT_ROOT'], '定位变量观测（本进程）')
   if (moduleKey === 'handoff') return envValueTable(data.l1.vars, ['RDD_RUNTIME', 'DSH_WEB_URL'], '运行时判据链观测（本进程）')
   if (moduleKey === 'search') {
-    return `${envValueTable(data.l1.vars, ['RDD_EMBED_APIKEY'], '向量密钥观测（本进程）')}${l2StatePanel(data.l2)}${l2ComparePanel(data.l2)}${l2VectorPanel(data.l2.vectorReadiness)}${l2FormPanel(data.l2)}`
+    return `${l2VectorPanel(data.l2.vectorReadiness)}${l2StatePanel(data.l2)}${envValueTable(data.l1.vars, ['RDD_EMBED_APIKEY'], '向量密钥观测（本进程）')}${l2FormPanel(data.l2)}${l2ComparePanel(data.l2)}`
   }
   if (moduleKey === 'delivery') return l4GroupPanel(data.l4, ['goal-tree', 'delivery-bridge'], '预算与模式参数明细')
+  if (moduleKey === 'preset') return renderPresetModelsPanels(data.presetModels)
   if (moduleKey === 'metrics') return l4GroupPanel(data.l4, ['code-metrics'], '度量阈值明细')
   if (moduleKey === 'dashboard') return l4GroupPanel(data.l4, ['dashboard'], '启动参数明细')
   if (moduleKey === 'ux') return uxPanels(data.ux)
@@ -346,17 +348,27 @@ function moduleExtras(moduleKey, data) {
 
 /** One functional-module panel: title + subtitle + items table + extras. */
 function renderModule(module, data) {
-  return panel({
-    id: `ops-module-${module.key}`,
-    title: module.title,
-    tag: `模块 ${MODULE_DEFS.findIndex((entry) => entry.key === module.key) + 1}/8`,
-    html: `<p class="prose module-sub">${esc(module.subtitle)}</p>${moduleItemsTable(module)}${moduleExtras(module.key, data)}`,
-  })
+  const editable = module.items.some((entry) => entry.editable)
+  return `<details class="panel config-module" id="ops-module-${module.key}"${module.key === 'search' || module.key === 'preset' ? ' open' : ''}>
+<summary class="config-module-toggle"><span class="config-module-title">${esc(module.title)} ${editable ? badge('可编辑', 'info') : ''}</span><span class="config-module-icon" aria-hidden="true"></span></summary>
+<div class="panel-body config-module-body"><p class="prose module-sub">${esc(module.subtitle)}</p>${moduleExtras(module.key, data)}${moduleItemsTable(module)}</div>
+</details>`
 }
 
-/** Body of the config page: declaration bars + the eight module panels. */
+/** Side navigation for quick module jumps. */
+function renderConfigNav() {
+  const items = MODULE_DEFS.map((module) => {
+    const hasWritable = module.items.some((item) => item.editable === true)
+    const writableMark = hasWritable ? ' <span class="config-nav-mark">可编辑</span>' : ''
+    return `<a class="config-nav-item" href="#ops-module-${module.key}" data-module="${module.key}"><span class="config-nav-label">${esc(module.title)}</span>${writableMark}</a>`
+  }).join('')
+  return `<nav class="config-nav" role="navigation" aria-label="配置模块导航"><div class="config-nav-title">模块目录</div>${items}</nav>`
+}
+
+/** Body of the config page: declaration bars + side nav + the eight module panels. */
 function renderBody(data) {
-  return [declarationBars(), ...MODULE_DEFS.map((module) => renderModule(module, data))].join('')
+  const shortcuts = '<div class="config-shortcuts" role="group" aria-label="常用操作"><a class="btn btn-primary" href="#ops-config-form">调整检索参数</a><a class="btn" href="#ops-ux-form">管理 UX 子代理</a><a class="btn" href="#ops-module-preset">调整预设默认模型</a></div>'
+  return `${shortcuts}<div class="config-container">${renderConfigNav()}<div class="config-main">${[declarationBars(), ...MODULE_DEFS.map((module) => renderModule(module, data))].join('')}</div></div>`
 }
 
 /**
@@ -367,7 +379,7 @@ export function renderConfigPage(input) {
   const envelope = input.domains.config
   const header = domainHeader({
     title: '配置中心',
-    subtitle: '按功能组织的配置全景：每个模块说明这是什么功能的配置、改了影响什么。两个可写点：检索调参文件与 UX 子代理清单；其余全部只读。',
+    subtitle: '按功能组织的配置全景：每个模块说明这是什么功能的配置、改了影响什么。三个可写点：检索调参文件、UX 子代理清单与预设默认模型；其余全部只读。',
     envelope,
   })
   const body =

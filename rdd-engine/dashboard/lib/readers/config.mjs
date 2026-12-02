@@ -20,9 +20,10 @@ import { fileURLToPath } from 'node:url'
 
 import { listFiles, makeEnvelope, readJson } from '../io.mjs'
 import { INSTALL_JSON_REL } from '../paths.mjs'
+import { readPresetModels } from './preset-models.mjs'
 
 const DOMAIN = 'config'
-const SOURCE = 'env + .rdd/exploration/search-config.json + 内置镜像常量'
+const SOURCE = 'env + .rdd/exploration/search-config.json + .rdd/preset-models.json（用户级/项目级两层） + 内置镜像常量'
 
 // ── L2 single-source constants ─────────────────────────────────────────
 
@@ -441,6 +442,7 @@ export function readConfig(context) {
     l5,
     modules: buildModules(l5),
     ux: readUx(context),
+    presetModels: readPresetModels(context),
   }
   env.meta.notes = env.meta.notes.concat(notes)
   return env
@@ -448,7 +450,8 @@ export function readConfig(context) {
 
 // ── R2: functional modules (design ops-config-panel-r2 §2/§3) ──────────
 //
-// Single source for the module reorganisation: 8 modules in display order,
+// Single source for the module reorganisation: 9 modules in display order
+// (the 8 of ops-config-panel-r2 §2 plus the preset default-model module #9),
 // each item mapped to EXACTLY ONE module with plain-language layer labels
 // (环境变量/调参文件/冻结常量/命令行参数/生态配置文件 — never L1–L5 jargon).
 // The consumers wording doubles as the rendered annotation (§4.1) and the
@@ -526,6 +529,17 @@ export const MODULE_DEFS = [
       { item: 'rdd-flow：Command="handoff" / Role="DEV" / Format="json"|"markdown"', layer: '命令行参数', editable: false, consumers: ['rdd-flow.ps1 任务路由与 handoff 输出'] },
       { item: 'dsh/presets/（rdd-<role>/preset.yml + agent.cordis.yml）', layer: '生态配置文件', editable: false, probe: 'dsh/presets/', consumers: ['start-role dsh 后端 agentPreset=rdd-<role>（经 agentPreset.list 预检）'] },
       { item: 'opencode.json', layer: '生态配置文件', editable: false, probe: 'opencode.json', consumers: ['opencode 客户端 instructions（docs/code-quality.md）'] },
+    ],
+  },
+  {
+    key: 'preset',
+    title: '预设默认模型',
+    subtitle: 'tree / flow 场景拉起新会话（start-role、delivery-bridge、goal-tree、rdd_explore 探索 worker）时，每个预设实际跑哪个模型由两层文件决定：用户级 ~/.rdd/preset-models.json 影响本机所有项目，项目级 <数据根>/.rdd/preset-models.json 只影响当前数据根。项目级同键入整体覆盖用户级；"default"= 显式跟随部署默认；缺失 = 跟随部署默认。保存后下一次拉起即生效，无需重启 DSH。',
+    items: [
+      { item: '用户级 ~/.rdd/preset-models.json 的条目（预设 id → 路由 provider/model/reasoningEffort/fallback，或 "default"）', layer: '生态配置文件', editable: true, infoOnly: true, consumers: ['start-role / delivery-bridge / goal-tree 拉起角色会话时经 dsh/shared/preset-models.ts 现读', 'rdd_explore 派遣探索 worker 同源读取；本机所有项目共用（本页首个跨出数据根的写面）'] },
+      { item: '项目级 .rdd/preset-models.json 的条目（同形状；同键入整体覆盖用户级）', layer: '生态配置文件', editable: true, infoOnly: true, consumers: ['同上；只影响当前数据根，缺失即跟随用户级或部署默认'] },
+      { item: '合并有效值视图（每个已知预设的有效值 + 来源）', layer: '派生展示', editable: false, consumers: ['页面由两层文件现读合并派生，不落盘；项目级 > 用户级 > 跟随部署默认（不做字段级合并）'] },
+      { item: 'KNOWN_PRESET_IDS 冻结常量（10 个预设 id）', layer: '冻结常量', editable: false, consumers: ['dsh/shared/preset-models.ts 的单源常量；运维端持逐字对齐的 .mjs 镜像（契约测试机械防漂移）——其余预设 id 被引擎忽略并告警'] },
     ],
   },
   {

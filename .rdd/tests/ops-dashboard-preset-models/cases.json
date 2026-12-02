@@ -1,0 +1,738 @@
+{
+  "feature": "ops-dashboard-preset-models",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/dashboard/lib/views/config.mjs",
+    "rdd-engine/dashboard/lib/readers/config.mjs",
+    "rdd-engine/dashboard/server.mjs",
+    "rdd-engine/dashboard/static/app.js",
+    "dsh/shared/preset-models.ts",
+    "docs/ops-dashboard.md"
+  ],
+  "testCode": [
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs"
+  ],
+  "lastChange": "2026-12-02-ops-dashboard-project-home",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "非回归：/config 仍返回 200，既有 8 个功能模块与两个可写表单入口齐全（第 9 个模块加入不破坏页面壳）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:279",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "隔离数据根（无 preset-models.json）；看板以 startServer(context) 起在临时端口",
+      "steps": [
+        "GET /config",
+        "检查 8 个既有模块标题与 #ops-config-form / #ops-ux-form"
+      ],
+      "expected": "status=200；既有模块标题全部可见；两个既有可写入口仍在——新增模块只做加法"
+    },
+    {
+      "id": "TC-002",
+      "title": "只读不变量：连续 GET /config 后夹具 .rdd 树字节、大小、mtime 不变",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:283",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "夹具根含合法项目级/用户级 preset-models.json",
+      "steps": [
+        "快照 .rdd 树（size+mtime+sha256）",
+        "GET /config 两次",
+        "再快照并比对"
+      ],
+      "expected": "零漂移；读取页面不产生任何落盘副作用"
+    },
+    {
+      "id": "TC-003",
+      "title": "数据面不回归：/api/config 信封 {domain,available,meta,data} 与 modules{defs,items} 结构保持",
+      "type": "positive",
+      "priority": "P2",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:286",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "expected": "domain=config、available=true、generatedAt 为字符串；modules.defs/items 数组存在（defs≥8）"
+    },
+    {
+      "id": "TC-010",
+      "title": "模块与分区：/config 存在「预设默认模型」模块，分「用户级」「项目级」两分区，且展示两份文件绝对路径",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:312",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级 ~/.rdd/preset-models.json（隔离 HOME）与项目级 <根>/.rdd/preset-models.json 均存在且合法",
+      "steps": [
+        "GET /config",
+        "在模块容器内定位「用户级」「项目级」与两份绝对路径"
+      ],
+      "expected": "模块标题为「预设默认模型」；两个分区标签都在；两份文件绝对路径原样可见（SSR，无 JS 也可见）"
+    },
+    {
+      "id": "TC-011",
+      "title": "分区条目：各层按预设 id 列路由 provider/model/reasoningEffort/fallback 或字符串 default",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:323",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级 rdd-dev 带 reasoningEffort=high、rdd-cto 普通路由；项目级 rdd-pse 带 fallback、rdd-qa=\"default\"",
+      "steps": [
+        "分别在用户级/项目级分区定位对应预设行",
+        "核对 effort/fallback/default 三形态可见"
+      ],
+      "expected": "用户级行可见 high；项目级行可见 fb-model（fallback）与 default（字符串哨兵）；三形态都不省略"
+    },
+    {
+      "id": "TC-012",
+      "title": "用户级文件不存在：展示路径与新建引导，项目级条目照常显示且页面不崩",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:387",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级文件缺失；项目级文件合法且含 project-model-dev",
+      "steps": [
+        "GET /config",
+        "检查用户级分区"
+      ],
+      "expected": "用户级路径可见 + 不存在/未创建/新建 语义提示；项目级条目仍展示；无 500/未捕获异常"
+    },
+    {
+      "id": "TC-020",
+      "title": "合并视图：每个已知预设都给出有效值与来源（用户级/项目级/未配置→跟随部署默认）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:338",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "已知预设集 = dsh/shared/preset-models.ts KNOWN_PRESET_IDS（10 个）",
+      "steps": [
+        "GET /config",
+        "对 10 个已知预设 id 各取行窗口",
+        "核对窗口内出现有效值/来源/未配置等来源标注"
+      ],
+      "expected": "10/10 预设都有来源标注行；合并视图不是只列已配置条目"
+    },
+    {
+      "id": "TC-021",
+      "title": "覆盖语义：项目级同键入整体覆盖用户级，合并有效值不继承用户级 reasoningEffort（不做字段级合并）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:344",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "用户级 rdd-dev = user-provider/user-model-dev + reasoningEffort=high；项目级 rdd-dev = project-provider/project-model-dev（无 effort）",
+      "steps": [
+        "在合并视图定位 rdd-dev 的来源标注行",
+        "核对有效值与 effort 归属"
+      ],
+      "expected": "来源行有效值 = project-model-dev 且含「项目级」；不出现 user-model-dev；不继承 high——证明整条覆盖"
+    },
+    {
+      "id": "TC-022",
+      "title": "显式回落：项目级 \"default\" 表达「显式跟随部署默认」且与未配置可区分",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:353",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "用户级存在 rdd-qa 映射；项目级 rdd-qa = \"default\"",
+      "steps": [
+        "在合并视图定位 rdd-qa 行"
+      ],
+      "expected": "行内呈现 default 哨兵且属「项目级」；不得标成「未配置」——两种「跟随部署默认」的语义必须可区分"
+    },
+    {
+      "id": "TC-023",
+      "title": "未配置预设：合并视图标注「未配置 / 跟随部署默认」，不捏造路由",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:362",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "rdd-ux / rdd-eval / rdd-planner / rdd-explore-worker 两层都未配置",
+      "steps": [
+        "对四个未配置预设各取行窗口"
+      ],
+      "expected": "均出现 未配置/跟随部署默认 语义；不出现伪造的 provider/model"
+    },
+    {
+      "id": "TC-030",
+      "title": "项目级文件本身非法：页面显示「非法 + 绝对路径 + 错因」，不得静默当空配置",
+      "type": "exception",
+      "priority": "P0",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:396",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "项目级文件为截断的非法 JSON；用户级文件合法",
+      "steps": [
+        "GET /config",
+        "检查模块容器"
+      ],
+      "expected": "出现「非法」+ 项目级绝对路径 + JSON/解析类错因；不得把非法文件渲染成空配置而不报警（fail-loud 语义）"
+    },
+    {
+      "id": "TC-031",
+      "title": "用户级文件本身非法：非法 + 路径 + 错因；项目级合法条目仍正常展示",
+      "type": "exception",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:405",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级文件非法 JSON；项目级文件合法且含 project-model-dev",
+      "steps": [
+        "GET /config",
+        "检查用户级与项目级区域"
+      ],
+      "expected": "用户级显示非法+路径；项目级条目照常展示（单层失败不拖垮另一层展示）"
+    },
+    {
+      "id": "TC-040",
+      "title": "未知预设 id / 未知字段：保留展示并标注「被引擎忽略」",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:371",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "用户级含 rdd-unknown-layer 与 rdd-pm.mystery 未知键；项目级含 rdd-unknown-proj",
+      "steps": [
+        "GET /config",
+        "定位未知 id/键并检查忽略标注"
+      ],
+      "expected": "三个未知 token 都保留可见，且带「忽略」语义标注；不隐藏、不删除"
+    },
+    {
+      "id": "TC-050",
+      "title": "影响范围告知：用户级=影响本机所有项目，项目级=只影响当前数据根",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-8",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:375",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "两层文件均存在",
+      "steps": [
+        "GET /config",
+        "在模块容器内检索影响范围文案"
+      ],
+      "expected": "同时出现「本机所有项目」与「当前数据根/当前项目」——首次跨出数据根写面的影响面被明示"
+    },
+    {
+      "id": "TC-051",
+      "title": "不做模型可用性强断言：合法配置页不出现「模型不可用」类判定",
+      "type": "negative",
+      "priority": "P2",
+      "acceptance": "AC-8",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:381",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "expected": "模块容器内不出现「模型不可用/该模型不可用/无法使用该模型」——可用性以引擎拉起 fail-loud 为准"
+    },
+    {
+      "id": "TC-060",
+      "title": "项目级保存：2xx，文件条目=提交路由，且可被单源解析器解析（含 effort+fallback 形态）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:457",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "写端点经适配层绑定；项目级文件含既有条目",
+      "steps": [
+        "POST 保存 rdd-dev 完整路由",
+        "回读 .rdd/preset-models.json",
+        "用 dsh/shared/preset-models.ts parsePresetModels 解析"
+      ],
+      "expected": "响应 2xx；文件 rdd-dev 与提交值深等；单源解析器接受该文件（引擎可读）"
+    },
+    {
+      "id": "TC-061",
+      "title": "用户级保存：2xx，用户级文件条目=提交路由且可被解析",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:471",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "适配层绑定用户级写端点；用户级文件含既有条目",
+      "steps": [
+        "POST 保存用户级 rdd-qa",
+        "回读隔离 HOME 下 ~/.rdd/preset-models.json",
+        "解析"
+      ],
+      "expected": "响应 2xx；用户级文件条目正确；单源解析器接受（layer=user）"
+    },
+    {
+      "id": "TC-062",
+      "title": "生效边界：保存后引擎下一次拉起现读即新值（无缓存、无需重启），来源层正确",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:487",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model",
+        "role-handoff"
+      ],
+      "precondition": "用户级无 rdd-dev 映射",
+      "steps": [
+        "POST 保存项目级 rdd-dev",
+        "loadPresetModels 现读两层",
+        "外部改写文件后再 loadPresetModels"
+      ],
+      "expected": "entries/sources 反映新值且 layer=project；二次现读拿到外部新值——证明无进程内缓存（下一次拉起即生效）"
+    },
+    {
+      "id": "TC-063",
+      "title": "编辑既有条目：文件与合并解析都反映新路由（保存响应路径可用）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:501",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "项目级 rdd-dev 已有旧路由",
+      "steps": [
+        "POST 保存新路由",
+        "回读文件",
+        "loadPresetModels 解析合并结果"
+      ],
+      "expected": "文件与合并解析均为新路由；旧值不残留"
+    },
+    {
+      "id": "TC-070",
+      "title": "拒绝非法 provider（空串/非字符串）：4xx 类拒绝 + 字段级错因 + 文件绝对路径 + 原文件字节不变",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:523",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "项目级文件含既有条目并记录 sha256",
+      "steps": [
+        "提交 provider=\"\"",
+        "提交 provider=7",
+        "每次回读文件 sha256 与错误体"
+      ],
+      "expected": "两次都被拒绝；错因含 provider 字段名；错误体含项目级文件绝对路径；sha256 不变；单源解析器同判非法"
+    },
+    {
+      "id": "TC-071",
+      "title": "拒绝非法 model（空串/非字符串）：字段级错因 + 路径 + 原文件不变",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:527",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "steps": [
+        "提交 model=\"\"",
+        "提交 model=[]"
+      ],
+      "expected": "两次拒绝且错因含 model、错误体含绝对路径、文件字节不变、解析器同判"
+    },
+    {
+      "id": "TC-072",
+      "title": "拒绝空 reasoningEffort：字段级错因 + 路径 + 原文件不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:531",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "steps": [
+        "提交 reasoningEffort=\"\""
+      ],
+      "expected": "拒绝且错因含 reasoningEffort、绝对路径可见、文件字节不变、解析器同判"
+    },
+    {
+      "id": "TC-073",
+      "title": "拒绝非对象 fallback：字段级错因 + 路径 + 原文件不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:532",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "steps": [
+        "提交 fallback=\"not-an-object\""
+      ],
+      "expected": "拒绝且错因含 fallback、绝对路径可见、文件字节不变、解析器同判"
+    },
+    {
+      "id": "TC-074",
+      "title": "拒绝 fallback 内部字段非法（provider 空/model 非字符串）：字段级错因 + 路径 + 原文件不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:533",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "steps": [
+        "提交 fallback.provider=\"\"",
+        "提交 fallback.model=3"
+      ],
+      "expected": "两次拒绝，错因指到 fallback 内层字段、绝对路径可见、文件字节不变、解析器同判"
+    },
+    {
+      "id": "TC-075",
+      "title": "拒绝既不是路由对象也不是 \"default\" 的条目（数字/null/数组）：字段级错因 + 路径 + 原文件不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:537",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "steps": [
+        "提交条目值 42",
+        "提交 null",
+        "提交 [\"p\",\"m\"]"
+      ],
+      "expected": "三次均拒绝并给条目级错因（含 default/对象 语义）、绝对路径可见、文件字节不变、解析器同判"
+    },
+    {
+      "id": "TC-076",
+      "title": "请求体不是 JSON：4xx 而非 5xx，原文件字节不变",
+      "type": "exception",
+      "priority": "P2",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:548",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "expected": "status 4xx；项目级文件 sha256 不变（畸形请求不落盘、不 500 崩）"
+    },
+    {
+      "id": "TC-080",
+      "title": "项目级只改被编辑条目：其它条目、未知键、未知预设 id 原样保留",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:563",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "项目级含 rdd-dev、rdd-pm（带未知键 mystery）、未知 id rdd-unknown-keep",
+      "steps": [
+        "POST 只保存 rdd-qa",
+        "回读项目级文件并逐条深等比较"
+      ],
+      "expected": "rdd-dev/rdd-pm（含 mystery）与未知 id 条目逐字节等价原值；仅新增 rdd-qa"
+    },
+    {
+      "id": "TC-081",
+      "title": "用户级只改被编辑条目：其它条目与未知 id 原样保留",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:584",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级含 rdd-cto 与未知 id rdd-unknown-user-keep",
+      "steps": [
+        "POST 只保存用户级 rdd-qa",
+        "回读用户级文件"
+      ],
+      "expected": "rdd-cto 与未知 id 条目原样保留；仅新增 rdd-qa"
+    },
+    {
+      "id": "TC-082",
+      "title": "未知预设 id / 未知键在保存其它条目后仍保留，且解析器继续告警",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:605",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "expected": "保存后 rdd-unknown-keep 原样在文件中；parsePresetModels warnings 仍含该 id"
+    },
+    {
+      "id": "TC-085",
+      "title": "编辑带未知键的条目：该条目内未知顶层键与 fallback 内未知键原样保留（已知字段以提交值为准）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:627",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "项目级 rdd-dev 带未知顶层键 mystery 与 fallback 内未知键 mysteryFb（模拟手写内容）",
+      "steps": [
+        "POST 保存 rdd-dev 新路由（提交值不含未知键）",
+        "回读文件核对未知键与已知字段"
+      ],
+      "expected": "已知字段取提交值；mystery 与 fallback.mysteryFb 原样保留；其它条目不变——页面「保存时原样保留」承诺对被测条目自身成立（D22① 基线固化）"
+    },
+    {
+      "id": "TC-090",
+      "title": "用户级文件不存在时保存即新建：文件出现且只含显式提交条目",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:643",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "隔离 HOME 下 ~/.rdd/preset-models.json 不存在",
+      "steps": [
+        "POST 保存用户级 rdd-qa",
+        "回读用户级文件"
+      ],
+      "expected": "文件被创建；键集恰为 {rdd-qa}；值=提交路由"
+    },
+    {
+      "id": "TC-091",
+      "title": "用户级已存在时绝不静默覆盖：保存只作用于显式提交条目",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:659",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "用户级已含 rdd-cto 与未知 id",
+      "steps": [
+        "POST 只保存用户级 rdd-qa",
+        "回读用户级文件"
+      ],
+      "expected": "rdd-cto 与未知 id 条目逐字节保留——不因保存一条而清空手写文件"
+    },
+    {
+      "id": "TC-095",
+      "title": "并发写同层：最终文件仍是单源解析器可读的完整快照，既有条目保留、无 tmp 残留",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-9",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:678",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "项目级含 rdd-pm 既有条目",
+      "steps": [
+        "并发 POST 四个不同预设的保存",
+        "回读文件并解析",
+        "检查 .rdd 下 tmp 残留"
+      ],
+      "expected": "至少一次写入成功；最终文件可被解析、rdd-pm 原值保留、无 preset-models.json.*.tmp 残留（原子写不产生半成品）"
+    },
+    {
+      "id": "TC-096",
+      "title": "写失败不破坏既有对象：目标路径不可替换时拒绝且无 tmp 残留（原子写/回滚）",
+      "type": "exception",
+      "priority": "P2",
+      "acceptance": "AC-9",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:696",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "把项目级 preset-models.json 位置占据为一个目录（写必然失败）",
+      "steps": [
+        "POST 保存",
+        "检查响应、路径状态与 .rdd 目录"
+      ],
+      "expected": "非成功响应；目标路径仍是原目录（未被破坏/半写）；无 tmp 残留"
+    },
+    {
+      "id": "TC-100",
+      "title": "校验口径与引擎单源一致：解析器判合法的必被接受、判非法的必被拒绝",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:723",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard",
+        "preset-default-model"
+      ],
+      "precondition": "8 个样本：3 合法（最小路由 / effort+fallback / \"default\"）+ 5 非法（provider 空、model 非字符串、effort 空、fallback 非对象、条目数字）",
+      "steps": [
+        "对每个样本先取 parsePresetModels 判定",
+        "再经写端点提交并回读文件",
+        "比较两套判定"
+      ],
+      "expected": "8/8 判定一致——运维端不得另造一套校验口径（口径漂移即回归）"
+    },
+    {
+      "id": "TC-110",
+      "title": "口径锚：单源解析器接受最小路由/effort+fallback/\"default\"，拒绝全部非法字段形态",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:741",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "preset-default-model"
+      ],
+      "precondition": "直接 import dsh/shared/preset-models.ts（Node 24 类型剥离）",
+      "steps": [
+        "对合法/非法样本批量调用 parsePresetModels"
+      ],
+      "expected": "合法三形态全接受；8 个非法形态全抛 preset-models-invalid——这是 dashboard 必须镜像的口径"
+    },
+    {
+      "id": "TC-111",
+      "title": "口径锚：合并语义（项目级整条覆盖、default 取消映射、未知 id 告警）与来源层",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:748",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "preset-default-model"
+      ],
+      "steps": [
+        "构造用户级/项目级层并 mergePresetModels",
+        "核对条目、来源层与 warnings"
+      ],
+      "expected": "rdd-dev 取项目级整条（无 effort 继承）；rdd-cto=default；source.layer=project；未知 id 有 warning"
+    },
+    {
+      "id": "TC-112",
+      "title": "生效判据形态：start-role 拉起输出存在「预设模型: … 来源: …」证据行",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs:764",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "preset-default-model",
+        "role-handoff"
+      ],
+      "steps": [
+        "静态读取 rdd-engine/scripts/start-role.ps1"
+      ],
+      "expected": "含「预设模型:」与「来源:」——需求 AC-3 指定的生效观测形态存在，dashboard 写对文件即可被其反映"
+    }
+  ]
+}

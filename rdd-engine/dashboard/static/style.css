@@ -800,6 +800,62 @@ select.config-input { flex: 0 0 auto; padding-right: var(--ops-space-3); }
 }
 
 /* ── 5.19 ConfigCenter R2（模块分区 + UX 编辑器，ops-config-panel-r2 §2/§5） ── */
+/* 配置目录与模块共用顶部偏移，锚点定位时避开 sticky topbar。 */
+.config-container {
+  --config-top: calc(var(--ops-topbar-height) + var(--ops-space-4));
+  display: grid; grid-template-columns: 200px minmax(0, 1fr);
+  align-items: start; gap: var(--ops-space-5);
+}
+.config-nav {
+  position: sticky; top: var(--config-top); max-height: calc(100vh - var(--config-top) - var(--ops-space-4));
+  overflow-y: auto; display: grid; gap: var(--ops-space-1); padding: var(--ops-space-3);
+  background: var(--ops-bg-surface); border: 1px solid var(--ops-border-subtle);
+  border-radius: var(--ops-radius-panel); box-shadow: var(--ops-shadow-card);
+}
+.config-nav-title { padding: var(--ops-space-1) var(--ops-space-2); margin: 0; font-size: var(--ops-font-aux-lg); color: var(--ops-text-secondary); }
+.config-nav-item {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--ops-space-2);
+  min-height: var(--ops-hit); padding: var(--ops-space-1) var(--ops-space-2); border-radius: var(--ops-radius-card);
+  color: var(--ops-text-primary);
+}
+.config-nav-item:hover { background: var(--ops-bg-subtle); text-decoration: none; }
+.config-nav-item[aria-current="location"] { background: var(--ops-accent-tertiary); color: var(--ops-action-on-tertiary); font-weight: 600; }
+.config-nav-label { min-width: 0; overflow-wrap: anywhere; }
+.config-nav-mark {
+  flex: none; padding: 1px var(--ops-space-2); border-radius: var(--ops-radius-pill);
+  background: var(--ops-accent-tertiary); color: var(--ops-action-on-tertiary); font-size: var(--ops-font-aux);
+}
+.config-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ops-space-4); min-width: 0; }
+.config-shortcuts { display: flex; flex-wrap: wrap; gap: var(--ops-space-2); }
+/* 外壳保留 .panel 的主题与边框，但 padding 分别交给 summary 和内容。 */
+.panel.config-module { display: block; padding: 0; scroll-margin-top: var(--config-top); }
+.config-module:target { border-color: var(--ops-action-primary); }
+.config-module-toggle {
+  display: flex; align-items: center; gap: var(--ops-space-2); flex-wrap: wrap;
+  min-height: var(--ops-hit-touch); padding: var(--ops-space-4) var(--ops-panel-padding);
+  border-radius: inherit; list-style: none; cursor: pointer;
+}
+.config-module-toggle::-webkit-details-marker { display: none; }
+.config-module-toggle:hover { background: var(--ops-bg-subtle); }
+.config-module-toggle:focus-visible { outline: var(--ops-focus-ring); outline-offset: -2px; }
+.config-module-title { font-size: var(--ops-font-panel-title); font-weight: 700; overflow-wrap: anywhere; }
+.config-module-icon { flex: none; margin-left: auto; display: inline-flex; color: var(--ops-text-secondary); }
+.config-module-icon::before {
+  content: ""; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform var(--ops-transition);
+}
+.config-module[open] > .config-module-toggle .config-module-icon::before { transform: rotate(45deg); }
+.config-module-body { min-width: 0; padding: var(--ops-space-4) var(--ops-panel-padding); border-top: 1px solid var(--ops-border-subtle); }
+@media (max-width: 1024px) {
+  .config-container { grid-template-columns: minmax(0, 1fr); gap: var(--ops-space-4); }
+  .config-nav { position: static; max-height: none; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+  .config-nav-title { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .config-container { --ops-panel-padding: var(--ops-space-3); }
+  .config-nav-item { min-height: var(--ops-hit-touch); }
+  .config-module-body .config-input { min-width: 0; max-width: 100%; }
+}
 .module-sub { margin: 0 0 var(--ops-space-3); color: var(--ops-text-secondary); max-width: 100ch; }
 .ux-agent-block {
   display: flex; flex-direction: column; gap: var(--ops-space-2);
@@ -948,4 +1004,61 @@ tr[data-pair].is-open > td:first-child { box-shadow: inset 3px 0 0 var(--ops-act
     transition-duration: 0.01ms !important;
   }
   .btn.is-loading .btn-icon { animation: none; }
+}
+
+/* ── 5.22 预设默认模型模块（配置中心第 9 模块）────────────────────────────
+   两层文件卡 + 合并有效值表 + 行内两层编辑器。全部消费既有 --ops-* Token，
+   零新增 Token；类名与 UX 定稿 final.html / states.html 一致。 */
+.preset-filebars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ops-space-3); margin: var(--ops-space-3) 0; }
+.preset-filebar { border: 1px solid var(--ops-border-subtle); border-radius: var(--ops-radius-card); padding: var(--ops-space-3) var(--ops-space-4); background: var(--ops-bg-subtle); display: flex; flex-direction: column; gap: var(--ops-space-2); min-width: 0; }
+.preset-filebar-head { display: flex; align-items: center; gap: var(--ops-space-2); flex-wrap: wrap; }
+.preset-filebar-title { font-weight: 700; }
+.preset-filebar-path code { background: transparent; padding: 0; font-size: var(--ops-font-aux); overflow-wrap: anywhere; }
+.preset-filebar-table .table-wrap { max-height: 220px; }
+.preset-filebar-note { font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+.preset-table td { max-width: none; white-space: normal; overflow: visible; }
+.preset-table tbody td { height: auto; vertical-align: top; }
+.preset-wrap { max-height: none; }
+.preset-id { font-family: var(--ops-font-mono); font-size: var(--ops-font-aux-lg); color: var(--ops-text-primary); display: inline-block; }
+.preset-role { display: block; font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+.route { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.route-provider { color: var(--ops-text-secondary); font-size: var(--ops-font-aux-lg); }
+.route-model { font-family: var(--ops-font-mono); font-size: var(--ops-font-aux-lg); color: var(--ops-text-primary); overflow-wrap: anywhere; }
+.route-sep { color: var(--ops-neutral-400); }
+.route-effort { font-size: 11px; padding: 1px 7px; border: 1px solid var(--ops-border-default); border-radius: var(--ops-radius-pill); color: var(--ops-text-secondary); }
+.route-fallback { display: block; margin-top: 2px; font-size: var(--ops-font-aux); color: var(--ops-text-secondary); overflow-wrap: anywhere; }
+.route-sub { display: block; font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+.route-default b { font-family: var(--ops-font-mono); font-weight: 600; }
+.route-unset { color: var(--ops-text-secondary); font-size: var(--ops-font-aux-lg); }
+.entry-unknown { display: block; margin-top: 2px; font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+.source-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.preset-override { font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+tr.preset-editor[hidden] { display: none; }
+tr.preset-editor > td { background: var(--ops-bg-surface); padding: var(--ops-space-4) var(--ops-space-5); }
+.preset-editor-head { display: flex; align-items: baseline; gap: var(--ops-space-3); flex-wrap: wrap; margin-bottom: var(--ops-space-3); }
+.preset-editor-head .preset-hint { margin-left: auto; }
+.preset-edit-title { font-weight: 700; }
+.preset-edit-title code { background: transparent; padding: 0; font-size: var(--ops-font-aux-lg); }
+.preset-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ops-space-3); }
+.preset-layer-edit { border: 1px solid var(--ops-border-subtle); border-radius: var(--ops-radius-card); padding: var(--ops-space-3); margin: 0; display: flex; flex-direction: column; gap: var(--ops-space-2); min-width: 0; }
+.preset-legend { display: flex; align-items: center; gap: var(--ops-space-2); flex-wrap: wrap; padding: 0 var(--ops-space-1); }
+.preset-layer-name { font-weight: 700; font-size: var(--ops-font-aux-lg); }
+.preset-layer-file { display: flex; align-items: center; gap: var(--ops-space-2); flex-wrap: wrap; font-size: var(--ops-font-aux); }
+.preset-layer-file code { background: transparent; padding: 0; overflow-wrap: anywhere; }
+.preset-mode { display: flex; gap: var(--ops-space-4); flex-wrap: wrap; font-size: var(--ops-font-aux-lg); }
+.preset-radio { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.preset-route-fields { display: flex; flex-direction: column; gap: var(--ops-space-2); }
+.preset-route-fields[hidden] { display: none; }
+.preset-fallback { border-top: 1px dashed var(--ops-border-default); padding-top: var(--ops-space-2); display: flex; flex-direction: column; gap: var(--ops-space-2); }
+.preset-fallback-title { font-size: var(--ops-font-aux); font-weight: 700; color: var(--ops-text-secondary); }
+.preset-edit-actions { display: flex; align-items: center; gap: var(--ops-space-2); flex-wrap: wrap; }
+.preset-hint { font-size: var(--ops-font-aux); color: var(--ops-text-secondary); }
+.preset-note:empty { display: none; }
+.preset-note .note-bar { padding: 8px 12px; flex-direction: column; align-items: flex-start; gap: var(--ops-space-2); }
+.config-input.is-invalid { border-color: var(--ops-error); box-shadow: 0 0 0 2px var(--ops-error-tint); }
+.preset-field-error { flex: 1 1 100%; font-size: var(--ops-font-aux); color: var(--ops-text-primary); font-weight: 600; }
+.preset-field-error::before { content: "! "; font-weight: 700; }
+@media (max-width: 1280px) {
+  .preset-filebars { grid-template-columns: 1fr; }
+  .preset-editor-grid { grid-template-columns: 1fr; }
 }

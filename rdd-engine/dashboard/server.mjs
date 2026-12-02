@@ -34,6 +34,7 @@ import {
   uxSubagentsPath,
 } from './lib/readers/config.mjs'
 import { makeEnvelope, readJson } from './lib/io.mjs'
+import { PresetModelsPatchError, applyPresetModelsPatch } from './lib/readers/preset-models.mjs'
 import { runUxSync } from './lib/ux-sync.mjs'
 import { renderHomePage } from './lib/views/home.mjs'
 import { renderOverview } from './lib/views/overview.mjs'
@@ -315,6 +316,79 @@ async function handleUxSyncOnly(res, holder) {
 }
 
 /**
+ * The machine-readable form of an absolute path for JSON responses: forward
+ * slashes. Windows accepts them everywhere, and they survive JSON encoding
+ * verbatim (a native path arrives as `C:\\\\…` once escaped), so a raw response
+ * body still carries the absolute path the operator can paste into a shell.
+ */
+function jsonPath(absolutePath) {
+  return typeof absolutePath === 'string' ? absolutePath.replace(/\\/g, '/') : absolutePath
+}
+
+/** Shape gate for the preset-models write face — the rejection message, or null. */
+function presetModelsShapeProblem(payload) {
+  if (payload === null) return '请求体必须是 JSON 对象：{"layer":"user"|"project","entries":{"<presetId>":<路由对象|"default">}}。'
+  if (payload.layer !== 'user' && payload.layer !== 'project') return 'layer 必须是 "user" 或 "project"（两层各写各的文件）。'
+  if (payload.entries !== undefined && !isPlainObject(payload.entries)) return 'entries 必须是 JSON 对象：{"<presetId>": <路由对象|"default">}（只提交改动过的条目）。'
+  const entries = payload.entries === undefined ? {} : payload.entries
+  const remove = payload.remove === undefined ? [] : payload.remove
+  if (!Array.isArray(remove) || !remove.every((presetId) => typeof presetId === 'string')) return 'remove 必须是预设 id 字符串数组（可选；列出要从本层删除的条目）。'
+  const entriesKeys = Object.keys(entries)
+  if (entriesKeys.length === 0 && remove.length === 0) return 'entries 与 remove 不能同时为空（没有要写入或删除的条目）。'
+  const both = remove.filter((presetId) => Object.prototype.hasOwnProperty.call(entries, presetId))
+  if (both.length > 0) return `同一次请求不能既写入又移除同一个预设 id：${[...new Set(both)].join('、')}。`
+  return null
+}
+
+/**
+ * POST /api/config/preset-models — the third configuration write face and the
+ * FIRST one that leaves the data root (user level = `~/.rdd/`).
+ *
+ * Contract: 400 invalid-payload (shape) / 413 payload-too-large /
+ * 422 unknown-preset | invalid-field | invalid-file (with the absolute target
+ * path, field-level errors where applicable) / 500 write-failed. Every
+ * rejection leaves the original file byte-identical (the reader's atomic writer
+ * only swaps a fully written tmp file over the target).
+ */
+async function handlePresetModelsSave(req, res, holder) {
+  let payload
+  try {
+    payload = await parseJsonBody(req)
+  } catch {
+    return sendJson(res, 413, { ok: false, code: 'payload-too-large', message: '请求体超过大小上限（8192 字节）。' })
+  }
+  const shapeProblem = presetModelsShapeProblem(payload)
+  if (shapeProblem !== null) return sendJson(res, 400, { ok: false, code: 'invalid-payload', message: shapeProblem })
+  const context = holder.getCurrent()
+  let outcome
+  try {
+    outcome = applyPresetModelsPatch(context, payload.layer, payload.entries ?? {}, payload.remove ?? [])
+  } catch (error) {
+    if (error instanceof PresetModelsPatchError) {
+      const body = { ok: false, code: error.code, message: error.message, path: jsonPath(error.path) }
+      if (error.fieldErrors !== undefined) body.fieldErrors = error.fieldErrors
+      return sendJson(res, 422, body)
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    return sendJson(res, 500, {
+      ok: false,
+      code: 'write-failed',
+      message: `写入失败：${message}；原文件保持不变。`,
+    })
+  }
+  return sendJson(res, 200, {
+    ok: true,
+    code: 'saved',
+    layer: payload.layer,
+    path: jsonPath(outcome.written.path),
+    bytes: outcome.written.bytes,
+    writtenAt: outcome.written.writtenAt,
+    layerView: outcome.layerView,
+    merged: outcome.mergedView,
+  })
+}
+
+/**
  * POST /api/exploration/pair/delete — the first data-face write endpoint
  * (artifact-deletion #3): validate the payload shape here, then delegate to
  * deletePair whose consistency sequence maps its own rejections (400/404/422/
@@ -441,6 +515,7 @@ const POST_ENDPOINTS = new Map([
   ['/api/config/search-config', handleConfigSave],
   ['/api/config/ux-subagents', handleUxSave],
   ['/api/config/ux-subagents/sync', (req, res, holder) => handleUxSyncOnly(res, holder)],
+  ['/api/config/preset-models', handlePresetModelsSave],
   ['/api/exploration/pair/delete', handlePairDelete],
 ])
 

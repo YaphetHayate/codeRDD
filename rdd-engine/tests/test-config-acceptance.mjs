@@ -147,7 +147,7 @@ async function checkGetEnvelope(ctx) {
   const envelope = outcome.payload
   assertTrue(outcome.status === 200 && envelope.domain === 'config' && envelope.available === true, 'GET: domain envelope available')
   assertTrue(Object.keys(envelope).join(',') === 'domain,available,meta,data', 'GET: envelope top-level shape {domain,available,meta,data}', Object.keys(envelope).join(','))
-  assertTrue(envelope.meta.source === 'env + .rdd/exploration/search-config.json + 内置镜像常量' && Array.isArray(envelope.meta.notes), 'GET: meta carries the design source string and notes array')
+  assertTrue(envelope.meta.source === 'env + .rdd/exploration/search-config.json + .rdd/preset-models.json（用户级/项目级两层） + 内置镜像常量' && Array.isArray(envelope.meta.notes), 'GET: meta carries the design source string and notes array')
   assertTrue(!Number.isNaN(Date.parse(envelope.meta.generatedAt)), 'GET: meta.generatedAt is an ISO timestamp')
 
   const vars = envelope.data.l1.vars
