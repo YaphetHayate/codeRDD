@@ -170,6 +170,7 @@ function setupRefresh() {
 // ── project switcher (runtime data-root switch, UX §3.3) ─────────────
 var SWITCH_FLASH_KEY = 'ops-dashboard:switch-flash'
 var SWITCH_RELOAD_MS = 800
+var SWITCH_LANDING_ROUTE = '/overview'
 var isPickDegraded = false // a failed dialog keeps the browse button off until reload
 var isSwitcherBusy = false // single-flight: at most one switch action in flight
 
@@ -193,6 +194,7 @@ function switcherEls() {
   return {
     toggle: document.getElementById('ops-project-switch'),
     panel: document.getElementById('ops-project-panel'),
+    list: document.getElementById('ops-project-list'),
     pick: document.getElementById('ops-project-pick'),
     path: document.getElementById('ops-project-path'),
     apply: document.getElementById('ops-project-apply'),
@@ -201,11 +203,28 @@ function switcherEls() {
   }
 }
 
-/** Full current-root path as the server rendered it into the panel. */
+/** Home feedback/entry elements — same functions, different note/pick ids. */
+function homeEls() {
+  return {
+    toggle: null,
+    panel: null,
+    list: null,
+    pick: document.getElementById('ops-home-pick'),
+    path: null,
+    apply: null,
+    note: document.getElementById('ops-home-note'),
+    close: null,
+  }
+}
+
+/** Full current-root path as the server rendered it (panel chip or topbar chip). */
 function currentRootText(els) {
-  if (els.panel === null) return ''
-  var chip = els.panel.querySelector('.switcher-current code')
-  return chip === null || chip === undefined ? '' : chip.textContent
+  if (els.panel !== null) {
+    var chip = els.panel.querySelector('.switcher-current code')
+    if (chip !== null && chip !== undefined) return chip.textContent
+  }
+  var root = document.querySelector('.root-chip code')
+  return root === null || root === undefined ? '' : root.textContent
 }
 
 function focusEl(element) {
@@ -238,7 +257,7 @@ function showSwitcherNote(els, kind, text) {
   els.note.appendChild(bar)
 }
 
-/** Busy lock: every panel control disabled while a switch action is in flight. */
+/** Busy lock: every switch control disabled while a switch action is in flight. */
 function setSwitcherBusy(els, busy, pickLabel) {
   if (els.pick !== null) {
     els.pick.disabled = busy || isPickDegraded
@@ -252,6 +271,13 @@ function setSwitcherBusy(els, busy, pickLabel) {
     if (busy) els.apply.setAttribute('aria-busy', 'true')
     else els.apply.removeAttribute('aria-busy')
     setBtnLabel(els.apply, busy ? '校验中…' : '校验并切换')
+  }
+  // Project rows/cards are switches too (single flight): disable every reachable
+  // [data-project-path] button; unreachable ones stay disabled after the release.
+  var projectButtons = document.querySelectorAll('button[data-project-path]')
+  for (var index = 0; index < projectButtons.length; index += 1) {
+    var button = projectButtons[index]
+    button.disabled = busy || button.getAttribute('aria-disabled') === 'true'
   }
 }
 
@@ -286,10 +312,10 @@ function submitSwitchPath(els, path) {
 function handleSwitchResult(els, result) {
   var payload = result.payload
   if (payload !== null && payload !== undefined && payload.ok === true) {
-    showSwitcherNote(els, 'success', '校验通过，已切换到 ' + payload.projectRoot + '，正在重新加载看板…')
+    showSwitcherNote(els, 'success', '校验通过，已切换到 ' + payload.projectRoot + '，正在进入该项目的六域总览…')
     writeSession(SWITCH_FLASH_KEY, JSON.stringify({ from: payload.previousRoot, to: payload.projectRoot }))
     window.setTimeout(function () {
-      window.location.reload()
+      window.location.href = SWITCH_LANDING_ROUTE
     }, SWITCH_RELOAD_MS)
     return
   }
@@ -342,7 +368,7 @@ function handlePickResult(els, result) {
   degradePick(els, note || '失败（HTTP ' + result.status + '）')
 }
 
-/** Dialog failed / timed out / no desktop session: browse off, input takes over. */
+/** Dialog failed / timed out / no desktop session: browse off, guide to manual input. */
 function degradePick(els, reason) {
   isSwitcherBusy = false
   isPickDegraded = true
@@ -350,7 +376,7 @@ function degradePick(els, reason) {
   showSwitcherNote(
     els,
     'error',
-    '无法弹出目录选择窗口（' + reason + '）。请在上方输入框粘贴项目路径后回车或点「校验并切换」，校验规则与弹窗选择完全一致。'
+    '无法弹出目录选择窗口（' + reason + '）。可改用手动输入路径：顶栏「切换」→ 手动输入路径；校验规则与弹窗选择完全一致。'
   )
   focusEl(els.path)
 }
@@ -367,12 +393,26 @@ function submitManualPath(els) {
   submitSwitchPath(els, value)
 }
 
+/** First reachable project row in the panel (null when the list is empty). */
+function firstProjectButton(list) {
+  if (list === null || list === undefined) return null
+  var buttons = list.querySelectorAll('button[data-project-path]')
+  for (var index = 0; index < buttons.length; index += 1) {
+    if (buttons[index].disabled !== true) return buttons[index]
+  }
+  return null
+}
+
+/** Opening the panel only reveals the list — it never asks for a directory. */
 function openSwitcherPanel(els) {
   if (els.panel === null) return
   els.panel.hidden = false
   if (els.toggle !== null) els.toggle.setAttribute('aria-expanded', 'true')
   if (els.note !== null) els.note.textContent = ''
-  focusEl(isPickDegraded || els.pick === null ? els.path : els.pick)
+  var first = firstProjectButton(els.list)
+  if (first !== null) focusEl(first)
+  else if (isPickDegraded) focusEl(els.path)
+  else focusEl(els.pick !== null ? els.pick : els.path)
 }
 
 function closeSwitcherPanel(els) {
@@ -409,7 +449,7 @@ function appendFlashCode(parent, value) {
   parent.appendChild(code)
 }
 
-/** One-shot success flash after reload (consumed from sessionStorage, UX §5.5). */
+/** One-shot success flash after navigation (consumed from sessionStorage, UX C18). */
 function renderSwitchFlash(slot, data) {
   var bar = document.createElement('div')
   bar.className = 'note-bar note-success switch-flash'
@@ -417,11 +457,11 @@ function renderSwitchFlash(slot, data) {
     '<svg class="btn-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>'
   var text = document.createElement('span')
   text.className = 'note-text'
-  text.appendChild(document.createTextNode('已切换数据根：'))
+  text.appendChild(document.createTextNode('已切换项目：'))
   appendFlashCode(text, data.from)
   text.appendChild(document.createTextNode(' → '))
   appendFlashCode(text, data.to)
-  text.appendChild(document.createTextNode('。以下各域数据均为新根真值。'))
+  text.appendChild(document.createTextNode('。正在进入该项目的六域总览。'))
   var close = document.createElement('button')
   close.type = 'button'
   close.className = 'btn'
@@ -457,6 +497,73 @@ function consumeSwitchFlash() {
   renderSwitchFlash(slot, data)
 }
 
+/** Visible project name for busy notes (rows and cards share this). */
+function projectNameOf(element, fallbackPath) {
+  var nameEl = element.querySelector('.sr-name, .project-name')
+  var text = nameEl === null || nameEl === undefined ? '' : String(nameEl.textContent || '')
+  text = text.replace(/当前/g, '').replace(/不可达/g, '').trim()
+  return text === '' ? fallbackPath : text
+}
+
+/** Activate one panel row: current row = enter overview, other row = switch. */
+function activateProjectRow(els, row) {
+  if (isSwitcherBusy || row.disabled === true) return
+  var path = row.getAttribute('data-project-path')
+  if (!path) return
+  if (row.getAttribute('aria-current') === 'true') {
+    window.location.href = SWITCH_LANDING_ROUTE
+    return
+  }
+  showSwitcherNote(els, 'info', '正在切换到 ' + projectNameOf(row, path) + '…')
+  submitSwitchPath(els, path)
+}
+
+/** Panel rows are bound once (the panel lives outside the refreshed <main>). */
+function bindProjectList(els) {
+  if (els.list === null) return
+  var rows = els.list.querySelectorAll('button[data-project-path]')
+  for (var index = 0; index < rows.length; index += 1) {
+    bindProjectRow(els, rows[index])
+  }
+}
+
+/** Bind one panel row (IIFE keeps the per-row element in its own closure). */
+function bindProjectRow(els, row) {
+  row.addEventListener('click', function () {
+    activateProjectRow(els, row)
+  })
+}
+
+/** Bind one home switch card (reachable non-current projects only). */
+function bindSwitchCard(card) {
+  if (card.getAttribute('data-bound') === '1') return
+  card.setAttribute('data-bound', '1')
+  card.addEventListener('click', function () {
+    if (isSwitcherBusy || card.disabled === true) return
+    var path = card.getAttribute('data-project-path')
+    if (!path) return
+    var els = homeEls()
+    showSwitcherNote(els, 'info', '正在切换到 ' + projectNameOf(card, path) + '…')
+    submitSwitchPath(els, path)
+  })
+}
+
+/** Home bindings: the empty-state browse button + every switch card. */
+function bindHome(scope) {
+  if (scope === null || scope === undefined || typeof scope.querySelector !== 'function') return
+  var pick = scope.querySelector('#ops-home-pick')
+  if (pick !== null && pick !== undefined && pick.getAttribute('data-bound') !== '1') {
+    pick.setAttribute('data-bound', '1')
+    pick.addEventListener('click', function () {
+      startPick(homeEls())
+    })
+  }
+  var cards = typeof scope.querySelectorAll === 'function' ? scope.querySelectorAll('button.project-card[data-project-path]') : []
+  for (var index = 0; index < cards.length; index += 1) {
+    bindSwitchCard(cards[index])
+  }
+}
+
 function setupProjectSwitcher() {
   var els = switcherEls()
   if (els.toggle === null || els.panel === null) return
@@ -486,6 +593,7 @@ function setupProjectSwitcher() {
       }
     })
   }
+  bindProjectList(els)
   document.addEventListener('click', function (event) {
     switcherLightDismiss(event.target)
   })
@@ -1200,6 +1308,7 @@ function bindContent(scope) {
   bindFilter(scope)
   bindConfigForm(scope)
   bindUxForm(scope)
+  bindHome(scope)
 }
 
 // ── keyboard shortcuts (all have mouse equivalents) ──────────────────

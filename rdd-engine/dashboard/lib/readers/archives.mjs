@@ -165,6 +165,18 @@ function archiveTimeline(archives) {
 }
 
 /**
+ * Lightweight requirement-archive count for one managed project (home cards).
+ * Reuses the same listDirs primitive (and therefore the same fixture-exclusion
+ * rule) as readArchives, without parsing any task.json — N projects on the home
+ * page must not cost N full archive parses.
+ * @param {string} projectRoot
+ * @returns {number}
+ */
+export function countArchiveDirs(projectRoot) {
+  return listDirs(join(projectRoot, '.rdd', 'changes', 'archive')).length
+}
+
+/**
  * One archive's parsed state, newest first, plus cross-archive aggregates.
  * @param {{rddRoot: string}} context
  */

@@ -1,0 +1,330 @@
+{
+  "feature": "ops-dashboard-project-home",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/dashboard/server.mjs",
+    "rdd-engine/dashboard/lib/layout.mjs",
+    "rdd-engine/dashboard/lib/data-root.mjs",
+    "rdd-engine/dashboard/lib/readers/",
+    "rdd-engine/dashboard/lib/views/",
+    "rdd-engine/dashboard/static/app.js",
+    "rdd-engine/dashboard/static/style.css"
+  ],
+  "testCode": [
+    ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs"
+  ],
+  "lastChange": "2026-12-02-ops-dashboard-project-home",
+  "cases": [
+    {
+      "id": "TC-005",
+      "title": "手动粘贴路径通道保留：合法路径仍走同一校验切换；不存在路径与无数据域 .rdd 目录被拒且原因可区分，数据根不变",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:454",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard-project-switcher"
+      ],
+      "precondition": "隔离夹具根 alpha/beta/gamma（各自 .rdd/install.json 版本与归档数互异可判别）；基线用例，今日即绿，改造后须保持（AC-3「手动粘贴路径入口保留」）",
+      "steps": [
+        "POST /api/project/switch 提交合法 beta → 断言 200 且 projectRoot=beta",
+        "提交不存在路径 → 断言 422 且 code=no-rdd-dir",
+        "提交仅含空 .rdd/ 的路径 → 断言 422 且 code=not-data-root（与上者可区分）",
+        "两次拒绝后断言数据根仍为 beta、/api/requirements 计数=beta 真值"
+      ],
+      "expected": "兜底粘贴通道与弹窗选择共用同一校验/切换路径；拒绝清晰且零切换"
+    },
+    {
+      "id": "TC-010",
+      "title": "切换后六域数据面属于目标项目：/api/requirements 计数与 /requirements 归档名均为新根真值，/api/overview 信封不变",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,整体判据-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:476",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "beta 夹具 5 个归档、alpha 夹具 2 个（计数与归档名唯一 token 可判别）；基线用例今日即绿",
+      "steps": [
+        "切换 beta 后 GET /api/requirements 断言 totalCount=5",
+        "GET /requirements 断言 5 个 beta 归档名逐字在场",
+        "GET /api/overview 断言 {domain,available,meta,data} 信封且 data.domains.requirements 计数=5"
+      ],
+      "expected": "选中项目后六域数据就是该项目数据（判据 1「六域数据属于该项目」的数据面锚点）"
+    },
+    {
+      "id": "TC-015",
+      "title": "只读不变量基线：起服/切换/拒绝/页面与静态资源读取对两个夹具项目 .rdd 树零回写（size+mtime+sha256）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-5,整体判据-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:494",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "夹具构建完成即拍全树快照（含 mtimeMs）；新增/丢失/改写/mtime 滚动均算违规；基线今日即绿",
+      "steps": [
+        "构建夹具后快照 alpha/beta 两棵 .rdd 树",
+        "执行基线读/切换交互（GET /、/requirements、/static/app.js）",
+        "重算快照逐文件严格比对"
+      ],
+      "expected": "读交互零 .rdd 变更——数据面只读语义保持（写面只允许既有配置端点）"
+    },
+    {
+      "id": "TC-025",
+      "title": "启动自动纳管启动根（D18）：新用户级存储启动后清单含启动根并标记为当前项目；首次切换后新根入清单且排最前（MRU），当前标记随迁",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,整体判据-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:516",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard-project-switcher"
+      ],
+      "precondition": "D18 规划者裁决（依据用户 D8/D11 与 CTO 决策 16）：服务启动即 touch(启动根)，启动后清单 ≥1 项；夹具=可写临时用户级根 + 独立子进程（避免进程内缓存掩盖）；skip 守卫：默认落地页探测不到项目主页词族时整组 SKIP 待 DEV 交付",
+      "steps": [
+        "以全新可写用户级根 spawn 独立 dashboard 进程（RDD_PROJECT_ROOT=alpha）",
+        "取主页断言 alpha 卡片字段齐全（启动根已自动纳管）",
+        "断言 alpha 卡片窗口含当前项目标记（当前/current/aria-current 并集）",
+        "经切换通道切到 beta 后取主页：断言 beta 与 alpha 均在且 beta 在前（MRU）、当前标记迁到 beta"
+      ],
+      "expected": "启动根自动入清单并标记当前；切换后新根入清单靠前、当前标记同步（D18 口径）"
+    },
+    {
+      "id": "TC-030",
+      "title": "首屏即项目主页（非六域总览）：清单降级态（用户级根不可写）下仍给出可用空态引导，含 #ops-home-pick 控件",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:549",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ],
+      "precondition": "D18 降级态夹具（替代原「空用户根 + 启动根」）：用户级根挂在一个普通文件之下使其不可创建（USERPROFILE/APPDATA/LOCALAPPDATA 均指向该路径），spawn 独立进程；D11 裁定空清单引导=清单缺失/损坏可达的降级态 UI；skip 守卫同 TC-025",
+      "steps": [
+        "以不可写用户级根 spawn 独立 dashboard 进程（RDD_PROJECT_ROOT=alpha）",
+        "断言进程可启动、主页 200（降级不崩、不退出）",
+        "断言首屏含项目主页/空态引导语义且不含「数据域总览」/ops-hero 总览网格标记",
+        "断言降级引导暴露可用的 #ops-home-pick 浏览目录控件与浏览/选择动作文案"
+      ],
+      "expected": "首屏即项目主页；用户级持久化不可用时降级为空态引导而非崩溃或回退六域总览"
+    },
+    {
+      "id": "TC-035",
+      "title": "项目卡片字段齐全：每项可见项目名、路径、该项目 .rdd/install.json 版本、需求归档数，且版本为该项目的安装版本（非引擎版本）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:568",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；alpha=1.4.0/2 归档，beta=1.3.2/5 归档，引擎版本 1.5.1（三者互异）；卡片按 install.json 版本唯一值锚定窗口，路径允许完整或缩略（断言尾段在场）",
+      "steps": [
+        "依次经切换通道打开 alpha、beta",
+        "解析主页卡片窗口（install.json 版本唯一值 ± 邻接锚定）",
+        "逐卡片断言 项目名/路径尾段/install 版本/归档数/可切换控件 均在窗口内",
+        "断言卡片版本=项目 install 版本且 ≠ 引擎版本"
+      ],
+      "expected": "每张卡片四项字段齐全，RDD 版本口径为该项目 .rdd/install.json 记录值"
+    },
+    {
+      "id": "TC-040",
+      "title": "最近使用优先排序：先切到 B 再看主页 B 在首；切回 A 后 A 在首（往返重排生效）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:587",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；排序只断「最近使用在最前」相对序，不断具体排序算法（用户确认 D1）",
+      "steps": [
+        "切换到 beta 后取主页，断言 beta 卡片锚点先于 alpha",
+        "切回 alpha 后取主页，断言 alpha 卡片锚点先于 beta"
+      ],
+      "expected": "清单按最近使用优先自动重排（无需手动排序功能）"
+    },
+    {
+      "id": "TC-045",
+      "title": "跨服务重启保留：独立新进程启动后主页仍列出此前打开的两个项目，且最近使用顺序保持",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4,整体判据-2",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:611",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；重启=spawn 全新 node 进程（RDD_PROJECT_ROOT=alpha + 同一覆写用户级环境，stdio=ignore），非进程内新实例，避免模块内存缓存掩盖持久化缺陷",
+      "steps": [
+        "在既有清单含 alpha/beta（alpha 最近）状态下 spawn 全新 dashboard 进程",
+        "轮询 /api/overview 就绪后取该项目进程的主页",
+        "断言 alpha 与 beta 均在清单且 alpha 在首"
+      ],
+      "expected": "清单跨服务重启保留（用户级持久化生效），顺序不丢"
+    },
+    {
+      "id": "TC-050",
+      "title": "切换入口只展开清单不自动弹窗：打开路径不可达 pick 端点，入口为清单展开式（aria/details），清单 SSR 可见",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2,整体判据-2",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:628",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard-project-switcher"
+      ],
+      "precondition": "skip 守卫同 TC-025；机读口径=app.js 调用图：切换入口绑定回调及 toggle/open 函数闭包（深度 3）不得出现 startPick//api/project/pick；今日缺陷正是 toggleSwitcherPanel 内直接 startPick，FORCE 演练已复现该 FAIL；对话框真实不弹属桌面会话人工协议项",
+      "steps": [
+        "取 /static/app.js，展开切换入口绑定回调与 toggle/open 函数闭包",
+        "断言闭包内无 startPick 和 /api/project/pick",
+        "断言切换入口为清单展开式（aria-expanded/aria-controls/details）且清单内容 SSR 可见"
+      ],
+      "expected": "打开切换入口全程不发出 pick 请求/不弹系统目录框，只展开已纳管清单"
+    },
+    {
+      "id": "TC-055",
+      "title": "清单点选即切换：卡片暴露机读切换目标，驱动后进入该项目六域总览（数据属于该项目，无需重新选目录）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2,整体判据-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:649",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；卡片目标允许 data-*/href/form 任一载体，驱动方式按载体形态（路径走切换通道、站内 URL 走 GET）；总览落点允许 / 或带「总览/六域」标签的站内链接",
+      "steps": [
+        "取主页 beta 卡片的机读切换目标",
+        "驱动该目标（POST 切换通道或站内 GET）",
+        "断言落点为六域总览，且 /api/requirements 与 /requirements 为 beta 真值"
+      ],
+      "expected": "清单内点选即完成切换并进入该项目六域总览（判据 1 的切换闭环）"
+    },
+    {
+      "id": "TC-060",
+      "title": "仅「浏览目录…」触发 pick：浏览控件接线到 POST /api/project/pick；GET pick 被 405 方法守卫；手动粘贴入口保留",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:671",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard-project-switcher"
+      ],
+      "precondition": "skip 守卫同 TC-025；不实际调用 POST /api/project/pick（沙箱无桌面会话，原生对话框超时上限 300s，避免拖垮套件）——改为接线+方法守卫+降级入口面证据，真实弹窗由桌面会话人工协议项覆盖",
+      "steps": [
+        "从 app.js 断言浏览控件路径（startPick 或 ops-project-pick 闭包）引用 /api/project/pick",
+        "GET /api/project/pick 断言 405 方法守卫（页面加载/GET 不可能触发弹窗）",
+        "断言切换面板仍保留手动输入路径入口"
+      ],
+      "expected": "弹窗只由显式「浏览目录…」触发；手动粘贴兜底不退化"
+    },
+    {
+      "id": "TC-065",
+      "title": "失效清单项只标注不静默移除：目录删除的项目仍列出并明确标记不可达，健康卡片与切换不受影响",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:684",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；先经切换通道纳管 gamma 再 rmSync 删除其目录（夹具侧操作，不计入只读违规）；不可达词族取 不可达/失效/不存在/已删除/已移动/无法访问 并集",
+      "steps": [
+        "切换 gamma 使其进入清单，然后删除 gamma 目录",
+        "取主页：断言 gamma 仍在（路径尾段/名称在场）且窗口内出现不可达词族",
+        "断言 alpha/beta 卡片字段仍齐全，健康项目仍可切换（切回 alpha 200）"
+      ],
+      "expected": "失效项目明确标注不可达、不清除不隐藏，其余项目展示与切换不受影响"
+    },
+    {
+      "id": "TC-070",
+      "title": "引擎自身版本标识：主页页头/页脚可见带「引擎」标签的版本，值=rdd-engine/package.json version，切换项目往返不变，且与项目 RDD 版本可辨识",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-8,整体判据-1",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:716",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；引擎版本运行时读 rdd-engine/package.json（当前 1.5.1），夹具项目版本 1.4.0/1.3.2 与之互异——同页同时出现三值即可判别口径未混用",
+      "steps": [
+        "在主页定位引擎版本字符串窗口，断言含「引擎/engine」标签",
+        "断言值=package.json version",
+        "断言项目卡片仍显示各自 install 版本（不与引擎版本混同）",
+        "切到 beta 再切回 alpha，两次主页断言引擎版本标识值不变"
+      ],
+      "expected": "引擎版本是运行中引擎属性、带可辨识标签、切换项目不变；与项目 RDD 版本明确区分"
+    },
+    {
+      "id": "TC-075",
+      "title": "降级态不阻断纳管：清单文件损坏 → 空态引导；仍可经粘贴通道切换并进入项目总览，该项目随后重新入清单",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:742",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard-project-switcher"
+      ],
+      "precondition": "D18 降级态夹具（替代原空清单首用）：先纳管 alpha/beta，扫描用户级根定位清单文件并写入非法 JSON，再按请求读面取主页；D11 裁定清单文件损坏是可达的降级态；skip 守卫同 TC-025",
+      "steps": [
+        "切换 alpha、beta 后扫描用户级根定位含两个项目根的清单文件",
+        "将清单文件内容写坏（非法 JSON）",
+        "取主页断言仍 200 且降级为空态引导（#ops-home-pick/浏览目录语义）",
+        "经切换通道切到 beta 断言 200，落点为该项目六域总览",
+        "再取主页断言 beta 卡片重新出现（降级自愈，不留死局）"
+      ],
+      "expected": "清单损坏只降级展示、不阻断切换；选中项目后清单可重建并恢复展示"
+    },
+    {
+      "id": "TC-080",
+      "title": "清单持久化不落项目 .rdd：切换/浏览/重启后两个被纳管项目 .rdd 树零新增/改写，用户级位置存在同时含两个项目根的清单文件",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:769",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；用户级位置不绑具体载体但以 USERPROFILE/HOME/APPDATA/LOCALAPPDATA 覆写为用户级根——清单文件须落在覆写根内且内容同时含两个项目根（路径两种分隔符均认）；项目侧以全树快照（含 mtime）证明零写入；因 TC-075 损坏夹具会丢历史项，本用例先重放 alpha/beta 切换再取证",
+      "steps": [
+        "先经切换通道重新纳管 alpha、beta（补齐 TC-075 损坏后的清单）",
+        "对 alpha/beta .rdd 树重算快照，与交互前快照严格比对",
+        "递归扫描覆写用户级根，寻找内容同时包含 alpha/beta 项目根的文件",
+        "断言找到至少一个用户级清单文件"
+      ],
+      "expected": "清单持久化在本机用户级位置，被纳管项目 .rdd 保持只读（含重启后）"
+    },
+    {
+      "id": "TC-085",
+      "title": "反复切换稳定性：A→B→A→B 后清单每项目恰一条、最近使用仍排最前（无重复行/无丢行）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs:784",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "skip 守卫同 TC-025；清单体积上限由 CTO 定，本用例只测 2 项规模下的去重与排序稳定性",
+      "steps": [
+        "连续切换 beta→alpha→beta",
+        "取主页断言有卡片的项目数=2（每项目恰一条）",
+        "断言 beta（最近使用）排在 alpha 之前"
+      ],
+      "expected": "重复切换不产生重复条目、不丢条目，最近使用优先排序稳定"
+    }
+  ]
+}

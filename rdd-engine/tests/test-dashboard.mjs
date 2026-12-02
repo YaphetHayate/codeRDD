@@ -13,6 +13,7 @@
 // Run: node rdd-engine/tests/test-dashboard.mjs
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -315,7 +316,7 @@ function fakePickerChild() {
   const handlers = new Map()
   return {
     killed: false,
-    stdout: { on: (type, handler) => handlers.set(`stdout:${type}`, handler) },
+    stdout: { setEncoding: () => {}, on: (type, handler) => handlers.set(`stdout:${type}`, handler) },
     stderr: { on: () => {} },
     on: (type, handler) => handlers.set(`child:${type}`, handler),
     kill() {
@@ -445,13 +446,13 @@ const sparsePort = 8802
 const base = `http://127.0.0.1:${richPort}`
 await listen(richContext, richPort)
 
-const homeResponse = await fetchPage(base, '/')
-const homeText = pageText(homeResponse.html)
-assertTrue(homeResponse.status === 200 && homeText.trim().length > 200, 'HTTP: overview 200 with substantial text', `len=${homeText.trim().length}`)
-assertTrue(/(?<!\d)2(?!\d)/.test(homeText) && homeText.includes('第一条中文需求（BOM 与编码验证）'), 'HTTP: overview carries ground-truth counts and CJK titles')
-assertTrue(homeText.includes('66.7%') || homeText.includes('66.67%'), 'HTTP: overview shows the computed hit-rate percentage', homeText.match(/\d+(?:\.\d+)?%/g)?.join(',') ?? '')
-assertTrue(homeText.includes('第六条查询'), 'HTTP: overview surfaces the newest logged query verbatim')
-assertTrue(!/Unhandled|stack trace|Internal Server Error|System\.Exception/.test(homeText), 'HTTP: no crash markers on the overview')
+const overviewResponse = await fetchPage(base, '/overview')
+const overviewText = pageText(overviewResponse.html)
+assertTrue(overviewResponse.status === 200 && overviewText.trim().length > 200, 'HTTP: overview 200 with substantial text', `len=${overviewText.trim().length}`)
+assertTrue(/(?<!\d)2(?!\d)/.test(overviewText) && overviewText.includes('第一条中文需求（BOM 与编码验证）'), 'HTTP: overview carries ground-truth counts and CJK titles')
+assertTrue(overviewText.includes('66.7%') || overviewText.includes('66.67%'), 'HTTP: overview shows the computed hit-rate percentage', overviewText.match(/\d+(?:\.\d+)?%/g)?.join(',') ?? '')
+assertTrue(overviewText.includes('第六条查询'), 'HTTP: overview surfaces the newest logged query verbatim')
+assertTrue(!/Unhandled|stack trace|Internal Server Error|System\.Exception/.test(overviewText), 'HTTP: no crash markers on the overview')
 
 const routeTexts = {}
 for (const route of ['/', '/requirements', '/exploration', '/hit-rate', '/quality', '/tips', '/goal-trees', '/config', '/requirements/2026-01-01-alpha/1']) {
@@ -511,7 +512,7 @@ const sparseSparse = await fetchPage(sparseBase, '/hit-rate')
 const sparseText = pageText(sparseSparse.html)
 assertTrue(sparseSparse.status === 200 && sparseText.includes('暂无数据'), 'HTTP: hit-rate renders the placeholder branch without a log file')
 assertTrue(sparseText.includes('尚未产生查询流水') || sparseText.includes('尚未积累流水'), 'HTTP: placeholder explains why the domain is empty')
-const sparseOverview = pageText((await fetchPage(sparseBase, '/')).html)
+const sparseOverview = pageText((await fetchPage(sparseBase, '/overview')).html)
 assertTrue(sparseOverview.includes('稀疏数据域的单独需求'), 'HTTP: other domains stay healthy when one domain is unavailable')
 const sparseTrees = pageText((await fetchPage(sparseBase, '/goal-trees')).html)
 assertTrue(sparseTrees.includes('暂无真实交付树'), 'HTTP: empty delivery-tree domain renders its own three-part empty state')
@@ -576,7 +577,19 @@ for (const [label, launcherPath] of [['rdd-engine/dashboard/dashboard.cmd', laun
   )
   assertTrue(bareLf === 0, `launcher: ${label} uses CRLF line endings (cmd.exe mis-parses LF-only batch files)`, `bareLF=${bareLf}`)
 }
-const conflictPort = 8803
+/** A currently free loopback port (hardcoded ports collide with stale instances). */
+async function freeLoopbackPort() {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const probe = createNetServer()
+    probe.once('error', rejectPromise)
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address()
+      probe.close(() => resolvePromise(address.port))
+    })
+  })
+}
+
+const conflictPort = await freeLoopbackPort()
 function runLauncher(port, label) {
   const outPath = join(tmpdir(), `rdd-dashboard-${label}-out.txt`)
   const errPath = join(tmpdir(), `rdd-dashboard-${label}-err.txt`)
@@ -584,7 +597,9 @@ function runLauncher(port, label) {
   const errFd = openSync(errPath, 'w')
   const child = spawn('cmd.exe', ['/c', launcher, '-Port', String(port)], {
     stdio: ['ignore', outFd, errFd],
-    env: { ...process.env, RDD_PROJECT_ROOT: richRoot },
+    // RDD_USER_ROOT keeps the spawned CLI away from the real ~/.rdd (the launcher
+    // runs the production entry, which persists the managed-project list).
+    env: { ...process.env, RDD_PROJECT_ROOT: richRoot, RDD_USER_ROOT: makeWorkspace('launcher-user') },
   })
   cleanups.push(() => {
     try {

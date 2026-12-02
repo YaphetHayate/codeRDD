@@ -422,6 +422,25 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-11-26",
       "lastChange": "2026-11-26-openspec-one-way-sync"
+    },
+    {
+      "feature": "ops-dashboard-project-home",
+      "relatedCode": [
+        "rdd-engine/dashboard/server.mjs",
+        "rdd-engine/dashboard/lib/layout.mjs",
+        "rdd-engine/dashboard/lib/data-root.mjs",
+        "rdd-engine/dashboard/lib/readers/",
+        "rdd-engine/dashboard/lib/views/",
+        "rdd-engine/dashboard/static/app.js",
+        "rdd-engine/dashboard/static/style.css"
+      ],
+      "testCode": [
+        ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs"
+      ],
+      "activeCount": 16,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-02",
+      "lastChange": "2026-12-02-ops-dashboard-project-home"
     }
   ]
 }

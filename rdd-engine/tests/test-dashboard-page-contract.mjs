@@ -28,7 +28,7 @@ const engineDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = resolve(engineDir, '..')
 const appJsPath = join(engineDir, 'dashboard', 'static', 'app.js')
 const PORT = 8811
-const ROUTES = ['/', '/requirements', '/exploration', '/hit-rate', '/quality', '/tips', '/goal-trees', '/config']
+const ROUTES = ['/', '/overview', '/requirements', '/exploration', '/hit-rate', '/quality', '/tips', '/goal-trees', '/config']
 const SIDEBAR_ROUTES = ['/requirements', '/exploration', '/hit-rate', '/quality', '/tips', '/goal-trees', '/config']
 
 let total = 0
@@ -56,7 +56,7 @@ function pageContractProblems(html) {
   if (!html.includes('<link rel="stylesheet" href="/static/style.css">')) problems.push('no stylesheet link')
   if (!html.includes('<script type="module" src="/static/app.js"></script>')) problems.push('no module script tag')
   if (!html.includes("document.documentElement.setAttribute('data-theme'")) problems.push('no inline theme boot')
-  for (const marker of ['id="ops-sidebar"', 'id="ops-refresh"', 'id="ops-main"', 'id="ops-freshness"', 'class="page-foot"', 'id="ops-project-switch"', 'id="ops-project-panel"', 'id="ops-project-pick"', 'id="ops-project-path"', 'id="ops-project-apply"', 'id="ops-flash-slot"', 'aria-label="切换数据根"']) {
+  for (const marker of ['id="ops-sidebar"', 'id="ops-refresh"', 'id="ops-main"', 'id="ops-freshness"', 'class="page-foot"', 'id="ops-project-switch"', 'id="ops-project-panel"', 'id="ops-project-pick"', 'id="ops-project-path"', 'id="ops-project-apply"', 'id="ops-flash-slot"', 'aria-label="切换项目"']) {
     if (!html.includes(marker)) problems.push(`no ${marker}`)
   }
   if (!html.includes('</html>')) problems.push('no closing html tag')
@@ -73,12 +73,14 @@ async function checkPageContract() {
   const missing = await fetchPage('/requirements/__missing__/__missing__')
   assertTrue(pageContractProblems(missing.html).length === 0, 'contract: unknown detail route is still a complete document', `status=${missing.status}`)
   const home = await fetchPage('/')
-  assertTrue(/<title>总览 · RDD 运营看板<\/title>/.test(home.html), 'contract: root page carries its title', (home.html.match(/<title>[^<]*<\/title>/) ?? [''])[0])
+  assertTrue(/<title>项目主页 · RDD 运营看板<\/title>/.test(home.html), 'contract: root page is the project home (title)', (home.html.match(/<title>[^<]*<\/title>/) ?? [''])[0])
+  const overview = await fetchPage('/overview')
+  assertTrue(/<title>总览 · RDD 运营看板<\/title>/.test(overview.html), 'contract: /overview carries the overview title', (overview.html.match(/<title>[^<]*<\/title>/) ?? [''])[0])
   const sidebarMissing = SIDEBAR_ROUTES.filter((route) => !home.html.includes(`href="${route}"`))
   assertTrue(sidebarMissing.length === 0, 'contract: root sidebar links every domain route', `missing=${sidebarMissing.join(',')}`)
   const rootHits = home.html.split(repoRoot).length - 1
   assertTrue(rootHits >= 2, 'contract: the switcher panel carries the full current root (truthful SSR)', `hits=${rootHits}`)
-  assertTrue(home.html.includes('切换数据根（项目）') && home.html.includes('或 手动输入路径'), 'contract: switcher panel copy present')
+  assertTrue(home.html.includes('切换项目') && home.html.includes('或 手动输入路径'), 'contract: switcher panel copy present')
 }
 
 /** Strip scripts/styles/tags down to visible text — what a no-JS reader sees. */

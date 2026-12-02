@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { listFiles, makeEnvelope, readJson } from '../io.mjs'
+import { INSTALL_JSON_REL } from '../paths.mjs'
 
 const DOMAIN = 'config'
 const SOURCE = 'env + .rdd/exploration/search-config.json + 内置镜像常量'
@@ -157,7 +158,7 @@ const L5_PROBES = [
   { path: '.opencode/agent/', role: '子代理定义目录' },
   { path: 'dsh/presets/', role: 'dsh 会话角色 preset' },
   { path: 'opencode.json', role: 'opencode 客户端 instructions' },
-  { path: '.rdd/install.json', role: '非 git 项目根锚点（本仓预期不存在）' },
+  { path: INSTALL_JSON_REL, role: '非 git 项目根锚点（本仓预期不存在） / 项目 RDD 版本真源（version；项目主页卡片）' },
 ]
 const L5_INFO_ONLY = [{ path: '~/.rdd/engine/manifest.json', role: '用户级安装版本账本（用户级/引擎侧，不在数据根内）' }]
 
@@ -469,7 +470,11 @@ function readEngineVersion() {
   }
 }
 
-const ENGINE_VERSION = readEngineVersion()
+/**
+ * The running engine's own version — exported for the footer tag (CTO D8) and
+ * the L5 shared module row. Evaluation timing and value are unchanged.
+ */
+export const ENGINE_VERSION = readEngineVersion()
 
 export const MODULE_DEFS = [
   {
@@ -479,7 +484,7 @@ export const MODULE_DEFS = [
     items: [
       { item: 'RDD_ENGINE_HOME', layer: '环境变量', editable: false, crossModule: true, consumers: ['所有引擎 CLI 的 $rdd 定位：三级定位链①，嵌入全部角色 SKILL 与 dsh preset 的调用 snippet（不在引擎脚本内）'] },
       { item: 'RDD_PROJECT_ROOT', layer: '环境变量', editable: false, crossModule: true, consumers: ['9 个数据面脚本的 Resolve-RepoRoot 根定位链（explore / explore-store / goal-tree / goal-tree-leaf / delivery-bridge / rdd-flow / start-role / sync-ux-subagents / tips）', '看板 Node 侧 resolveDataRoot（paths.mjs）'] },
-      { item: '.rdd/install.json', layer: '生态配置文件', editable: false, crossModule: true, probe: '.rdd/install.json', consumers: ['非 git 项目根锚点（定位链④；本仓预期不存在）'] },
+      { item: INSTALL_JSON_REL, layer: '生态配置文件', editable: false, crossModule: true, probe: INSTALL_JSON_REL, consumers: ['非 git 项目根锚点（定位链④；本仓预期不存在）', '项目 RDD 版本真源（项目主页卡片读 version；同一文件单一口径）'] },
       { item: '~/.rdd/engine/manifest.json', layer: '生态配置文件', editable: false, crossModule: true, infoOnly: true, consumers: ['用户级安装版本账本（current junction 指针，定位链③；用户级文件，不在数据根内，仅列示）'] },
       { item: `rdd-engine/package.json（引擎版本 ${ENGINE_VERSION}）`, layer: '生态配置文件', editable: false, infoOnly: true, consumers: ['引擎版本账本（package 元数据；rdd-flow -Command version 读它报告版本，安装器自检/诊断用——非用户可调配置）'] },
     ],

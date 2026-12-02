@@ -8,17 +8,20 @@
 // envelope {domain, available, meta, data}.
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { extname, join, normalize, resolve, sep } from 'node:path'
+import { basename, extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { resolveDataRoot } from './lib/paths.mjs'
 import { createDataRootHolder } from './lib/data-root.mjs'
+import { createProjectStore, PROJECT_LIST_CAP, resolveUserRoot } from './lib/project-list.mjs'
 import { pickDirectory } from './lib/native-dialog.mjs'
 import { readAllDomains, buildOverview, navCounts, DOMAIN_DEFS } from './lib/overview.mjs'
 import { readArchiveDetail } from './lib/readers/archives.mjs'
+import { buildProjectsEnvelope, readProjects } from './lib/readers/projects.mjs'
 import { DeletePairRejected, deletePair } from './lib/readers/exploration.mjs'
 import {
   crossModuleImpact,
+  ENGINE_VERSION,
   loadEffectiveSearchConfig,
   mergeSearchConfigPatch,
   mergeUxAgents,
@@ -32,6 +35,7 @@ import {
 } from './lib/readers/config.mjs'
 import { makeEnvelope, readJson } from './lib/io.mjs'
 import { runUxSync } from './lib/ux-sync.mjs'
+import { renderHomePage } from './lib/views/home.mjs'
 import { renderOverview } from './lib/views/overview.mjs'
 import { renderRequirementsPage, renderRequirementDetail } from './lib/views/requirements.mjs'
 import { renderExplorationPage } from './lib/views/exploration.mjs'
@@ -339,8 +343,11 @@ async function handlePairDelete(req, res, holder) {
   return sendJson(res, 200, outcome)
 }
 
-/** Read every domain once for this request and build the shared view input. */
-function buildViewInput(context, routeKey) {
+/**
+ * Read every domain once for this request and build the shared view input.
+ * `projects` is the panel-facing list (cheap: no per-project deep reads).
+ */
+function buildViewInput(context, projects, routeKey) {
   const domains = readAllDomains(context)
   return {
     domains,
@@ -348,6 +355,7 @@ function buildViewInput(context, routeKey) {
     projectRoot: context.projectRoot,
     generatedAt: new Date().toISOString(),
     route: routeKey,
+    projects,
   }
 }
 
@@ -367,16 +375,24 @@ async function serveStatic(pathname, res) {
   }
 }
 
-/** HTML page routes. */
-function servePage(pathname, res, context) {
+/**
+ * HTML page routes.
+ * One getCurrent() + one managed-list read per request: every domain and the
+ * project panel/ home view of this request read the same root and the same list
+ * snapshot (the per-request atomicity invariant is unchanged).
+ */
+function servePage(pathname, res, holder) {
+  const context = holder.getCurrent()
+  const listed = holder.listProjects()
+  const panelProjects = readProjects(listed.projects, { currentRoot: context.projectRoot, detail: false })
   if (pathname === '/requirements') {
-    return send(res, 200, 'text/html; charset=utf-8', renderRequirementsPage(buildViewInput(context, 'requirements')))
+    return send(res, 200, 'text/html; charset=utf-8', renderRequirementsPage(buildViewInput(context, panelProjects, 'requirements')))
   }
   const detailMatch = /^\/requirements\/([^/]+)\/([^/]+)$/.exec(pathname)
   if (detailMatch !== null) {
     const archive = decodeURIComponent(detailMatch[1])
     const taskId = decodeURIComponent(detailMatch[2])
-    const input = buildViewInput(context, 'requirements')
+    const input = buildViewInput(context, panelProjects, 'requirements')
     input.detail = readArchiveDetail(context, archive, taskId)
     input.archive = archive
     input.taskId = taskId
@@ -392,22 +408,29 @@ function servePage(pathname, res, context) {
     '/config': renderConfigPage,
   }
   if (pathname === '/') {
-    const input = buildViewInput(context, 'overview')
+    const input = buildViewInput(context, panelProjects, 'home')
+    input.projects = readProjects(listed.projects, { currentRoot: context.projectRoot, detail: true })
+    input.projectsError = listed.error
+    input.projectsListPath = listed.path
+    return send(res, 200, 'text/html; charset=utf-8', renderHomePage(input))
+  }
+  if (pathname === '/overview') {
+    const input = buildViewInput(context, panelProjects, 'overview')
     input.overview = buildOverview(input.domains)
     return send(res, 200, 'text/html; charset=utf-8', renderOverview(input))
   }
   if (pathname in domainRoutes) {
     const key = DOMAIN_DEFS.find((definition) => definition.route === pathname)?.key ?? 'overview'
-    return send(res, 200, 'text/html; charset=utf-8', domainRoutes[pathname](buildViewInput(context, key)))
+    return send(res, 200, 'text/html; charset=utf-8', domainRoutes[pathname](buildViewInput(context, panelProjects, key)))
   }
-  return send(res, 404, 'text/html; charset=utf-8', renderNotFound(pathname, context))
+  return send(res, 404, 'text/html; charset=utf-8', renderNotFound(pathname, context, panelProjects))
 }
 
-/** 404 page with a route back to the overview. */
-function renderNotFound(pathname, context) {
-  const input = buildViewInput(context, 'overview')
+/** 404 page with a route back to the home page. */
+function renderNotFound(pathname, context, projects) {
+  const input = buildViewInput(context, projects, 'overview')
   input.overview = buildOverview(input.domains)
-  input.notice = `<section class="panel"><div class="panel-head"><div class="panel-title">未识别的路由</div></div><div class="panel-body"><p class="prose">未识别的路由 <code>${pathname.replace(/[<>&"]/g, '')}</code>，已回到总览。可用路由：<code>/</code>、<code>/requirements</code>、<code>/exploration</code>、<code>/hit-rate</code>、<code>/quality</code>、<code>/tips</code>、<code>/goal-trees</code>、<code>/config</code>。</p></div><div class="panel-foot"><a class="btn" href="/">返回总览</a></div></section>`
+  input.notice = `<section class="panel"><div class="panel-head"><div class="panel-title">未识别的路由</div></div><div class="panel-body"><p class="prose">未识别的路由 <code>${pathname.replace(/[<>&"]/g, '')}</code>，已回到总览。可用路由：<code>/</code>（项目主页）、<code>/overview</code>（六域总览）、<code>/requirements</code>、<code>/exploration</code>、<code>/hit-rate</code>、<code>/quality</code>、<code>/tips</code>、<code>/goal-trees</code>、<code>/config</code>。</p></div><div class="panel-foot"><a class="btn" href="/">返回主页</a></div></section>`
   return renderOverview(input)
 }
 
@@ -432,6 +455,18 @@ function serveApi(pathname, req, res, holder) {
     return postEndpoint(req, res, holder)
   }
   const context = holder.getCurrent()
+  if (pathname === '/api/projects') {
+    const listed = holder.listProjects()
+    const projects = readProjects(listed.projects, { currentRoot: context.projectRoot, detail: true })
+    const env = buildProjectsEnvelope(projects, {
+      engineVersion: ENGINE_VERSION,
+      cap: PROJECT_LIST_CAP,
+      listPath: listed.path,
+      currentRoot: context.projectRoot,
+      error: listed.error,
+    })
+    return sendJson(res, 200, env)
+  }
   if (pathname === '/api/overview') {
     const domains = readAllDomains(context)
     const overview = buildOverview(domains)
@@ -481,7 +516,7 @@ function createHandler(holder) {
         }
         return
       }
-      servePage(pathname, res, holder.getCurrent())
+      servePage(pathname, res, holder)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const body = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>取数失败</title></head><body><h1>该数据域取数失败（HTTP 500）</h1><p>其余数据域不受影响。请刷新重试；若持续失败，检查 .rdd/ 数据文件是否可读。</p><pre>${message.replace(/[<>&]/g, '')}</pre></body></html>`
@@ -491,11 +526,14 @@ function createHandler(holder) {
 }
 
 /** Announce the URL on stdout — users must know where to open the board (AC 1). */
-function announce(context, port) {
+function announce(context, port, listed) {
+  const projects = listed?.projects ?? []
+  const newest = projects.length > 0 ? basename(projects[0].projectRoot) : '—'
   const lines = [
     `RDD 运营看板 · 数据根 ${context.projectRoot}`,
     `看板服务已启动：http://${HOST}:${port}`,
     '在浏览器打开上面的地址（Ctrl+C 停止服务）',
+    `已纳管项目 ${projects.length} 个（最近：${newest}）`,
   ]
   process.stdout.write(`${lines.join('\n')}\n`)
 }
@@ -503,7 +541,10 @@ function announce(context, port) {
 /** Start the server (exported for tests). */
 export function startServer(options = {}) {
   const port = options.port ?? DEFAULT_PORT
-  const holder = createDataRootHolder(options.context ?? resolveDataRoot())
+  // No userRoot -> no store -> no user-level files (existing tests stay isolated);
+  // the production entry (main) always injects the real user root.
+  const store = options.userRoot === undefined ? null : createProjectStore({ userRoot: options.userRoot })
+  const holder = createDataRootHolder(options.context ?? resolveDataRoot(), { store })
   const server = createServer(createHandler(holder))
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
@@ -516,7 +557,7 @@ export function startServer(options = {}) {
     process.exit(1)
   })
   server.listen(port, HOST, () => {
-    if (options.quiet !== true) announce(holder.getCurrent(), port)
+    if (options.quiet !== true) announce(holder.getCurrent(), port, holder.listProjects())
     if (typeof options.onReady === 'function') options.onReady(server)
   })
   return server
@@ -526,14 +567,16 @@ export function startServer(options = {}) {
 function main() {
   let port
   let context
+  let userRoot
   try {
     port = parsePort(process.argv.slice(2))
     context = resolveDataRoot()
+    userRoot = resolveUserRoot()
   } catch (error) {
     process.stderr.write(`${error.message}\n`)
     process.exit(1)
   }
-  startServer({ port, context })
+  startServer({ port, context, userRoot })
 }
 
 const invokedDirectly = (() => {

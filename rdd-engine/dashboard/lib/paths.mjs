@@ -39,6 +39,13 @@ const DATA_ROOT_MARKERS = [
 ]
 
 /**
+ * The install manifest inside a project's `.rdd/` — single source for every
+ * reader that reports the project's own RDD version (the config centre's L5
+ * probe and the project-home cards must never disagree about this file).
+ */
+export const INSTALL_JSON_REL = '.rdd/install.json'
+
+/**
  * Split a path into its segments, tolerating both separators.
  * @param {string} candidate
  * @returns {string[]}

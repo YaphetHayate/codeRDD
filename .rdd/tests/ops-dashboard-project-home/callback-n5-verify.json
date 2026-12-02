@@ -1,0 +1,39 @@
+{
+  "verdict": "done",
+  "node_id": "n5",
+  "confidence": 0.95,
+  "next_suggestion": "规划者 settle n5 并裁定提交拆分（项目主页 hunks 与并行流混合）与后续 S1 集成/整体验收；n13 按 D17 在 n14/n5 收口后放行。",
+  "summary": "QA n5 验证轮（时机二 · 基线复跑快速道）完成：功能 74/74 fail=0 skip=0 exit=0（13 条交付守卫全部自动激活），交付方 6 套件独立复跑 481/481 exit=0。首跑 17 个 FAIL 逐条定位为探针夹具/定位器与交付形态不符（startServer 不传 userRoot 时刻意不建 store、清单 JSON 转义反斜杠、失效项同时是当前根导致锚点命中顶栏、静态调用图切片吞掉相邻浏览绑定），按「只改定位器不放水断言」修正后全绿。代码质量：#1 构建不覆盖 dashboard（tsconfig 仅 src/**）以 node --check 15/15 兜底，#2/#3 无配置，#4/#5 JS 度量 767 函数 violations=0（本变更零 .ps1），#8 import 环 0；#6/#7 记 4 条软性备忘（卡片静态标记 3 重复、第 3 份原子写、reachable/detail 布尔前缀、layout→reader 常量依赖）均不阻塞。D18 口径（启动根入清单/空态=降级态/损坏清单不阻断自愈）逐条实证。**未执行 git 提交**：工作树 app.js/style.css/config.mjs 混合其它并行流 hunks，整文件暂存会越界，提交拆分与时机交规划者裁定。",
+  "full_report": ".rdd/changes/archive/2026-12-02-ops-dashboard-project-home/tests/qa-report-project-home.md",
+  "citations": [
+    { "ref": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs", "locator": "验证轮探针全文件：16 用例 74 断言全绿（store 注入/降级夹具/失效锚点/静态调用图定位器修正）" },
+    { "ref": ".rdd/tests/ops-dashboard-project-home/cases.json", "locator": "功能用例库 16 条 active（codeRef 已按验证轮探针行号刷新）" },
+    { "ref": ".rdd/changes/archive/2026-12-02-ops-dashboard-project-home/tests/qa-report-project-home.md", "locator": "验证明细 §10：功能 74/74、回归 481/481、质量硬性项表、4 条软性备忘、提交门禁处置" },
+    { "ref": "rdd-engine/dashboard/lib/project-list.mjs", "locator": "被验交付：用户级清单存储（RDD_USER_ROOT 优先、cap 50、MRU、原子写、fail-soft）" },
+    { "ref": "rdd-engine/dashboard/lib/views/home.mjs", "locator": "被验交付：项目主页卡片四字段/当前标记/不可达标注/空态 #ops-home-pick" },
+    { "ref": "rdd-engine/tests/test-dashboard-home.mjs", "locator": "交付方主页/切换/重启/降级套件（QA 独立复跑 48/48）" }
+  ],
+  "extras": {
+    "verification": "功能：node .rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs → total=74 pass=74 fail=0 skip=0 exit=0（delivered-probe=true；AC-1..8 与整体判据 1/2 全绿）。回归：test-dashboard-project-list 29/29 + test-dashboard-home 48/48 + test-dashboard 134/134 + test-dashboard-page-contract 91/91 + test-dashboard-config 89/89 + test-config-acceptance 90/90 = 481/481 exit 0。质量：#1 node --check 15/15（dashboard 为零依赖 ESM，仓库 tsconfig 仅 src/** 不覆盖）；#4/#5 js-quality-metrics 扫 dashboard 32 文件 767 函数 violations=0、import cycles=0（本变更零 .ps1，code-metrics 面不适用）；#6/#7 软性备忘 4 条不阻塞；#8 无新引入循环/跨层取数。验收标准逐条证据见报告 §10.1。",
+    "quality_scan": { "skip": true, "reason": "本验证轮 QA 变更集零 .ps1（探针 .mjs + 用例/报告 JSON/MD）；被验交付 n14 亦零 .ps1 改动（变更集仅 dashboard .mjs/.js/.css、rdd-engine/tests/*.mjs、docs/*.md），故不申报 code-metrics 凭据" },
+    "problems": [],
+    "mode": "verify (时机二 · 基线复跑快速道)：archive tests/cases.json 先行基线存在，零改动复跑同命令；skip 守卫随实现落地全部自动激活；D18 口径夹具已在上轮同步",
+    "commit": "未提交（QA 门禁暂停）：工作树 app.js/style.css/readers/config.mjs 含并行流（配置中心预设模型）混合 hunks，整文件暂存越界；D17 串行要求 n13 等 n14 验证收口。提交拆分/时机交规划者裁定。",
+    "quality_memos": [
+      "home.mjs 三卡片模板重复 project-path/project-stats 静态标记各 3 次（值计算已抽 versionCell/archiveCell）；project-list 的 writeListAtomic 为第 3 份原子写实现（语义有意 fail-soft），建议后续抽共享 helper",
+      "新增布尔字段 reachable、选项 detail 未用 is/has 前缀（同文件 isCurrent 遵守）；语义无歧义，建议 PSE 明确数据字段口径，不返工",
+      "layout.mjs 直接 import readers/config 的 ENGINE_VERSION 常量：无取数、非硬违规，属轻微层次耦合",
+      "data-root.mjs 文件末缺换行（纯格式）"
+    ],
+    "acceptance": {
+      "AC1": "TC-025/030/035/010 pass（首屏主页/卡片四字段/六域数据属项目）",
+      "AC2": "TC-050/055 pass（toggle 闭包无 pick；卡片点选→切换→/overview）",
+      "AC3": "TC-060/005 pass（pick 仅浏览接线 + GET 405 + 粘贴保留 + 两类拒绝可区分）",
+      "AC4": "TC-025/040/045/085 pass（跨进程重启保留、MRU、反复切换稳定）",
+      "AC5": "TC-080/015 pass（项目 .rdd 全树零写入；用户级清单文件含两根）",
+      "AC6": "TC-030/075 pass（不可写用户根/损坏清单→空态引导 + #ops-home-pick；切换不阻断并自愈）",
+      "AC7": "TC-065 pass（删除目录后仍列出、不可达标注、健康项可切）",
+      "AC8": "TC-070 pass（页脚引擎版本 1.5.1=package.json，切换往返不变，与项目版本可辨识）"
+    }
+  }
+}

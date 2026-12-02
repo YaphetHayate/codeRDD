@@ -1,0 +1,22 @@
+{
+  "verdict": "done",
+  "node_id": "n5",
+  "confidence": 0.94,
+  "next_suggestion": "n3(CTO)/n4(UX) settle 后由规划者派发本需求 DEV 节点；DEV 交付后进入验证轮复跑 node .rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs（期望 skip=0 fail=0），功能通过后再走质量守门与提交门禁。",
+  "summary": "QA n5 完成（时机一测试先行）：任务 phase=DESIGN 且树上无本需求 DEV 节点，按需求独立设计 15 用例（P0×13/P1×2，project-home 验收 1–8 + 整体判据 1–2 全覆盖、无孤立用例；新建功能 ops-dashboard-project-home，切换入口行为以 crossFeature 关联 ops-dashboard-project-switcher）。探针出厂数据 total=22 pass=10 fail=0 skip=12 exit=0——基线 3 组（粘贴通道/六域数据归属/只读不变量）全绿，TC-030..TC-085 为交付守卫 SKIP，DEV 交付后同命令复跑自动激活；FORCE 演练 total=31 pass=18 fail=13 exit=1（预期、0 threw）且 TC-050 精确复现今日缺陷「打开切换入口即 startPick」——skip 守卫内执行机构已被覆盖而非空跑。契约不绑实现：主页/总览路由可发现式、卡片按 install.json 版本唯一值锚窗、清单存储以 USERPROFILE/APPDATA 覆写隔离 + 独立子进程重启、无自动弹窗用 app.js 调用图钉死。双写归档与 index 自检全过（SELFCHECK_OK）。未执行质量守门与 git 提交（测试先行形态，无业务代码可查）。",
+  "full_report": ".rdd/changes/archive/2026-12-02-ops-dashboard-project-home/tests/qa-report-project-home.md",
+  "citations": [
+    { "ref": ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs", "locator": "测试先行探针全文件：基线 TC-005/010/015 + 交付守卫 TC-030..TC-085（skip 守卫；FORCE=1 演练入口）" },
+    { "ref": ".rdd/tests/ops-dashboard-project-home/cases.json", "locator": "功能用例库 15 条全 active（新建功能，acceptance 覆盖 AC-1..AC-8 + 整体判据-1/2）" },
+    { "ref": ".rdd/tests/index.json", "locator": "追加 ops-dashboard-project-home 功能条目（activeCount=15，testCode=探针）" },
+    { "ref": ".rdd/changes/archive/2026-12-02-ops-dashboard-project-home/tests/cases.json", "locator": "归档测试增量 added×15（时点快照）" },
+    { "ref": ".rdd/changes/archive/2026-12-02-ops-dashboard-project-home/tests/qa-report-project-home.md", "locator": "QA 测试设计报告：模式判定/覆盖矩阵/先行形态口径/自检证据/解释口径/验证轮期望" }
+  ],
+  "extras": {
+    "verification": "node --check exit 0；官方干跑 SUMMARY total=22 pass=10 fail=0 skip=12 exit=0；FORCE 演练 total=31 pass=18 fail=13 exit=1（预期，0 个 threw，TC-050 命中今日自动弹窗缺陷）；JSON 三处自检 SELFCHECK_OK cases=15 acceptances=10 indexActive=15 archiveChanges=15；codeRef 15/15 行号有效。",
+    "mode": "test-first (时机一)：task.phase=DESIGN，n3/n4/n5 为 CTO/UX/QA 设计槽，本需求无 DEV 节点、无业务代码可查 → 未执行代码质量检查与 git 提交；完成回调规划者后由 DEV 实现、VERIFY 轮另起 QA 会话复跑。",
+    "quality_scan": { "skip": true, "reason": "本节点变更集零 .ps1（新增探针为 .mjs，node --check 通过；用例/归档为 JSON/MD）；无业务代码交付，质量守门属 VERIFY 轮" },
+    "problems": [],
+    "notes": "①关键口径：启动根不自动入清单（否则 AC-6「清单为空首次使用」不可达），已写入报告第 6 节供 CTO/DEV 对齐；项目名取目录 basename；不实际调用 POST /api/project/pick（原生弹窗超时 300s，无桌面会话会拖垮套件），真实弹窗为桌面会话人工协议项。②tips 双向：新记录 20261202T072135Z-QA-0d60（用户级持久化测试隔离：USERPROFILE/APPDATA 覆写 + 独立子进程重启），与候选 20261009T042354Z-CTO-16a2 属相邻但不同根因故保留新条目；注入 tips #2 仍踩一次（Get-Content 读 UTF-8 JSON 乱码），已 collide -SawTip 记 20261009T042828Z-QA-9402（count=7）。③未触碰他流文件：rdd-engine/dashboard/* 与 app.js 的在工作区改动来自并行 DEV/CTO 流，本节点只写 .rdd/tests 与归档 tests/。"
+  }
+}
