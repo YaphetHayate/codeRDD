@@ -11,6 +11,12 @@
 //      was never executed anywhere. Loading it into a stubbed DOM keeps the
 //      module wiring (theme, refresh, shortcuts) under assertion.
 //
+// A third gap surfaced later (2026-12-02 exploration KPI expansion): every
+// assertion above is layout-free, so a page whose KPI cards are NOT grouped in
+// one row container still looked green — while the cards stacked ~500px tall and
+// the panels (DOM-ordered after the row) opened below the fold, i.e. the click
+// visibly did nothing. Section F therefore pins the KPI row structure itself.
+//
 // Usage: node rdd-engine/tests/test-dashboard-page-contract.mjs
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -215,6 +221,10 @@ function stubElement(id) {
       return null
     },
     focus() { element.focusCalls = (element.focusCalls ?? 0) + 1 },
+    scrollIntoView(options) {
+      element.scrollIntoViewCalls = (element.scrollIntoViewCalls ?? 0) + 1
+      element.scrollIntoViewOptions = options
+    },
     insertAdjacentHTML(_position, html) { element.insertedHtml = String(html ?? '') },
   }
   element.classList = {
@@ -232,18 +242,22 @@ function buildStubNodes() {
   const nodes = new Map(['ops-theme', 'ops-refresh', 'ops-main', 'ops-freshness', ...switcherIds].map((id) => [id, stubElement(id)]))
   nodes.get('ops-refresh').querySelector = () => stubElement('btn-text')
   nodes.get('ops-project-panel').hidden = true
-  // /exploration expansion anchors (exploration-entry-expansion §5): tiles,
-  // panels, one head row, one entry row + its hidden detail row and a link.
+  // /exploration expansion anchors (exploration-entry-expansion §5): all four
+  // tiles + panels (the 产物记录 tile is an expansion trigger too — §5.4 of the
+  // artifact-pair-observability follow-up), one head row, one entry row + its
+  // hidden detail row and a link.
   const statTileNode = (id, kpi) => {
     const tile = stubElement(id)
     tile.classList.add('stat-tile')
     tile.setAttribute('data-kpi', kpi)
     return tile
   }
-  for (const kpi of ['total', 'hot', 'index']) nodes.set(`kpi-${kpi}`, statTileNode(`kpi-${kpi}`, kpi))
-  for (const zone of ['total', 'hot', 'index']) {
+  const KPI_ZONES = ['total', 'hot', 'index', 'pairs']
+  for (const kpi of KPI_ZONES) nodes.set(`kpi-${kpi}`, statTileNode(`kpi-${kpi}`, kpi))
+  for (const zone of KPI_ZONES) {
     const section = stubElement(`exp-${zone}`)
     section.classList.add('kpi-expansion')
+    section.hidden = true
     const head = stubElement(`exp-head-${zone}`)
     head.classList.add('exp-head')
     head.setAttribute('data-collapse-zone', zone)
@@ -474,6 +488,87 @@ function checkKpiExpansionBehaviour(stub) {
   key('Escape', head)
   assertTrue(panelEl.hidden === true && tile.focusCalls === 2 && stub.backCalls() === backCallsBefore, 'expansion: Esc collapses the expansion and refocuses the tile without history.back')
   globalThis.document.activeElement = null
+
+  // AC2 + the "visible response" invariant: every one of the four count tiles
+  // drives its own panel only, and opening one always asks the browser to expose
+  // it (a panel that opens below the fold is indistinguishable from a dead click).
+  const zones = ['total', 'hot', 'index', 'pairs']
+  const crossTalk = []
+  const notScrolled = []
+  for (const zone of zones) {
+    const zoneTile = stub.nodes.get(`kpi-${zone}`)
+    const zonePanel = stub.nodes.get(`exp-${zone}`)
+    click(zoneTile)
+    for (const other of zones) {
+      const otherHidden = stub.nodes.get(`exp-${other}`).hidden
+      const expected = other === zone ? false : true
+      if (otherHidden !== expected) crossTalk.push(`${zone}->${other}`)
+    }
+    if (zoneTile.getAttribute('aria-expanded') !== 'true') crossTalk.push(`${zone}:aria`)
+    if (!(zonePanel.scrollIntoViewCalls >= 1) || zonePanel.scrollIntoViewOptions?.block !== 'nearest') notScrolled.push(zone)
+    click(zoneTile)
+    if (zonePanel.hidden !== true) crossTalk.push(`${zone}:collapse`)
+  }
+  assertTrue(crossTalk.length === 0, 'expansion: each count tile toggles only its own panel (four tiles, no cross-talk)', crossTalk.join(','))
+  assertTrue(notScrolled.length === 0, 'expansion: opening a panel brings it into view (visible response, not a silent below-fold toggle)', `missing=${notScrolled.join(',')}`)
+}
+
+/** Extract the balanced `<div>…</div>` block that starts at `start` (tag-depth scan). */
+function divBlock(html, start) {
+  const tagRe = /<div\b[^>]*>|<\/div>/g
+  tagRe.lastIndex = start
+  let depth = 0
+  let match
+  while ((match = tagRe.exec(html)) !== null) {
+    if (match[0].startsWith('</')) {
+      depth -= 1
+      if (depth === 0) return { html: html.slice(start, tagRe.lastIndex), end: tagRe.lastIndex }
+    } else {
+      depth += 1
+    }
+  }
+  return null
+}
+
+/**
+ * Section F: the /exploration KPI row must be ONE row container, and the four
+ * expansion panels must sit right after it (exploration-entry-expansion §5.1/§5.2).
+ * This is the layout break the client stub cannot see: without `.stat-row` the
+ * four cards become full-width blocks, so the panels open below the fold and a
+ * working click looks like a dead one.
+ */
+async function checkExplorationKpiRow() {
+  const page = await fetchPage('/exploration')
+  const html = page.html
+  const rowAt = html.indexOf('<div class="stat-row">')
+  assertTrue(page.status === 200 && rowAt >= 0, 'kpi row: /exploration carries the KPI row container (.stat-row)', `status=${page.status} found=${rowAt >= 0}`)
+  const block = rowAt < 0 ? null : divBlock(html, rowAt)
+  const rowHtml = block === null ? '' : block.html
+  const kpis = ['total', 'hot', 'index', 'pairs']
+  const tilesInRow = (rowHtml.match(/class="stat-tile/g) ?? []).length
+  const missingTiles = kpis.filter((kpi) => !rowHtml.includes(`id="kpi-${kpi}"`))
+  assertTrue(
+    tilesInRow === 4 && missingTiles.length === 0,
+    'kpi row: all four count tiles are children of that one row (one KPI row, not four stacked blocks)',
+    `tiles=${tilesInRow} missing=${missingTiles.join(',')}`
+  )
+  const allTiles = (html.match(/class="stat-tile/g) ?? []).length
+  assertTrue(allTiles === 4, 'kpi row: no count tile escapes the row container', `total tiles=${allTiles}`)
+  const after = block === null ? '' : html.slice(block.end)
+  const firstPanel = after.indexOf('<section class="kpi-expansion"')
+  const panelHead = firstPanel < 0 ? '' : after.slice(firstPanel, firstPanel + 200)
+  const firstPanelId = /id="(exp-[a-z]+)"/.exec(panelHead)?.[1] ?? null
+  assertTrue(
+    firstPanel >= 0 && after.slice(0, firstPanel).trim() === '' && firstPanelId === 'exp-total',
+    'kpi row: the expansion panels start right after the row (in-place expansion, no content between)',
+    `first=${firstPanelId} gap=${JSON.stringify(after.slice(0, Math.max(0, firstPanel)).trim())}`
+  )
+  const panelOrder = kpis.map((kpi) => after.indexOf(`id="exp-${kpi}"`))
+  assertTrue(
+    panelOrder.every((at) => at >= 0) && panelOrder.every((at, index) => index === 0 || at > panelOrder[index - 1]),
+    'kpi row: the four panels keep the fixed DOM order total→hot→index→pairs',
+    `order=${panelOrder.join(',')}`
+  )
 }
 
 /** The client script must stay a module: an anonymous wrapper is itself a 200+ line function. */
@@ -491,6 +586,7 @@ try {
   })
   await checkPageContract()
   await checkConfigPageContract()
+  await checkExplorationKpiRow()
   const stub = await checkClientModule()
   await checkSwitcherModule(stub)
   checkKpiExpansionBehaviour(stub)

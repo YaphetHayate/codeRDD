@@ -1085,6 +1085,11 @@ function setKpiExpanded(zone, open) {
   tile.setAttribute('aria-expanded', open ? 'true' : 'false')
   tile.classList.toggle('is-open', open)
   panel.hidden = !open
+  // Opening must be visible: the panels are DOM-ordered after the KPI row (§5.2),
+  // so a short viewport (or a second panel stacked under an open one) can leave
+  // the freshly opened panel entirely below the fold — an invisible toggle reads
+  // as "clicking the count tile does nothing". Scroll only on open, never on close.
+  if (open && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'nearest' })
 }
 
 /** Collapse one zone and hand focus back to its KPI tile (§6.5). */

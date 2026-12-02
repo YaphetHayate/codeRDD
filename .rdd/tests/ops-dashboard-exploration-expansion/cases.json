@@ -9,9 +9,10 @@
   ],
   "testCode": [
     ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-expansion-qa-verify.mjs",
+    ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs",
     ".rdd/tests/ops-dashboard-exploration-expansion/stage-acceptance-s1-verify.mjs"
   ],
-  "lastChange": "2026-10-20-exploration-cache-ux",
+  "lastChange": "2026-12-02-ops-dashboard-project-home",
   "cases": [
     {
       "id": "TC-005",
@@ -401,6 +402,123 @@
         "重算快照逐文件严格比对（新增/丢失/改写/mtime 滚动均违规）"
       ],
       "expected": "全部读交互对真实缓存零变更——判据 2「仅删除动作产生变更」的读路径面实证"
+    },
+    {
+      "id": "TC-090",
+      "title": "KPI 四磁贴单行容器（根因锚）：四个计数磁贴同属一个 .stat-row 网格，桌面宽度单行——缺失即四块整宽堆叠、面板被顶到折叠线下方",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:333",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "真实浏览器（headless Edge + CDP，真实鼠标事件）双视口 1366×768 / 800×600；夹具 2 hot + 2 index + 4 artifacts；.stat-row 为 repeat(auto-fit,minmax(180px,1fr)) 网格，窄视口允许 2×2 但必须仍是同一容器",
+      "steps": [
+        "夹具根起真实服务（临时端口），Edge 加载 /exploration 并等 app.js 升级磁贴",
+        "量 .stat-row 数量、四磁贴是否全为其直接子元素、磁贴 getBoundingClientRect().top 去重数"
+      ],
+      "expected": "恰 1 个 .stat-row 且 4 磁贴全在容器内；≥1024 宽单行（distinctTops=1），<1024 至多 2 行（auto-fit 响应式折行），不得退化为 4 块整宽堆叠"
+    },
+    {
+      "id": "TC-091",
+      "title": "展开可见性（开=可见）：真鼠标点击后展开面板必须落在视口内、可见高度 > 0，而非状态已开但屏幕无变化",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,AC-5",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:350",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "同 TC-090 浏览器夹具；可见高度 = panel rect 与 window.innerHeight 的交集高度；1366×768 与 800×600 两视口",
+      "steps": [
+        "逐磁贴滚动到视口内并以 CDP Input.dispatchMouseEvent 真鼠标点击",
+        "量 aria-expanded / panel.hidden / panel rect 与视口交集高度"
+      ],
+      "expected": "aria-expanded=true 且 panel.hidden=false 且可见高度 ≥120px——「点击生效」与「用户看得见」同时成立"
+    },
+    {
+      "id": "TC-092",
+      "title": "四磁贴互不串台 + 重复展开/收起 + 展开行数=磁贴计数：两次开合均可用，任一面板打开时其余保持收起",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1,AC-2",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:355",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "同 TC-090；行数取 tr[data-entry]（条目区）/ tr[data-pair]（产物对区）条数；计数真值来自 /api/exploration（total 4 / hot 2 / index 2 / pairs 4）并与磁贴显示数字互证",
+      "steps": [
+        "逐磁贴点击→量行数/计数/其余面板 hidden；再点收起；再点展开；点面板头收起"
+      ],
+      "expected": "行数=磁贴计数=API 真值；开合可重复；同一时刻仅本面板打开（四磁贴零串台）"
+    },
+    {
+      "id": "TC-093",
+      "title": "Esc 收起并回焦：焦点在展开区内按 Esc 收起对应展开区并把焦点交回该磁贴",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:379",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "同 TC-090；焦点经面板头（.exp-head，tabindex=0）进入展开区；Esc 经 CDP Input.dispatchKeyEvent 发送",
+      "steps": [
+        "打开指定 zone 面板；focus 面板头；发送 Escape；量面板状态与 document.activeElement"
+      ],
+      "expected": "面板收起（hidden=true / aria-expanded=false）且 activeElement 为该 zone 的 KPI 磁贴"
+    },
+    {
+      "id": "TC-094",
+      "title": "刷新换 <main> 后交互仍可用：顶栏「刷新」与 R 快捷键重新取数后磁贴可再展开且可见",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:441",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "同 TC-090；以旧磁贴上的哨兵 dataset 消失判定 <main> 已换；两条刷新通道各验一次",
+      "steps": [
+        "在 kpi-total 打哨兵→点顶栏刷新→等哨兵消失且四磁贴重新升级→再点磁贴量可见性",
+        "在 kpi-hot 打哨兵→按 R 快捷键→同上复验"
+      ],
+      "expected": "刷新后磁贴仍可点击展开、面板可见、行数=计数——不出现「刷新后磁贴失去可点击性」"
+    },
+    {
+      "id": "TC-095",
+      "title": "无 JS 平铺基线保留：剥离 <script> 后 entries-flat / pairs-flat 面板与全部条目 key/brief 仍在场",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:143",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "同 TC-090 夹具；SSR HTML 剥离 script 后断言，修复不得删除降级面",
+      "steps": [
+        "GET /exploration 原始 HTML；剥离全部 <script>",
+        "断言 entries-flat/pairs-flat 面板、四磁贴 id、全部条目 key 与 brief 在场"
+      ],
+      "expected": "无 JS 环境条目与产物对信息仍可见（降级面不因 KPI 展开修复而删除）"
+    },
+    {
+      "id": "TC-096",
+      "title": "条目/产物对二级展开（真实浏览器）：行点击后就地展开详情，含 所属区/tags/涉及文件数/记录路径/注册时间 与「在编辑器中打开」「复制路径」",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs:406",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": ["ops-dashboard-exploration-pair-observability"],
+      "precondition": "同 TC-090；详情行经 aria-controls 关联，可见性需同时满足 hidden=false、高度>0、与视口有交集；vscode:// 协议是否注册属环境问题，这里只钉载体存在",
+      "steps": [
+        "打开 exp-total，点击首条 tr[data-entry]→量详情行可见性与字段/动作",
+        "打开 exp-pairs，点击首条 tr[data-pair]→量详情行可见性与动作"
+      ],
+      "expected": "两类行都可就地展开可见详情；条目详情五字段齐备，双方均含编辑器打开链接与复制路径按钮（data-copy）"
     }
   ]
 }

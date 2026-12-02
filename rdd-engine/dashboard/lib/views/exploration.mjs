@@ -4,6 +4,11 @@
 // total/hot/index tiles carry data-kpi and toggle their in-place KpiExpansionPanel
 // (app.js injects the interactive bits). The bottom entries panel stays as the
 // no-JS baseline and is hidden once app.js runs. The reader data face is unchanged.
+//
+// The tiles MUST sit inside one `.stat-row` grid (§5.1 mockup): without that row
+// container each card becomes a full-width block, so the four cards stack ~500px
+// tall and the panels — DOM-ordered after the row (§5.2 decision D1) — open below
+// the fold, which reads exactly like "the count tile does not respond".
 import { badge, chip, dataTable, emptyState, entryDetail, expandRowCaret, panel, pairDetail, pairEntryBadge, pairStatusBadge, pairTimeCell, pairTable, statTile, timeline } from '../components.mjs'
 import { barChart } from '../charts.mjs'
 import { absoluteFilePath, dateTime, esc, num } from '../format.mjs'
@@ -303,7 +308,7 @@ function renderBody(domains, projectRoot) {
         : barChart({ rows: data.tags.slice(0, 12).map((tag) => ({ label: tag.tag, value: tag.count })) }),
     foot: esc('0 值行保留虚线空轨：空是事实，不隐藏。'),
   })
-  return `${tiles}${kpiExpansionPanels(data, projectRoot)}${pairsExpansionPanel(data, projectRoot)}${tagPanel}${timelinePanel(data)}${entriesPanel(data)}${pairsFlatPanel(data)}`
+  return `<div class="stat-row">${tiles}</div>${kpiExpansionPanels(data, projectRoot)}${pairsExpansionPanel(data, projectRoot)}${tagPanel}${timelinePanel(data)}${entriesPanel(data)}${pairsFlatPanel(data)}`
 }
 
 /**

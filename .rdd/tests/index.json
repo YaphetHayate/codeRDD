@@ -349,12 +349,13 @@
       ],
       "testCode": [
         ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-expansion-qa-verify.mjs",
+        ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs",
         ".rdd/tests/ops-dashboard-exploration-expansion/stage-acceptance-s1-verify.mjs"
       ],
-      "activeCount": 22,
+      "activeCount": 29,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-10-20",
-      "lastChange": "2026-10-20-stage-s1-integration-acceptance"
+      "lastUpdated": "2026-12-02",
+      "lastChange": "2026-12-02-ops-dashboard-project-home"
     },
     {
       "feature": "ops-dashboard-exploration-pair-observability",
