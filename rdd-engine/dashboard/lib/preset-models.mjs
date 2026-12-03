@@ -28,6 +28,13 @@ export const PRESET_MODELS_FILENAME = 'preset-models.json'
 export const DEFAULT_SENTINEL = 'default'
 
 /**
+ * Client-side DOM sentinel for the「自定义…」option of the enum+custom controls.
+ * The source adapters must reject it so a source file can never shadow the
+ * control's own spelling (the value would otherwise be saved as a route id).
+ */
+export const PRESET_CUSTOM_SENTINEL = '__custom__'
+
+/**
  * Preset ids this configuration keys (same values, same order as the single
  * source). Anything else in a file is ignored with a warning.
  */
@@ -212,4 +219,107 @@ export function validatePresetEntry(presetId, raw) {
     }
   }
   return { value, fieldErrors }
+}
+
+/** The mirror's own message for one parser throw (path + detail, verbatim). */
+function parserMessageOf(error, sourcePath) {
+  return error instanceof PresetModelsError
+    ? error.message
+    : `preset model configuration at "${sourcePath}" is invalid: ${String(error)}`
+}
+
+/** `{line, column}` from a JSON.parse error message (`null` when unavailable). */
+function jsonSyntaxPosition(error, body) {
+  const message = error instanceof Error ? error.message : String(error)
+  const lineColumn = /line (\d+) column (\d+)/.exec(message)
+  if (lineColumn !== null) return { line: Number(lineColumn[1]), column: Number(lineColumn[2]) }
+  const position = /at position (\d+)/.exec(message)
+  if (position === null) return null
+  const offset = Math.min(Number(position[1]), body.length)
+  const before = body.slice(0, offset)
+  return { line: before.split('\n').length, column: offset - before.lastIndexOf('\n') }
+}
+
+/** The verdict for a body that is not valid JSON (syntax is checked first). */
+function jsonSyntaxVerdict(error, body, sourcePath) {
+  const syntaxError = jsonSyntaxPosition(error, body)
+  const detail = error instanceof Error ? error.message : String(error)
+  return {
+    ok: false,
+    syntaxError,
+    topLevelError: false,
+    fieldErrors: [{ path: '$json', reason: `不是合法 JSON（${detail}）`, ...syntaxError === null ? {} : syntaxError }],
+    parserMessage: `preset model configuration at "${sourcePath}" is invalid: not valid JSON (${detail})`,
+    warnings: [],
+  }
+}
+
+/** The verdict for a JSON body whose top level is not an object. */
+function topLevelVerdict(parserMessage, sourcePath) {
+  return {
+    ok: false,
+    syntaxError: null,
+    topLevelError: true,
+    fieldErrors: [{ path: '<root>', reason: '顶层必须是一个 JSON 对象（预设 id → 路由对象或 "default"）' }],
+    parserMessage: parserMessage ?? `preset model configuration at "${sourcePath}" is invalid: the top level must be an object keyed by preset id`,
+    warnings: [],
+  }
+}
+
+/** Every known preset's field errors (same predicates the inline patch gate uses). */
+function fieldErrorsOf(root) {
+  const fieldErrors = []
+  for (const [presetId, raw] of Object.entries(root)) {
+    if (!KNOWN_PRESET_IDS.includes(presetId)) continue
+    for (const error of validatePresetEntry(presetId, raw).fieldErrors) {
+      fieldErrors.push({ path: error.path, value: error.value, reason: error.reason })
+    }
+  }
+  return fieldErrors
+}
+
+/**
+ * Write-side inspection of one whole configuration file's TEXT (no fs): the raw
+ * editor's dry-run judge. The verdict authority is unchanged — `ok` is true
+ * exactly when `parsePresetModels` accepts the text — while the per-field error
+ * list is collected through the same `validatePresetEntry` predicate set the
+ * inline patch uses, so both write paths reject the same content (acceptance 14).
+ *
+ * @param {string} text the submitted body (a leading UTF-8 BOM is tolerated)
+ * @param {string} sourcePath absolute target path, quoted in every message
+ * @param {'user'|'project'} layer
+ * @returns {{
+ *   ok: boolean,
+ *   syntaxError: {line?: number, column?: number}|null,
+ *   topLevelError: boolean,
+ *   fieldErrors: {path: string, value?: string, reason: string, line?: number, column?: number}[],
+ *   parserMessage: string|null,
+ *   warnings: string[],
+ * }}
+ */
+export function inspectPresetModelsText(text, sourcePath, layer) {
+  const body = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text
+  let root
+  try {
+    root = JSON.parse(body)
+  } catch (error) {
+    return jsonSyntaxVerdict(error, body, sourcePath)
+  }
+  let parsed = null
+  let parserMessage = null
+  try {
+    parsed = parsePresetModels(body, sourcePath, layer)
+  } catch (error) {
+    parserMessage = parserMessageOf(error, sourcePath)
+  }
+  if (!isRecord(root)) return topLevelVerdict(parserMessage, sourcePath)
+  const fieldErrors = fieldErrorsOf(root)
+  return {
+    ok: parserMessage === null && fieldErrors.length === 0,
+    syntaxError: null,
+    topLevelError: false,
+    fieldErrors,
+    parserMessage,
+    warnings: parsed === null ? [] : [...parsed.warnings],
+  }
 }

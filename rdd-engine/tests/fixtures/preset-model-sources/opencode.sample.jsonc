@@ -1,0 +1,40 @@
+// Preset candidate-source fixture — OpenCode config (JSONC: comments + trailing commas).
+// Non-whitelisted secrets (options.apiKey / mcp Authorization) must never be read.
+{
+  // The schema line real configs carry.
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "acme-coding": {
+      "name": "Acme Coding (fixture)",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "https://fixture.invalid/v1",
+        "apiKey": "sk-SENTINEL-OPENCODE-KEY",
+      },
+      "models": {
+        "shared-model": { "name": "Shared Model" },
+        "acme-code-max": { "name": "Acme Code Max" },
+        "": { "name": "invalid empty id" },
+      },
+    },
+    "local-only": {
+      "options": { "apiKey": "" },
+      "models": { "local-tiny": {} },
+    },
+    // Same provider id as the DSH fixture: the merge must union both sources.
+    "acme-gateway": {
+      "models": {
+        "shared-model": { "name": "Shared Model (OpenCode)" },
+        "acme-opencode-only": {},
+      },
+    },
+  },
+  /* A remote MCP server with a bearer token — read nothing from here. */
+  "mcp": {
+    "fixture": {
+      "type": "remote",
+      "url": "https://fixture.invalid/mcp",
+      "headers": { "Authorization": "Bearer sk-SENTINEL-MCP-TOKEN" },
+    },
+  },
+}

@@ -37,13 +37,26 @@ const realHome = homedir()
 const realUserFile = join(realHome, '.rdd', 'preset-models.json')
 const realUserDigest = existsSync(realUserFile) ? sha256(readFileSync(realUserFile)) : null
 const originalEnv = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME }
+const originalSourceEnv = {
+  DSH_HOME: process.env.DSH_HOME,
+  XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+}
 const homeDir = mkdtempSync(join(tmpdir(), 'rdd-preset-dev-home-'))
 process.env.USERPROFILE = homeDir
 process.env.HOME = homeDir
+// The candidate-source readers resolve DSH_HOME / XDG_CONFIG_HOME /
+// CLAUDE_CONFIG_DIR per call; a machine-wide DSH_HOME would override the temp
+// home, so the suite owns all three (the same discipline #3 applies to HOME).
+delete process.env.DSH_HOME
+delete process.env.XDG_CONFIG_HOME
+delete process.env.CLAUDE_CONFIG_DIR
 const userFile = join(homeDir, '.rdd', 'preset-models.json')
 
 const mirror = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'preset-models.mjs')).href)
 const reader = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'readers', 'preset-models.mjs')).href)
+const yamlSubset = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'yaml-subset.mjs')).href)
+const sourceReader = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'readers', 'preset-model-sources.mjs')).href)
 const io = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'io.mjs')).href)
 const { MODULE_DEFS, readConfig } = await import(pathToFileURL(join(engineRoot, 'dashboard', 'lib', 'readers', 'config.mjs')).href)
 const { startServer } = await import(pathToFileURL(join(engineRoot, 'dashboard', 'server.mjs')).href)
@@ -559,6 +572,431 @@ try {
   const configEnvelope = readConfig(contextOf(seed.root))
   assertTrue(configEnvelope.data.modules.defs.length === 9 && configEnvelope.data.modules.items.length === 34, 'modules: 9 defs / 34 items after the preset module', `${configEnvelope.data.modules.defs.length}/${configEnvelope.data.modules.items.length}`)
 
+  // ══ 6. yaml-subset: the fail-closed block-YAML reader ══════════════════
+  const fixtureDir = join(here, 'fixtures', 'preset-model-sources')
+  const dshSample = readFileSync(join(fixtureDir, 'dsh-cordis.patch.sample.yml'), 'utf8')
+  const yamlSample = yamlSubset.parseYamlSubset(dshSample)
+  assertTrue(
+    yamlSample.problem === null && Array.isArray(yamlSample.value) && yamlSample.value.length === 5,
+    'yaml: the DSH-shaped sample parses to the five loader entries',
+    JSON.stringify(yamlSample.problem),
+  )
+  const sampleEntries = Array.isArray(yamlSample.value) ? yamlSample.value : []
+  assertTrue(sampleEntries.filter((entry) => entry.id === 'llm-pi-ai').length === 2, 'yaml: two same-id llm-pi-ai entries are preserved in document order (merge is the adapter\'s job)')
+  assertTrue(sampleEntries.find((entry) => entry.id === 'disabled-provider')?.disabled === true, 'yaml: a boolean scalar resolves to true (disabled entries stay distinguishable)')
+  const scalarSeq = yamlSubset.parseYamlSubset('- alpha\n- beta\n- "gamma delta"\n- \'it\'\'s\'\n')
+  assertTrue(deepJsonEqual(scalarSeq.value, ['alpha', 'beta', 'gamma delta', "it's"]), 'yaml: `- scalar` sequences + both quote styles parse', JSON.stringify(scalarSeq))
+  const emptyFlow = yamlSubset.parseYamlSubset('inject: []\nmeta: {}\nblank:\n')
+  assertTrue(deepJsonEqual(emptyFlow.value, { inject: [], meta: {}, blank: null }), 'yaml: empty flow collections are empty sequence / mapping (a leading `[]` patch is not a parse error)', JSON.stringify(emptyFlow.value))
+  const opaqueFlow = yamlSubset.parseYamlSubset('a: { b: 1 }\nc: [1, 2]\n')
+  assertTrue(typeof opaqueFlow.value?.a === 'string' && typeof opaqueFlow.value?.c === 'string', 'yaml: non-empty flow collections stay opaque scalars (never descended into)')
+  const tagged = yamlSubset.parseYamlSubset("baseURL: !!js process.env.X\nmode: !!js a ?? 'b'\n")
+  assertTrue(tagged.value?.baseURL === 'process.env.X' && tagged.value?.mode === "a ?? 'b'", 'yaml: `!!tag` prefixes keep their remainder as an opaque string', JSON.stringify(tagged.value))
+  const blockScalar = yamlSubset.parseYamlSubset('note: |\n  line one\n  line two\nafter: ok\n')
+  assertTrue(blockScalar.value?.note === 'line one\nline two' && blockScalar.value?.after === 'ok', 'yaml: block scalars are opaque text and do not swallow following keys')
+  const yamlRejections = [
+    ['anchor', '- &a one\n', 'unsupported-yaml'],
+    ['alias', '- *a\n', 'unsupported-yaml'],
+    ['merge key', '<<: a\n', 'unsupported-yaml'],
+    ['explicit key', '? a\n', 'unsupported-yaml'],
+    ['tab indent', '- id: x\n\t- id: y\n', 'tab-indent'],
+    ['duplicate key', 'a: 1\na: 2\n', 'duplicate-key'],
+    ['multi doc', '- a\n---\n- b\n', 'multi-doc'],
+    ['unterminated quote', 'a: "oops\n', 'parse-error'],
+    ['bad indent', 'a:\n  - b\n c: 1\n', 'parse-error'],
+  ]
+  const yamlMisses = yamlRejections.filter(([, text, code]) => yamlSubset.parseYamlSubset(text).problem?.code !== code)
+  assertTrue(yamlMisses.length === 0, 'yaml: every unsupported construct is rejected with its own problem code', yamlMisses.map(([label]) => label).join(','))
+  const leakyYaml = yamlSubset.parseYamlSubset('- &SENTINEL-INLINE-LEAK value\n')
+  assertTrue(
+    leakyYaml.problem !== null && !leakyYaml.problem.message.includes('SENTINEL-INLINE-LEAK'),
+    'yaml: a problem message carries the category + line number, never line content',
+    leakyYaml.problem?.message,
+  )
+  assertTrue(io.parseJsonc('// c\n{ "a": 1, /* x */ "b": [1,2,], }\n').value !== null, 'io: parseJsonc strips comments + trailing commas')
+  assertTrue(io.parseJsonc('{ not json').error !== null, 'io: parseJsonc reports unparsable input instead of throwing')
+  assertTrue(io.sha256Text('abc') === sha256(Buffer.from('abc', 'utf8')), 'io: sha256Text matches createHash("sha256").update(text)')
+
+  // ══ 7. candidate sources (three read-only adapters) ════════════════════
+  const sourceHome = makeWorkspace('source-home')
+  const sourcePaths = {
+    dsh: join(sourceHome, '.dsh', 'profiles', 'web', 'cordis.patch.yml'),
+    opencode: join(sourceHome, '.config', 'opencode', 'opencode.jsonc'),
+    claude: join(sourceHome, '.claude', 'settings.json'),
+  }
+  const SENTINELS = { dsh: 'sk-SENTINEL-DSH-KEY', opencode: 'sk-SENTINEL-OPENCODE-KEY', mcp: 'sk-SENTINEL-MCP-TOKEN', claude: 'sk-SENTINEL-CLAUDE-TOKEN' }
+  function useSourceHome() {
+    process.env.DSH_HOME = join(sourceHome, '.dsh')
+    process.env.XDG_CONFIG_HOME = join(sourceHome, '.config')
+    process.env.CLAUDE_CONFIG_DIR = join(sourceHome, '.claude')
+  }
+  function writeAllSources() {
+    useSourceHome()
+    writeTextFile(sourcePaths.dsh, readFileSync(join(fixtureDir, 'dsh-cordis.patch.sample.yml'), 'utf8'))
+    writeTextFile(sourcePaths.opencode, readFileSync(join(fixtureDir, 'opencode.sample.jsonc'), 'utf8'))
+    writeTextFile(sourcePaths.claude, readFileSync(join(fixtureDir, 'claude-settings.sample.json'), 'utf8'))
+  }
+  writeAllSources()
+  let candidates = sourceReader.readPresetModelCandidates()
+  const dshSource = candidates.sources.find((source) => source.key === 'dsh')
+  const openCodeSource = candidates.sources.find((source) => source.key === 'opencode')
+  const claudeSource = candidates.sources.find((source) => source.key === 'claude')
+  assertTrue(
+    candidates.sources.length === 3 && dshSource.status === 'ok' && openCodeSource.status === 'ok' && claudeSource.status === 'ok',
+    'sources: all three adapters read their fixture into status ok',
+    candidates.sources.map((source) => `${source.key}:${source.status}:${source.reason ?? ''}`).join(','),
+  )
+  assertTrue(
+    dshSource.path === sourcePaths.dsh && openCodeSource.path === sourcePaths.opencode && claudeSource.path === sourcePaths.claude,
+    'sources: each source reports its resolved absolute path',
+  )
+  const gateway = candidates.providers.find((provider) => provider.id === 'acme-gateway')
+  assertTrue(
+    gateway !== undefined && deepJsonEqual(gateway.models.map((model) => model.id), ['acme-pro', 'acme-mini', 'shared-model', 'acme-opencode-only']) && deepJsonEqual(gateway.sources, ['dsh', 'opencode']) && gateway.nonDsh === true,
+    'sources: same provider id across sources merges (later DSH entry wins its own models, OpenCode unions in)',
+    JSON.stringify(gateway),
+  )
+  const official = candidates.providers.find((provider) => provider.id === 'deepseek-official')
+  assertTrue(official !== undefined && official.models.length === 2 && official.sources.includes('dsh'), 'sources: llm-deepseek without config.provider maps to deepseek-official')
+  assertTrue(!candidates.providers.some((provider) => provider.id === 'disabled-gateway'), 'sources: a disabled patch entry contributes no candidates')
+  const anthropic = candidates.providers.find((provider) => provider.id === 'anthropic')
+  assertTrue(
+    anthropic !== undefined && anthropic.inferredProvider === true && anthropic.nonDsh === true && deepJsonEqual(anthropic.models.map((model) => model.name), ['Haiku', 'Sonnet', 'Opus']),
+    'sources: Claude Code candidates use the inferred anthropic provider with tier names as display names',
+    JSON.stringify(anthropic),
+  )
+  assertTrue(
+    !candidates.providers.some((provider) => provider.id === '' || provider.models.some((model) => model.id === '')),
+    'sources: empty provider / model ids never reach the candidate surface',
+  )
+  const dshText = JSON.stringify(candidates.sources)
+  assertTrue(Object.values(SENTINELS).every((secret) => !dshText.includes(secret)), 'sources: the candidate payload carries zero secret fields (whitelist projection)')
+
+  // Four states never impersonate each other, per source.
+  useSourceHome()
+  rmSync(sourcePaths.dsh, { force: true })
+  let states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'dsh').status === 'missing', 'sources: an absent file is `missing`, never `empty`')
+  writeTextFile(sourcePaths.dsh, '# empty patch layer\n[]\n')
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(
+    states.sources.find((source) => source.key === 'dsh').status === 'empty' &&
+      /内置路由/.test(states.sources.find((source) => source.key === 'dsh').note),
+    'sources: a root `[]` patch is `empty` with the built-in-routes note (not a parse error)',
+  )
+  writeTextFile(sourcePaths.dsh, '- id: llm-pi-ai\n\tconfig: broken\n')
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'dsh').status === 'error' && states.sources.find((source) => source.key === 'dsh').reason === 'parse-error', 'sources: a tab-indented patch is `error parse-error`')
+  writeTextFile(sourcePaths.dsh, '- &anchor one\n')
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'dsh').reason === 'unsupported-yaml', 'sources: an anchor keeps its own reason category (unsupported-yaml)')
+  writeTextFile(sourcePaths.dsh, `- id: llm-pi-ai\n  pad: ${'x'.repeat(1024 * 1024 + 8)}\n`)
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'dsh').status === 'error' && states.sources.find((source) => source.key === 'dsh').reason === 'file-too-large', 'sources: a source over 1 MiB is `error file-too-large` (the byte guard replaces a wall-clock timeout)')
+  rmSync(sourcePaths.dsh, { force: true })
+  mkdirSync(sourcePaths.dsh, { recursive: true })
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'dsh').status === 'error', 'sources: a directory where the file should be is `error`, not silently empty')
+  rmSync(sourcePaths.dsh, { recursive: true, force: true })
+  writeTextFile(sourcePaths.opencode, '{ "provider": { "broken": ')
+  writeTextFile(sourcePaths.claude, '{ "env": { "ANTHROPIC_AUTH_TOKEN": "sk-SENTINEL-CLAUDE-TOKEN"\n')
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(
+    states.sources.find((source) => source.key === 'opencode').status === 'error' &&
+      states.sources.find((source) => source.key === 'opencode').reason === 'parse-error' &&
+      states.sources.find((source) => source.key === 'claude').status === 'error',
+    'sources: each adapter fails independently with `error` + a reason category',
+  )
+  assertTrue(!JSON.stringify(states.sources).includes('sk-SENTINEL-CLAUDE-TOKEN'), 'sources: an error state never echoes file content')
+  writeTextFile(sourcePaths.claude, `${JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'x' } })}\n`)
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'claude').status === 'empty', 'sources: a settings file without the three model keys is `empty`')
+  rmSync(sourcePaths.claude, { force: true })
+  writeTextFile(sourcePaths.opencode, `${JSON.stringify({ model: 'x' })}\n`)
+  states = sourceReader.readPresetModelCandidates()
+  assertTrue(states.sources.find((source) => source.key === 'opencode').status === 'empty', 'sources: an OpenCode config without a provider key is `empty`')
+  writeAllSources()
+
+  // Home resolution follows DSH's own order ($DSH_HOME → ~/.dsh) and expands ~/.
+  useSourceHome()
+  const explicitHome = sourceReader.dshHome()
+  process.env.DSH_HOME = '   '
+  assertTrue(sourceReader.dshHome() === join(homedir(), '.dsh'), 'sources: a blank DSH_HOME falls back to ~/.dsh (same order as resolveDshHome)')
+  process.env.DSH_HOME = '~/custom-dsh'
+  assertTrue(sourceReader.dshHome() === join(homedir(), 'custom-dsh'), 'sources: a `~/`-prefixed DSH_HOME expands against the home directory')
+  process.env.DSH_HOME = join(sourceHome, '.dsh')
+  assertTrue(sourceReader.dshHome() === explicitHome, 'sources: an explicit DSH_HOME wins over ~/.dsh')
+  process.env.XDG_CONFIG_HOME = '  '
+  process.env.CLAUDE_CONFIG_DIR = '  '
+  assertTrue(sourceReader.openCodePath() === join(homedir(), '.config', 'opencode', 'opencode.jsonc'), 'sources: a blank XDG_CONFIG_HOME falls back to ~/.config')
+  assertTrue(sourceReader.claudeSettingsPath() === join(homedir(), '.claude', 'settings.json'), 'sources: a blank CLAUDE_CONFIG_DIR falls back to ~/.claude')
+  writeAllSources()
+
+  // ══ 8. raw write face (validate / apply) ═══════════════════════════════
+  seed.root = makeWorkspace('raw')
+  seed({ 'rdd-dev': { provider: 'keep-p', model: 'keep-m' } }, null)
+  const rawServer = await listen(contextOf(seed.root))
+  const rawOrigin = `http://127.0.0.1:${rawServer.address().port}`
+  const projectTarget = projectFileOf(seed.root)
+  const rawValid = await postJson(rawOrigin, '/api/config/preset-models/raw/validate', { layer: 'project', text: '{"rdd-dev":{"provider":"p","model":"m"}}\n' })
+  assertTrue(
+    rawValid.status === 200 && rawValid.payload?.ok === true && rawValid.payload?.code === 'valid' && hasPath(rawValid.text, projectTarget),
+    'raw validate: a legal body is 200 {ok,code:valid,path} and writes nothing',
+    JSON.stringify(rawValid.payload),
+  )
+  const validateFieldBad = await postJson(rawOrigin, '/api/config/preset-models/raw/validate', { layer: 'project', text: '{"rdd-dev":{"provider":"","model":"m","fallback":{"provider":"p","model":""}}}' })
+  const validateFieldPaths = (validateFieldBad.payload?.errors ?? []).map((error) => error.path)
+  assertTrue(
+    validateFieldBad.status === 200 && validateFieldBad.payload?.code === 'invalid' &&
+      validateFieldPaths.includes('rdd-dev.provider') && validateFieldPaths.includes('rdd-dev.fallback.model') &&
+      typeof validateFieldBad.payload?.parserMessage === 'string' && hasPath(validateFieldBad.payload.parserMessage, projectTarget),
+    'raw validate: semantic errors are positional JSON paths + the mirror message',
+    JSON.stringify(validateFieldBad.payload),
+  )
+  const validateSyntax = await postJson(rawOrigin, '/api/config/preset-models/raw/validate', { layer: 'project', text: '{"a":1,}' })
+  const syntaxError = validateSyntax.payload?.errors?.[0] ?? {}
+  assertTrue(
+    validateSyntax.payload?.code === 'invalid' && syntaxError.path === '$json' && syntaxError.line === 1 && typeof syntaxError.column === 'number',
+    'raw validate: a JSON syntax error reports `$json` + parser line/column',
+    JSON.stringify(syntaxError),
+  )
+  const validateTop = await postJson(rawOrigin, '/api/config/preset-models/raw/validate', { layer: 'project', text: '["p","m"]' })
+  assertTrue(validateTop.payload?.code === 'invalid' && validateTop.payload?.errors?.[0]?.path === '<root>', 'raw validate: a non-object top level is reported as `<root>`')
+  const validateWarn = await postJson(rawOrigin, '/api/config/preset-models/raw/validate', { layer: 'project', text: '{"rdd-dev":{"provider":"p","model":"m","mystery":1},"rdd-ghost":{"provider":"g","model":"g"}}' })
+  assertTrue(
+    validateWarn.payload?.code === 'valid' && Array.isArray(validateWarn.payload?.warnings) && validateWarn.payload.warnings.some((warning) => warning.includes('rdd-ghost')),
+    'raw validate: unknown keys / unknown preset ids are warnings, not errors',
+    JSON.stringify(validateWarn.payload),
+  )
+  const rawShapeCases = [
+    ['missing layer', { text: '{}' }],
+    ['bad layer', { layer: 'global', text: '{}' }],
+    ['empty text', { layer: 'project', text: '   ' }],
+    ['apply without baseline', { layer: 'project', text: '{}' }],
+    ['apply with bad baseline', { layer: 'project', text: '{}', baseline: 'xyz' }],
+  ]
+  for (const [label, body] of rawShapeCases) {
+    const endpoint = label.startsWith('apply') ? 'raw/apply' : 'raw/validate'
+    const outcome = await postJson(rawOrigin, `/api/config/preset-models/${endpoint}`, body)
+    assertTrue(outcome.status === 400 && outcome.payload?.code === 'invalid-payload', `raw: ${label} → 400 invalid-payload`, `${outcome.status}`)
+  }
+  const rawOversized = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: `{"rdd-dev":{"provider":"p","model":"${'m'.repeat(9000)}"}}`, baseline: null })
+  assertTrue(rawOversized.status === 413 && rawOversized.payload?.code === 'payload-too-large', 'raw apply: an oversized body is 413')
+
+  // baseline gate: null ⇔ the file does not exist.
+  rmSync(projectTarget, { force: true })
+  const createApply = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: '{"rdd-dev":{"provider":"created-p","model":"created-m"}}', baseline: null })
+  const createdText = fileText(projectTarget)
+  assertTrue(
+    createApply.status === 200 && createApply.payload?.code === 'applied' && createApply.payload?.layer === 'project' &&
+      deepJsonEqual(readJsonFile(projectTarget), { 'rdd-dev': { provider: 'created-p', model: 'created-m' } }) &&
+      createdText === `${JSON.stringify({ 'rdd-dev': { provider: 'created-p', model: 'created-m' } }, null, 2)}\n`,
+    'raw apply: a missing file is created from ONLY the submitted content, in the shared 2-space + newline format',
+    JSON.stringify(createApply.payload),
+  )
+  assertTrue(typeof createApply.payload?.merged?.rows?.length === 'number' && typeof createApply.payload?.layerView === 'object', 'raw apply: the 200 body carries the post-write layer + merged views')
+  rmSync(projectTarget, { force: true })
+  const missingNonStale = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: '{}', baseline: sha256(Buffer.from('', 'utf8')) })
+  assertTrue(missingNonStale.status === 409 && missingNonStale.payload?.code === 'stale-baseline' && !existsSync(projectTarget), 'raw apply: a missing file rejects a non-null baseline (409), creating nothing')
+  const currentText = fileText(projectTarget) === '' ? '{"rdd-qa":{"provider":"seed-p","model":"seed-m"}}\n' : fileText(projectTarget)
+  writeTextFile(projectTarget, currentText)
+  const baselineOfDisk = sha256(Buffer.from(currentText, 'utf8'))
+  const staleDigest = sha256(Buffer.from(fileText(projectTarget), 'utf8'))
+  const staleApply = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: '{"rdd-qa":{"provider":"stale-p","model":"stale-m"}}', baseline: sha256(Buffer.from('something else', 'utf8')) })
+  assertTrue(
+    staleApply.status === 409 && staleApply.payload?.code === 'stale-baseline' && /文件已被修改|重新加载/.test(staleApply.text) &&
+      sha256(Buffer.from(fileText(projectTarget), 'utf8')) === staleDigest,
+    'raw apply: a stale baseline is 409 with the reload hint and leaves the file byte-identical',
+    JSON.stringify(staleApply.payload),
+  )
+  const acceptedApply = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', {
+    layer: 'project',
+    text: '{"rdd-pm":{"provider":"kept-p","model":"kept-m","mystery":"keep-me"},"rdd-dev":{"provider":"new-p","model":"new-m","fallback":{"provider":"f","model":"g"}},"rdd-ghost":{"provider":"g","model":"g"}}',
+    baseline: baselineOfDisk,
+  })
+  const acceptedObject = readJsonFile(projectTarget)
+  assertTrue(
+    acceptedApply.status === 200 && deepJsonEqual(acceptedObject?.['rdd-dev'], { provider: 'new-p', model: 'new-m', fallback: { provider: 'f', model: 'g' } }) &&
+      deepJsonEqual(acceptedObject?.['rdd-pm'], { provider: 'kept-p', model: 'kept-m', mystery: 'keep-me' }) &&
+      deepJsonEqual(acceptedObject?.['rdd-ghost'], { provider: 'g', model: 'g' }) &&
+      !('rdd-qa' in (acceptedObject ?? {})),
+    'raw apply: key order, unknown keys and unknown preset ids survive (the submitted object is written verbatim)',
+    JSON.stringify(acceptedObject),
+  )
+  assertTrue(
+    readFileSync(projectTarget, 'utf8') === `${JSON.stringify(acceptedObject, null, 2)}\n`,
+    'raw apply: the file is re-serialised in the shared write format (2 spaces + one trailing newline)',
+  )
+  const beforeInvalid = sha256(Buffer.from(fileText(projectTarget), 'utf8'))
+  const invalidRawApply = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', {
+    layer: 'project',
+    text: '{"rdd-dev":{"provider":"","model":"m"}}',
+    baseline: sha256(Buffer.from(fileText(projectTarget), 'utf8')),
+  })
+  assertTrue(
+    invalidRawApply.status === 422 && invalidRawApply.payload?.code === 'invalid-raw' &&
+      (invalidRawApply.payload?.errors ?? []).some((error) => error.path === 'rdd-dev.provider') &&
+      sha256(Buffer.from(fileText(projectTarget), 'utf8')) === beforeInvalid,
+    'raw apply: an invalid body is 422 invalid-raw with field errors and the original bytes stay',
+    JSON.stringify(invalidRawApply.payload),
+  )
+  const tmpLeftovers = readdirSync(join(seed.root, '.rdd')).filter((name) => /preset-models\.json\..*\.tmp$/.test(name))
+  assertTrue(tmpLeftovers.length === 0, 'raw apply: no tmp file is left behind', tmpLeftovers.join(','))
+  const userRawBaseline = existsSync(userFile) ? sha256(Buffer.from(fileText(userFile), 'utf8')) : null
+  const userRawApply = await postJson(rawOrigin, '/api/config/preset-models/raw/apply', { layer: 'user', text: '{"rdd-eval":{"provider":"u-p","model":"u-m"}}', baseline: userRawBaseline })
+  assertTrue(
+    userRawApply.status === 200 && deepJsonEqual(readJsonFile(userFile), { 'rdd-eval': { provider: 'u-p', model: 'u-m' } }) &&
+      resolve(userRawApply.payload.path.replaceAll('/', require_sep())) === resolve(userFile),
+    'raw apply: the user level lands inside the redirected temp home',
+    JSON.stringify(userRawApply.payload),
+  )
+  const rawFailRoot = makeWorkspace('raw-writefail')
+  mkdirSync(join(rawFailRoot, '.rdd', 'preset-models.json'), { recursive: true })
+  const rawFailServer = await listen(contextOf(rawFailRoot))
+  const rawFailOrigin = `http://127.0.0.1:${rawFailServer.address().port}`
+  const rawFailApply = await postJson(rawFailOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: '{"rdd-dev":{"provider":"w","model":"m"}}', baseline: null })
+  const rawFailTmp = readdirSync(join(rawFailRoot, '.rdd')).filter((name) => /preset-models\.json\..*\.tmp$/.test(name))
+  assertTrue(
+    rawFailApply.status >= 400 && rawFailApply.payload?.ok === false && statSync(join(rawFailRoot, '.rdd', 'preset-models.json')).isDirectory() && rawFailTmp.length === 0,
+    'raw apply: a write failure is refused (no partial file, no tmp residue)',
+    `status=${rawFailApply.status}`,
+  )
+
+  // ══ 9. same-gate contract: raw apply ⇔ inline patch ⇔ the mirror ═══════
+  seed.root = makeWorkspace('gate')
+  seed(null, null)
+  const gateServer = await listen(contextOf(seed.root))
+  const gateOrigin = `http://127.0.0.1:${gateServer.address().port}`
+  const gateSamples = [
+    { value: { provider: 'p', model: 'm' }, accept: true },
+    { value: { provider: 'p', model: 'm', reasoningEffort: 'high', fallback: { provider: 'f', model: 'g', reasoningEffort: 'low' } }, accept: true },
+    { value: 'default', accept: true },
+    { value: { provider: '', model: 'm' }, accept: false },
+    { value: { provider: 'p', model: '' }, accept: false },
+    { value: { provider: 'p' }, accept: false },
+    { value: { provider: 'p', model: 'm', reasoningEffort: '' }, accept: false },
+    { value: { provider: 'p', model: 'm', fallback: 'x' }, accept: false },
+    { value: { provider: 'p', model: 'm', fallback: { provider: 'f' } }, accept: false },
+    { value: 42, accept: false },
+    { value: null, accept: false },
+    { value: ['p', 'm'], accept: false },
+  ]
+  const gateMismatches = []
+  for (const sample of gateSamples) {
+    const text = `${JSON.stringify({ 'rdd-dev': sample.value }, null, 2)}\n`
+    let mirrorAccepts = true
+    try {
+      mirror.parsePresetModels(text, 'probe.json', 'project')
+    } catch {
+      mirrorAccepts = false
+    }
+    const inspected = mirror.inspectPresetModelsText(text, 'probe.json', 'project')
+    if (mirrorAccepts !== sample.accept || inspected.ok !== sample.accept) {
+      gateMismatches.push(`${JSON.stringify(sample.value)} parser=${mirrorAccepts} inspect=${inspected.ok} expected=${sample.accept}`)
+    }
+  }
+  assertTrue(gateMismatches.length === 0, 'same gate: inspectPresetModelsText.ok ⇔ parsePresetModels throws ⇔ expected verdict', gateMismatches.join(' | '))
+  const gateObject = { 'rdd-dev': { provider: 'same-p', model: 'same-m', fallback: { provider: 'same-fb-p', model: 'same-fb-m' } }, 'rdd-qa': 'default' }
+  const gateRawText = `${JSON.stringify(gateObject, null, 2)}\n`
+  const gateRaw = await postJson(gateOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: gateRawText, baseline: null })
+  const gateRawBytes = fileText(projectFileOf(seed.root))
+  seed(null, null)
+  for (const [presetId, value] of Object.entries(gateObject)) {
+    await postJson(gateOrigin, '/api/config/preset-models', { layer: 'project', entries: { [presetId]: value } })
+  }
+  const gateInlineBytes = fileText(projectFileOf(seed.root))
+  assertTrue(
+    gateRaw.status === 200 && gateRawBytes !== '' && gateRawBytes === gateInlineBytes,
+    'same gate: the raw apply and the inline patch produce byte-identical files for the same content',
+    `raw=${JSON.stringify(gateRawBytes)} inline=${JSON.stringify(gateInlineBytes)}`,
+  )
+  const gateRawReject = await postJson(gateOrigin, '/api/config/preset-models/raw/apply', { layer: 'project', text: '{"rdd-dev":{"provider":"","model":"m"}}', baseline: sha256(Buffer.from(gateInlineBytes, 'utf8')) })
+  const gateInlineReject = await postJson(gateOrigin, '/api/config/preset-models', { layer: 'project', entries: { 'rdd-dev': { provider: '', model: 'm' } } })
+  assertTrue(gateRawReject.status === 422 && gateInlineReject.status === 422, 'same gate: the same illegal content is rejected by both write paths')
+
+  // ══ 10. SSR truth for the new surfaces ═════════════════════════════════
+  writeAllSources()
+  seed.root = makeWorkspace('ssr')
+  seed(
+    { 'rdd-dev': { provider: 'project-provider', model: 'project-model' }, 'rdd-qa': 'default' },
+    { 'rdd-cto': { provider: 'user-provider', model: 'user-model' } },
+  )
+  const ssrServer = await listen(contextOf(seed.root))
+  const ssrOrigin = `http://127.0.0.1:${ssrServer.address().port}`
+  const captured = []
+  const originalWrite = process.stdout.write.bind(process.stdout)
+  process.stdout.write = (chunk, encoding, callback) => {
+    captured.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'))
+    return originalWrite(chunk, encoding, callback)
+  }
+  let ssrPage = ''
+  let ssrApi = ''
+  try {
+    ssrPage = await (await fetch(`${ssrOrigin}/config`)).text()
+    ssrApi = await (await fetch(`${ssrOrigin}/api/config`)).text()
+  } finally {
+    process.stdout.write = originalWrite
+  }
+  const ssrText = visibleText(ssrPage)
+  const sourceRows = (ssrPage.match(/class="preset-source" data-source-key="(dsh|opencode|claude)"/g) ?? []).length
+  assertTrue(sourceRows === 3, 'SSR: the candidate-source strip renders one row per source', String(sourceRows))
+  assertTrue(
+    hasPath(ssrText, sourcePaths.dsh) && hasPath(ssrText, sourcePaths.opencode) && hasPath(ssrText, sourcePaths.claude) &&
+      /已读取 \d+ 个 provider · \d+ 个模型/.test(ssrText) && ssrText.includes('模型候选来源'),
+    'SSR: each source row carries the absolute path and the「已读取 N 个 provider · M 个模型」status',
+  )
+  assertTrue(/非 DSH 路由 id/.test(ssrText) && /引擎校验/.test(ssrText), 'SSR: the non-DSH non-blocking note is present without JavaScript')
+  assertTrue(
+    (ssrPage.match(/data-act="toggle-raw" data-layer-raw="(user|project)" disabled/g) ?? []).length === 2,
+    'SSR: both raw-editor entries ship disabled (no fake no-JS entry)',
+  )
+  assertTrue(ssrPage.includes('>编辑原文</button>') && ssrPage.includes('data-act="toggle-raw" data-layer-raw="user"'), 'SSR: the raw entry label follows the layer state (编辑原文 / 新建原文 / 修复原文)')
+  assertTrue(
+    (ssrPage.match(/data-f-select="/g) ?? []).length === 8 && ssrPage.includes('data-custom-input') && ssrPage.includes('data-enum-hint='),
+    'SSR: the editor template carries four enum selects per layer plus the custom inputs and source hints',
+    String((ssrPage.match(/data-f-select="/g) ?? []).length),
+  )
+  assertTrue(ssrPage.includes('data-custom>') && /data-sources="dsh/.test(ssrPage) && ssrPage.includes('data-non-dsh="1"'), 'SSR: provider options carry source / non-DSH annotations and the explicit「自定义…」item')
+  assertTrue(ssrPage.includes('id="preset-raw-template"') && ssrPage.includes('data-raw-input') && ssrPage.includes('data-raw-errors') && ssrPage.includes('data-raw-warnings') && ssrPage.includes('data-raw-warn-actions'), 'SSR: the raw editor template carries the fixed DOM contract')
+  const ssrIsland = (() => {
+    const match = /<script type="application\/json" id="preset-models-data">([\s\S]*?)<\/script>/.exec(ssrPage)
+    if (match === null) return null
+    try {
+      return JSON.parse(match[1])
+    } catch {
+      return null
+    }
+  })()
+  assertTrue(
+    ssrIsland !== null && Array.isArray(ssrIsland.candidates?.sources) && ssrIsland.candidates.sources.length === 3 && Array.isArray(ssrIsland.candidates.providers) &&
+      typeof ssrIsland.raw?.user?.text === 'string' && typeof ssrIsland.raw?.project?.text === 'string' && /^[0-9a-f]{64}$/.test(ssrIsland.raw.project.baseline),
+    'SSR: the data island carries candidates + raw text + a 64-hex baseline',
+    ssrIsland === null ? 'unparseable' : JSON.stringify({ sources: ssrIsland.candidates?.sources?.length, baseline: ssrIsland.raw?.project?.baseline }),
+  )
+  assertTrue(ssrIsland !== null && ssrIsland.raw.project.text === fileText(projectFileOf(seed.root)), 'SSR: the raw prefill is the exact disk text (byte-for-byte, unknown keys included)')
+  assertTrue((ssrPage.match(/data-act="toggle-editor"[^>]*disabled/g) ?? []).length === 10, 'SSR: the #3 assertion (all ten edit buttons disabled) is unchanged')
+  const apiCandidates = JSON.parse(ssrApi).data?.presetModels?.candidates
+  assertTrue(
+    apiCandidates !== undefined && apiCandidates.sources.length === 3 && apiCandidates.providers.length > 0,
+    'API: /api/config carries data.presetModels.candidates',
+  )
+  const leakHaystack = [ssrPage, ssrApi, captured.join('\n')].join('\n')
+  const leaked = Object.values(SENTINELS).filter((secret) => leakHaystack.includes(secret))
+  assertTrue(leaked.length === 0, 'zero exposure: no sentinel secret reaches the page, the API or the captured logs', leaked.join(','))
+  seed('{ "rdd-dev": ', { 'rdd-cto': { provider: 'u', model: 'u-m' } })
+  const brokenSsr = visibleText(await (await fetch(`${ssrOrigin}/config`)).text())
+  assertTrue(
+    brokenSsr.includes('修复原文') && /剩余|就地修复|无法安全解析/.test(brokenSsr) && hasPath(brokenSsr, projectFileOf(seed.root)),
+    'SSR: an invalid layer still renders its raw entry as「修复原文」 with the absolute path (the in-place repair path)',
+  )
+  writeTextFile(sourcePaths.dsh, '# empty patch\n[]\n')
+  const emptyPatchSsr = visibleText(await (await fetch(`${ssrOrigin}/config`)).text())
+  assertTrue(
+    hasPath(emptyPatchSsr, sourcePaths.dsh) && /文件存在 · 无候选/.test(emptyPatchSsr) && /patch 层为空/.test(emptyPatchSsr) && /内置路由/.test(emptyPatchSsr),
+    'SSR: a root `[]` patch renders「文件存在 · 无候选」with the built-in-routes note (never a silent empty list)',
+  )
+  writeAllSources()
+
   // ══ 5. isolation guarantee ═════════════════════════════════════════════
   const realUserAfter = existsSync(realUserFile) ? sha256(readFileSync(realUserFile)) : null
   assertTrue(realUserAfter === realUserDigest, 'safety: the real ~/.rdd/preset-models.json is never touched by this suite')
@@ -576,6 +1014,10 @@ try {
   }
   process.env.USERPROFILE = originalEnv.USERPROFILE
   process.env.HOME = originalEnv.HOME
+  for (const [key, value] of Object.entries(originalSourceEnv)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
 }
 
 const failed = results.filter((entry) => !entry.ok)

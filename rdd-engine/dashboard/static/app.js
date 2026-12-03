@@ -1022,10 +1022,278 @@ function bindUxForm(scope) {
 // Because the fieldset DOM does not exist at bind time, every action is wired
 // through document-level delegation (click/change/input/keydown).
 var PRESET_SAVE_ENDPOINT = '/api/config/preset-models'
+var PRESET_RAW_VALIDATE_ENDPOINT = '/api/config/preset-models/raw/validate'
+var PRESET_RAW_APPLY_ENDPOINT = '/api/config/preset-models/raw/apply'
 var PRESET_RELOAD_MS = 800
+var PRESET_CUSTOM_SENTINEL = '__custom__'
+var PRESET_PICK_FIELDS = ['provider', 'model', 'fallback.provider', 'fallback.model']
 var isPresetBusy = false // single-flight: one layer save at a time
 var presetDelegationBound = false
 var presetLastTrigger = null
+var presetRawLayer = null // which layer's raw editor is open (null = closed)
+var isPresetRawBusy = false // single-flight: one raw validate/apply at a time
+var presetRawWarnings = [] // warnings of the last accepted dry-run
+
+/** The page's candidate island (read-only projection; never trusted as truth). */
+function presetCandidates() {
+  var candidates = presetIsland().candidates
+  if (candidates === null || candidates === undefined) return { sources: [], providers: [] }
+  return { sources: candidates.sources || [], providers: candidates.providers || [] }
+}
+
+/** One merged provider entry by id (`null` when it is not a candidate). */
+function presetProviderEntry(id) {
+  var found = null
+  Array.prototype.forEach.call(presetCandidates().providers, function (provider) {
+    if (provider.id === id) found = provider
+  })
+  return found
+}
+
+/** Display label of one source key. */
+function presetSourceLabel(key) {
+  var label = key
+  Array.prototype.forEach.call(presetCandidates().sources, function (source) {
+    if (source.key === key) label = source.label || key
+  })
+  return label
+}
+
+/** Which sources offer `modelId` under `providerId` (for the field's source hint). */
+function presetModelSources(providerId, modelId) {
+  var keys = []
+  Array.prototype.forEach.call(presetCandidates().sources, function (source) {
+    if (source.status !== 'ok') return
+    Array.prototype.forEach.call(source.providers || [], function (provider) {
+      if (provider.id !== providerId) return
+      var hit = (provider.models || []).some(function (model) { return model.id === modelId })
+      if (hit && keys.indexOf(source.key) < 0) keys.push(source.key)
+    })
+  })
+  return keys
+}
+
+/** One selectable option (`attributes` land as `data-*`). */
+function presetAddOption(parent, value, label, attributes) {
+  var option = document.createElement('option')
+  option.value = value
+  option.textContent = label
+  if (attributes !== null && attributes !== undefined) {
+    Object.keys(attributes).forEach(function (key) {
+      option.setAttribute('data-' + key, String(attributes[key]))
+    })
+  }
+  parent.appendChild(option)
+  return option
+}
+
+/** The disabled hint an unavailable source contributes to a provider group. */
+function presetSourceHint(source) {
+  if (source.status === 'empty') {
+    return source.note === '' || source.note === undefined ? '（文件存在 · 无候选）' : '（文件存在 · 无候选：' + source.note + '）'
+  }
+  if (source.status === 'missing') return '（文件不存在，该来源不可用）'
+  return '（读取或解析失败：' + (source.reason || 'error') + '）'
+}
+
+/** True when one select already carries `value` as an option. */
+function presetSelectHasOption(select, value) {
+  if (select === null || select === undefined) return false
+  for (var index = 0; index < select.options.length; index += 1) {
+    if (select.options[index].value === value) return true
+  }
+  return false
+}
+
+/** Rebuild the provider select: one optgroup per source, then「自定义…」. */
+function presetBuildProviderOptions(select) {
+  var candidates = presetCandidates()
+  select.textContent = ''
+  presetAddOption(select, '', '选择 provider…', null)
+  Array.prototype.forEach.call(candidates.sources, function (source) {
+    var group = document.createElement('optgroup')
+    group.label = source.label || source.key
+    Array.prototype.forEach.call(candidates.providers, function (provider) {
+      if (provider.sources[0] !== source.key) return
+      var label = provider.id
+      if (provider.sources.length > 1) {
+        label += '（亦见于 ' + provider.sources.slice(1).map(presetSourceLabel).join(' / ') + '）'
+      }
+      var attributes = { sources: provider.sources.join(',') }
+      if (provider.nonDsh) attributes['non-dsh'] = '1'
+      if (provider.inferredProvider) attributes.inferred = '1'
+      presetAddOption(group, provider.id, label, attributes)
+    })
+    if (group.children.length === 0) {
+      if (source.status === 'ok') return
+      presetAddOption(group, '', presetSourceHint(source), null).disabled = true
+    }
+    select.appendChild(group)
+  })
+  presetAddOption(select, PRESET_CUSTOM_SENTINEL, '自定义…（手输任意值，仅格式校验）', { custom: '1' })
+}
+
+/** Rebuild a model select for one provider (`null` = no provider chosen). */
+function presetFillModelOptions(select, provider) {
+  select.textContent = ''
+  var placeholder = '选择 model…'
+  if (provider !== null && provider.models.length === 0) placeholder = '（该 provider 在来源中无模型候选，请手输）'
+  presetAddOption(select, '', placeholder, null)
+  if (provider !== null) {
+    Array.prototype.forEach.call(provider.models, function (model) {
+      var sources = presetModelSources(provider.id, model.id)
+      var attributes = { sources: sources.join(',') }
+      if (sources.some(function (key) { return key !== 'dsh' })) attributes['non-dsh'] = '1'
+      presetAddOption(select, model.id, model.id, attributes)
+    })
+  }
+  presetAddOption(select, PRESET_CUSTOM_SENTINEL, '自定义…（手输任意值，仅格式校验）', { custom: '1' })
+}
+
+/** The three elements of one pick field inside a layer fieldset. */
+function presetPickEls(scope, field) {
+  return {
+    select: scope.querySelector('[data-f-select="' + field + '"]'),
+    input: scope.querySelector('[data-f="' + field + '"]'),
+    hint: scope.querySelector('[data-enum-hint="' + field + '"]'),
+  }
+}
+
+/** Sources backing the current value of one pick field. */
+function presetHintSources(scope, field, value) {
+  if (field === 'provider' || field === 'fallback.provider') {
+    var provider = presetProviderEntry(value)
+    return provider === null ? [] : provider.sources
+  }
+  var providerField = field === 'model' ? 'provider' : 'fallback.provider'
+  var providerSelect = scope.querySelector('[data-f-select="' + providerField + '"]')
+  if (providerSelect === null || providerSelect.value === PRESET_CUSTOM_SENTINEL) return []
+  return presetModelSources(providerSelect.value, value)
+}
+
+/** The field's source line: chips + non-DSH / inferred-provider non-blocking notes. */
+function presetSetHint(scope, field, notice) {
+  var els = presetPickEls(scope, field)
+  if (els.hint === null || els.select === null) return
+  els.hint.textContent = ''
+  if (els.select.value === '') return
+  if (els.select.value === PRESET_CUSTOM_SENTINEL) {
+    els.hint.appendChild(document.createTextNode(notice || '自定义值 · 仅做格式校验，不校验候选成员'))
+    return
+  }
+  var sources = presetHintSources(scope, field, els.select.value)
+  if (sources.length > 0) {
+    els.hint.appendChild(document.createTextNode('来源'))
+    sources.forEach(function (key) {
+      var chip = document.createElement('span')
+      chip.className = 'preset-src-chip'
+      chip.textContent = presetSourceLabel(key)
+      els.hint.appendChild(chip)
+    })
+  }
+  var provider = presetProviderEntry(els.select.value)
+  var nonDsh = field === 'provider' || field === 'fallback.provider'
+    ? provider !== null && provider.nonDsh
+    : sources.some(function (key) { return key !== 'dsh' })
+  if (nonDsh) els.hint.appendChild(document.createTextNode(' · 非 DSH 路由 id，拉起时以引擎校验为准'))
+  if (provider !== null && provider.inferredProvider) {
+    els.hint.appendChild(document.createTextNode(' · provider 为推断值，按需改自定义'))
+  }
+}
+
+/** Show/hide the custom input of one pick field and sync its label binding. */
+function presetSetCustomMode(scope, field, custom, value) {
+  var els = presetPickEls(scope, field)
+  if (els.select === null || els.input === null) return
+  if (custom) els.select.value = PRESET_CUSTOM_SENTINEL
+  els.input.hidden = !custom
+  if (value !== undefined && value !== null) els.input.value = String(value)
+  var label = scope.querySelector('[data-f-label="' + field + '"]')
+  if (label !== null) label.setAttribute('for', custom ? els.input.id : els.select.id)
+}
+
+/** Point the model select at `value`, keeping a non-candidate value as custom. */
+function presetSyncModelField(scope, field, value, notify) {
+  var providerField = field === 'model' ? 'provider' : 'fallback.provider'
+  var providerSelect = scope.querySelector('[data-f-select="' + providerField + '"]')
+  var els = presetPickEls(scope, field)
+  if (els.select === null || els.input === null) return
+  var customProvider = providerSelect !== null && providerSelect.value === PRESET_CUSTOM_SENTINEL
+  var provider = providerSelect === null ? null : presetProviderEntry(providerSelect.value)
+  presetFillModelOptions(els.select, customProvider ? null : provider)
+  if (customProvider) {
+    presetSetCustomMode(scope, field, true, value)
+    presetSetHint(scope, field)
+    return
+  }
+  if (value === '') {
+    els.select.value = ''
+    els.input.value = ''
+    els.input.hidden = true
+    presetSetHint(scope, field)
+    return
+  }
+  if (presetSelectHasOption(els.select, value)) {
+    els.select.value = value
+    els.input.value = value
+    els.input.hidden = true
+    presetSetHint(scope, field)
+    return
+  }
+  presetSetCustomMode(scope, field, true, value)
+  var notice = notify === true
+    ? '该模型不在「' + providerSelect.value + '」的候选中，已保留原值（仅格式校验；不改写、不清空）'
+    : null
+  presetSetHint(scope, field, notice)
+}
+
+/** Fill the four enum+custom fields of one layer from the layer's current value. */
+function presetFillPicks(scope, route) {
+  PRESET_PICK_FIELDS.forEach(function (field) {
+    var els = presetPickEls(scope, field)
+    if (els.select === null) return
+    var value = field.indexOf('fallback.') === 0
+      ? (route.fallback === null || route.fallback === undefined ? '' : route.fallback[field.slice(9)])
+      : route[field]
+    var text = value === null || value === undefined ? '' : String(value)
+    var providerField = field === 'provider' || field === 'fallback.provider'
+    if (providerField) {
+      presetBuildProviderOptions(els.select)
+      els.select.id = (els.input.id || '') + '-select'
+      presetSetCustomMode(scope, field, false, '')
+      if (text === '') {
+        els.select.value = ''
+        els.input.hidden = true
+      } else if (presetSelectHasOption(els.select, text)) {
+        els.select.value = text
+        els.input.value = text
+        els.input.hidden = true
+      } else {
+        presetSetCustomMode(scope, field, true, text)
+      }
+      presetSetHint(scope, field)
+      return
+    }
+    var providerFieldName = field === 'model' ? 'provider' : 'fallback.provider'
+    var providerSelect = scope.querySelector('[data-f-select="' + providerFieldName + '"]')
+    els.select.id = (els.input.id || '') + '-select'
+    var provider = providerSelect === null ? null : presetProviderEntry(providerSelect.value)
+    presetFillModelOptions(els.select, provider)
+    if (providerSelect !== null && providerSelect.value === PRESET_CUSTOM_SENTINEL) {
+      presetSetCustomMode(scope, field, true, text)
+    } else if (text === '') {
+      els.select.value = ''
+      els.input.hidden = true
+    } else if (presetSelectHasOption(els.select, text)) {
+      els.select.value = text
+      els.input.value = text
+      els.input.hidden = true
+    } else {
+      presetSetCustomMode(scope, field, true, text)
+    }
+    presetSetHint(scope, field)
+  })
+}
 
 function presetClosest(node, selector) {
   while (node !== null && node !== undefined && node.nodeType === 1) {
@@ -1091,10 +1359,21 @@ function presetShowNote(scope, kind, text, errors) {
   host.appendChild(bar)
 }
 
-/** One input's trimmed value inside the layer scope. */
+/**
+ * One field's current value inside the layer scope.
+ *
+ * For the four enum+custom fields the enum wins whenever it holds a real
+ * candidate; only「自定义…」reads the text input (trimmed, same rule as #3). The
+ * plain text fields (reasoningEffort / fallback.reasoningEffort) keep reading
+ * their input directly.
+ */
 function presetFieldValue(scope, field) {
   var input = scope.querySelector('[data-f="' + field + '"]')
-  return input === null || input === undefined ? '' : String(input.value || '').trim()
+  var inputValue = input === null || input === undefined ? '' : String(input.value || '').trim()
+  var select = scope.querySelector('[data-f-select="' + field + '"]')
+  if (select === null || select === undefined) return inputValue
+  if (select.value === PRESET_CUSTOM_SENTINEL) return inputValue
+  return select.value === '' ? '' : select.value
 }
 
 /** Serialise the edited value: `"default"` or a route built from known fields only. */
@@ -1189,6 +1468,7 @@ function presetFillLayer(scope, layer, presetId, value, file) {
   })
   var remove = scope.querySelector('[data-act="remove-entry"]')
   if (remove !== null) remove.hidden = current === undefined
+  presetFillPicks(scope, route)
   if (file.state === 'invalid') {
     // An unparseable layer cannot be edited without destroying unknown keys.
     var save = scope.querySelector('[data-act="save-layer"]')
@@ -1211,6 +1491,363 @@ function presetBuildEditor(presetId) {
   return root
 }
 
+// ── raw editor (whole-file edit of one layer, validated before applying) ──
+function presetRawSlot() {
+  return document.getElementById('preset-raw-slot')
+}
+
+/** The open raw form (null when closed). */
+function presetRawForm() {
+  var slot = presetRawSlot()
+  return slot === null ? null : slot.querySelector('form.preset-raw')
+}
+
+function presetRawText(form) {
+  var input = form.querySelector('[data-raw-input]')
+  return input === null ? '' : String(input.value || '')
+}
+
+/** Unsaved edits = the textarea differs from what the panel loaded. */
+function presetRawDirty(form) {
+  return presetRawText(form) !== (form.getAttribute('data-raw-original') || '')
+}
+
+/** Sync the line-number gutter with the textarea (and its scroll position). */
+function presetRawUpdateGutter(form) {
+  var input = form.querySelector('[data-raw-input]')
+  var gutter = form.querySelector('.preset-raw-gutter')
+  if (input === null || gutter === null) return
+  var lines = presetRawText(form).split('\n')
+  var numbers = []
+  for (var index = 1; index <= lines.length; index += 1) numbers.push(String(index))
+  gutter.textContent = numbers.join('\n')
+  gutter.scrollTop = input.scrollTop
+}
+
+/** Busy lock for one raw panel (single-flight, keeps the panel honest). */
+function presetRawSetBusy(form, busy) {
+  Array.prototype.forEach.call(form.querySelectorAll('[data-act="raw-validate"], [data-act="raw-apply"], [data-act="raw-reload"]'), function (button) {
+    button.disabled = busy
+    if (busy) button.setAttribute('aria-busy', 'true')
+    else button.removeAttribute('aria-busy')
+  })
+}
+
+/** Clear every raw feedback element before showing a new verdict. */
+function presetRawFeedbackClear(form) {
+  var host = form.querySelector('[data-raw-note]')
+  if (host !== null) {
+    Array.prototype.forEach.call(host.querySelectorAll('.note-bar'), function (bar) {
+      if (bar.parentNode) bar.parentNode.removeChild(bar)
+    })
+  }
+  var errors = form.querySelector('[data-raw-errors]')
+  if (errors !== null) errors.textContent = ''
+  var warnings = form.querySelector('[data-raw-warnings]')
+  if (warnings !== null) warnings.textContent = ''
+  var actions = form.querySelector('[data-raw-warn-actions]')
+  if (actions !== null) actions.hidden = true
+}
+
+/** One note bar at the top of the feedback area (textContent only). */
+function presetRawMessage(form, kind, text) {
+  var host = form.querySelector('[data-raw-note]')
+  if (host === null) return
+  var bar = document.createElement('div')
+  bar.className = 'note-bar note-' + kind
+  var span = document.createElement('span')
+  span.className = 'note-text'
+  span.textContent = text
+  bar.appendChild(span)
+  host.insertBefore(bar, host.firstChild)
+}
+
+/** Render the verdict's error list (JSON path + reason + parser line/column). */
+function presetRawRenderErrors(form, errors, parserMessage) {
+  var slot = form.querySelector('[data-raw-errors]')
+  if (slot === null || errors === null || errors === undefined || errors.length === 0) return
+  slot.textContent = ''
+  var bar = document.createElement('div')
+  bar.className = 'note-bar note-error'
+  var title = document.createElement('span')
+  title.className = 'note-text'
+  title.textContent = '校验未通过 · 未落盘 — 原文件字节不变。错误逐条定位到 JSON 路径（语法错误给行列）：'
+  bar.appendChild(title)
+  var list = document.createElement('ul')
+  list.className = 'preset-raw-error-list'
+  Array.prototype.forEach.call(errors, function (error) {
+    var item = document.createElement('li')
+    var path = document.createElement('code')
+    path.textContent = String(error.path === undefined || error.path === null ? '' : error.path)
+    item.appendChild(path)
+    var detail = '：' + (error.reason || '不合法')
+    if (error.line !== undefined && error.line !== null) detail += '（第 ' + error.line + ' 行'
+    if (error.line !== undefined && error.line !== null && error.column !== undefined && error.column !== null) detail += ' · 第 ' + error.column + ' 列'
+    if (error.line !== undefined && error.line !== null) detail += '）'
+    item.appendChild(document.createTextNode(detail))
+    list.appendChild(item)
+  })
+  bar.appendChild(list)
+  if (typeof parserMessage === 'string' && parserMessage !== '') {
+    var parser = document.createElement('div')
+    parser.className = 'preset-hint'
+    parser.textContent = '引擎解析器原始错因：' + parserMessage
+    bar.appendChild(parser)
+  }
+  slot.appendChild(bar)
+}
+
+/** Render the non-blocking warnings (unknown keys / unknown preset ids). */
+function presetRawRenderWarnings(form, warnings) {
+  var slot = form.querySelector('[data-raw-warnings]')
+  if (slot === null || warnings === null || warnings === undefined || warnings.length === 0) return
+  slot.textContent = ''
+  var bar = document.createElement('div')
+  bar.className = 'note-bar note-warn'
+  var title = document.createElement('span')
+  title.className = 'note-text'
+  title.textContent = '警告 · 不阻断应用 — 以下内容不会被拒绝，但引擎会忽略；应用前可见：'
+  bar.appendChild(title)
+  var list = document.createElement('ul')
+  list.className = 'preset-raw-warn-list'
+  Array.prototype.forEach.call(warnings, function (warning) {
+    var item = document.createElement('li')
+    item.textContent = String(warning)
+    list.appendChild(item)
+  })
+  bar.appendChild(list)
+  slot.appendChild(bar)
+}
+
+/** Open (or replace) the raw panel of one layer from the data island. */
+function presetRawOpen(layer) {
+  var template = document.getElementById('preset-raw-template')
+  var slot = presetRawSlot()
+  if (template === null || slot === null || template.content === null) return
+  presetCloseAll()
+  var island = presetIsland()
+  var raw = (island.raw || {})[layer] || { text: '', baseline: null }
+  var file = (island.files || {})[layer] || {}
+  var form = template.content.firstElementChild.cloneNode(true)
+  form.setAttribute('data-layer-raw', layer)
+  form.setAttribute('data-raw-original', raw.text || '')
+  form.setAttribute('data-raw-baseline', raw.baseline === null || raw.baseline === undefined ? '' : raw.baseline)
+  form.setAttribute('data-raw-checked', '')
+  form.querySelector('.preset-raw-layer-name').textContent = layer === 'user' ? '用户级' : '项目级'
+  form.querySelector('.preset-raw-scope').textContent = layer === 'user' ? '影响本机所有项目' : '仅当前数据根'
+  form.querySelector('.preset-raw-path').textContent = file.path || ''
+  form.querySelector('.preset-raw-effect').textContent = layer === 'user' ? '影响范围：本机所有项目（跨数据根写面）' : '影响范围：仅当前数据根'
+  form.querySelector('.preset-raw-status').textContent = file.state === 'invalid'
+    ? '文件非法 · 就地修复'
+    : file.state === 'present' ? '文件存在 · 已载入磁盘原文' : '文件不存在 · 将以提交内容新建'
+  form.querySelector('[data-raw-input]').value = raw.text || ''
+  slot.textContent = ''
+  slot.appendChild(form)
+  slot.hidden = false
+  presetRawLayer = layer
+  presetRawUpdateGutter(form)
+  var textarea = form.querySelector('[data-raw-input]')
+  textarea.addEventListener('scroll', function () {
+    presetRawUpdateGutter(form)
+  })
+  textarea.focus()
+}
+
+/** Close the raw panel (a dirty panel asks before dropping the edits). */
+function presetRawClose() {
+  var form = presetRawForm()
+  if (form === null) return true
+  if (presetRawDirty(form) && !window.confirm('放弃未应用的修改？')) return false
+  var slot = presetRawSlot()
+  slot.textContent = ''
+  slot.hidden = true
+  presetRawLayer = null
+  isPresetRawBusy = false
+  presetRawWarnings = []
+  return true
+}
+
+/** Open/close one layer's raw panel (the file-card entry button). */
+function presetRawToggle(layer) {
+  var form = presetRawForm()
+  if (form !== null && presetRawLayer === layer) {
+    presetRawClose()
+    return
+  }
+  if (form !== null && !presetRawClose()) return
+  presetRawOpen(layer)
+}
+
+/** The raw request envelope shared by validate and apply. */
+function presetRawRequest(endpoint, payload) {
+  return window
+    .fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    .then(readControlResponse)
+}
+
+/** Dry-run one raw panel's text (nothing is written). Never returns a promise. */
+function presetRawValidate(form, after) {
+  if (isPresetRawBusy) return
+  isPresetRawBusy = true
+  presetRawSetBusy(form, true)
+  presetRawFeedbackClear(form)
+  presetRawRequest(PRESET_RAW_VALIDATE_ENDPOINT, { layer: form.getAttribute('data-layer-raw'), text: presetRawText(form) })
+    .then(function (result) {
+      isPresetRawBusy = false
+      presetRawSetBusy(form, false)
+      var body = result.payload
+      if (body === null || body === undefined) {
+        presetRawMessage(form, 'error', '校验失败（HTTP ' + result.status + '）。未落盘，原文件字节不变。')
+        return
+      }
+      presetRawWarnings = Array.isArray(body.warnings) ? body.warnings.slice(0) : []
+      if (body.code === 'valid') {
+        form.setAttribute('data-raw-checked', presetRawText(form))
+        presetRawMessage(form, 'success', '校验通过 · 未落盘：' + (body.path || '') + ' 内容合法（引擎将接受该文件）' + (presetRawWarnings.length > 0 ? '；有警告，见下。' : '。'))
+      } else {
+        form.setAttribute('data-raw-checked', '')
+        presetRawRenderErrors(form, body.errors, body.parserMessage)
+      }
+      presetRawRenderWarnings(form, body.warnings)
+      if (typeof after === 'function') after(body)
+    })
+    .catch(function (error) {
+      isPresetRawBusy = false
+      presetRawSetBusy(form, false)
+      presetRawMessage(form, 'error', '请求失败（' + error.message + '）。未落盘，原文件字节不变。')
+    })
+}
+
+/** 409 wording: the file changed under the editor, never silently overwritten. */
+function presetRawConflict(form, message) {
+  presetRawMessage(form, 'error', '未应用 · 基线不一致 — ' + (message || '文件已被修改，请重新加载后再编辑') + '（可用「重新载入磁盘原文」重新加载）')
+}
+
+/** Apply the panel's text: dry-run first, warnings gate, then the write face. */
+function presetRawApply(form, confirmed) {
+  if (isPresetRawBusy) return
+  var text = presetRawText(form)
+  if (confirmed !== true && form.getAttribute('data-raw-checked') !== text) {
+    presetRawValidate(form, function (body) {
+      if (body.code === 'valid') presetRawApply(form, confirmed)
+    })
+    return
+  }
+  if (confirmed !== true && presetRawWarnings.length > 0) {
+    var actions = form.querySelector('[data-raw-warn-actions]')
+    if (actions !== null) actions.hidden = false
+    presetRawMessage(form, 'warn', '有 ' + presetRawWarnings.length + ' 条警告未确认：确认后才会写入（警告内容见下）。')
+    return
+  }
+  var layer = form.getAttribute('data-layer-raw') || ''
+  if (layer === 'user') {
+    var path = form.querySelector('.preset-raw-path').textContent || ''
+    if (!window.confirm('写入用户级 ' + path + ' 会同时影响本机所有项目。确认应用？')) return
+  }
+  isPresetRawBusy = true
+  presetRawSetBusy(form, true)
+  presetRawFeedbackClear(form)
+  var baseline = form.getAttribute('data-raw-baseline')
+  presetRawRequest(PRESET_RAW_APPLY_ENDPOINT, { layer: layer, text: text, baseline: baseline === '' ? null : baseline })
+    .then(function (result) {
+      isPresetRawBusy = false
+      presetRawSetBusy(form, false)
+      presetRawApplyResult(form, result)
+    })
+    .catch(function (error) {
+      isPresetRawBusy = false
+      presetRawSetBusy(form, false)
+      presetRawMessage(form, 'error', '请求失败（' + error.message + '）。原文件字节不变，可重试。')
+    })
+}
+
+/** Fold one apply response into the panel (success / 409 / 422 / other). */
+function presetRawApplyResult(form, result) {
+  var body = result.payload
+  if (body !== null && body !== undefined && body.ok === true) {
+    var written = (body.path || '') + '（' + body.bytes + ' 字节 · 2 空格缩进 + 尾换行 · 未知键按提交内容保留）'
+    presetRawMessage(form, 'success', '已应用：' + written + ' · 下一次 start-role / delivery-bridge / goal-tree 拉起即按新值运行；页面即将刷新以现读回填。')
+    presetRawRenderWarnings(form, body.warnings)
+    window.setTimeout(function () {
+      window.location.reload()
+    }, PRESET_RELOAD_MS)
+    return
+  }
+  if (result.status === 409) {
+    presetRawConflict(form, body === null || body === undefined ? '' : body.message)
+    return
+  }
+  if (result.status === 422 && body !== null && body !== undefined) {
+    presetRawRenderErrors(form, body.errors, body.parserMessage)
+    presetRawRenderWarnings(form, body.warnings)
+    return
+  }
+  var message = body !== null && body !== undefined && typeof body.message === 'string'
+    ? body.message
+    : '应用失败（HTTP ' + result.status + '）。原文件字节不变。'
+  presetRawMessage(form, 'error', message)
+}
+
+/** Drop a stale verdict when the textarea changes (never apply an old conclusion). */
+function presetRawInvalidate(form) {
+  form.setAttribute('data-raw-checked', '')
+  presetRawWarnings = []
+  var actions = form.querySelector('[data-raw-warn-actions]')
+  if (actions !== null) actions.hidden = true
+  var host = form.querySelector('[data-raw-note]')
+  if (host === null) return
+  Array.prototype.forEach.call(host.querySelectorAll('.note-bar.note-success, .note-bar.note-warn, .note-bar.note-info'), function (bar) {
+    if (bar.parentNode) bar.parentNode.removeChild(bar)
+  })
+}
+
+/** One enum select changed: provider rebuilds its model list, model just toggles. */
+function presetSelectChanged(select) {
+  var field = select.getAttribute('data-f-select') || ''
+  var scope = presetClosest(select, 'fieldset[data-layer-edit]')
+  if (scope === null) return
+  if (field === 'provider' || field === 'fallback.provider') {
+    presetProviderChanged(scope, field, select)
+    return
+  }
+  var els = presetPickEls(scope, field)
+  if (els.select === null || els.input === null) return
+  if (select.value === PRESET_CUSTOM_SENTINEL) {
+    presetSetCustomMode(scope, field, true, els.input.value)
+    els.input.focus()
+  } else {
+    presetSetCustomMode(scope, field, false, select.value)
+  }
+  presetSetHint(scope, field)
+}
+
+/**
+ * Provider → model linkage: keep the current model text verbatim; a value that
+ * is not in the new provider's candidate list becomes「自定义…」with the old value
+ * (never rewritten, never cleared). A custom provider forces a custom model.
+ */
+function presetProviderChanged(scope, field, select) {
+  var modelField = field === 'provider' ? 'model' : 'fallback.model'
+  var providerField = field
+  var current = presetFieldValue(scope, modelField)
+  if (select.value === PRESET_CUSTOM_SENTINEL) {
+    presetSetCustomMode(scope, providerField, true, presetPickEls(scope, providerField).input.value)
+    presetSyncModelField(scope, modelField, current, false)
+    presetSetHint(scope, providerField)
+    return
+  }
+  presetSetCustomMode(scope, providerField, false, select.value)
+  var provider = presetProviderEntry(select.value)
+  var inList = provider !== null && provider.models.some(function (model) { return model.id === current })
+  presetFillModelOptions(presetPickEls(scope, modelField).select, provider)
+  presetSyncModelField(scope, modelField, current, current !== '' && !inList)
+  presetSetHint(scope, providerField)
+}
+
 /** Collapse every open editor (single-open semantics). */
 function presetCloseAll() {
   Array.prototype.forEach.call(document.querySelectorAll('tr.preset-editor'), function (row) {
@@ -1226,6 +1863,7 @@ function presetToggleEditor(button) {
   var row = document.getElementById(button.getAttribute('data-editor') || '')
   if (row === null) return
   var willOpen = row.hasAttribute('hidden')
+  if (willOpen && presetRawForm() !== null && !presetRawClose()) return
   presetCloseAll()
   presetLastTrigger = button
   if (!willOpen) return
@@ -1353,47 +1991,127 @@ function presetRemoveEntry(button) {
   presetSubmit(scope, { layer: layer, remove: [presetId] })
 }
 
+/** One click on a `[data-act]` control, dispatched by action name. */
+function presetClickAction(button) {
+  switch (button.getAttribute('data-act')) {
+    case 'toggle-editor':
+      presetToggleEditor(button)
+      return
+    case 'save-layer':
+      presetSaveLayer(button)
+      return
+    case 'remove-entry':
+      presetRemoveEntry(button)
+      return
+    case 'toggle-raw':
+      presetRawToggle(button.getAttribute('data-layer-raw') || 'project')
+      return
+    case 'raw-close':
+    case 'raw-cancel':
+      presetRawClose()
+      return
+    case 'raw-reload':
+      presetRawReload()
+      return
+    case 'raw-warn-back':
+      presetRawBackToEdit()
+      return
+    default:
+      presetRawPanelAction(button.getAttribute('data-act'))
+  }
+}
+
+/** Validate / apply clicks inside the open raw panel. */
+function presetRawPanelAction(action) {
+  var form = presetRawForm()
+  if (form === null) return
+  if (action === 'raw-validate') presetRawValidate(form)
+  else if (action === 'raw-apply') presetRawApply(form)
+  else if (action === 'raw-apply-confirm') presetRawApply(form, true)
+}
+
+/** Re-read disk content by reloading the page (the island is the only prefill). */
+function presetRawReload() {
+  var form = presetRawForm()
+  if (form === null) return
+  if (presetRawDirty(form) && !window.confirm('重新加载会丢弃当前未应用的修改，继续？')) return
+  window.location.reload()
+}
+
+/** Leave the warnings confirmation and keep editing. */
+function presetRawBackToEdit() {
+  var form = presetRawForm()
+  if (form === null) return
+  var actions = form.querySelector('[data-raw-warn-actions]')
+  if (actions !== null) actions.hidden = true
+}
+
+/** Click delegation body (one document listener, kept for the whole page life). */
+function presetDelegationClick(event) {
+  var button = presetClosest(event.target, '[data-act]')
+  if (button === null) return
+  presetClickAction(button)
+}
+
+/** Change delegation: enum selects first, then the route/default radio. */
+function presetDelegationChange(event) {
+  var select = presetClosest(event.target, '[data-f-select]')
+  if (select !== null) {
+    presetSelectChanged(select)
+    return
+  }
+  var input = presetClosest(event.target, '[data-mode-input]')
+  if (input === null) return
+  var scope = presetClosest(input, 'fieldset[data-layer-edit]')
+  var fields = scope === null ? null : scope.querySelector('[data-route-fields]')
+  if (fields === null) return
+  if (input.value === 'default') fields.setAttribute('hidden', '')
+  else fields.removeAttribute('hidden')
+}
+
+/** Input delegation: the raw textarea (gutter + stale verdict) then the fields. */
+function presetDelegationInput(event) {
+  var raw = presetClosest(event.target, '[data-raw-input]')
+  var form = raw === null ? null : presetClosest(raw, 'form.preset-raw')
+  if (form !== null) {
+    presetRawInvalidate(form)
+    presetRawUpdateGutter(form)
+    return
+  }
+  var field = presetClosest(event.target, '[data-f]')
+  if (field === null) return
+  field.classList.remove('is-invalid')
+  field.removeAttribute('aria-invalid')
+  Array.prototype.forEach.call(field.parentNode.querySelectorAll('.preset-field-error'), function (note) {
+    if (note.parentNode) note.parentNode.removeChild(note)
+  })
+}
+
+/** Escape closes the raw panel first, then the inline editor (UX order). */
+function presetDelegationKeydown(event) {
+  if (event.key !== 'Escape') return
+  if (presetRawForm() !== null) {
+    presetRawClose()
+    return
+  }
+  if (document.querySelector('tr.preset-editor:not([hidden])') === null) return
+  presetCloseAll()
+  if (presetLastTrigger !== null && typeof presetLastTrigger.focus === 'function') presetLastTrigger.focus()
+}
+
 function bindPresetModels(scope) {
   // Document-level delegation is only needed where the module actually renders
   // (every other page keeps its listener set untouched).
   if (scope.querySelector('#ops-module-preset') === null) return
-  Array.prototype.forEach.call(scope.querySelectorAll('[data-act="toggle-editor"][disabled]'), function (button) {
+  Array.prototype.forEach.call(scope.querySelectorAll('[data-act="toggle-editor"][disabled], [data-act="toggle-raw"][disabled]'), function (button) {
     button.removeAttribute('disabled')
   })
   if (presetDelegationBound) return
   presetDelegationBound = true
-  document.addEventListener('click', function (event) {
-    var button = presetClosest(event.target, '[data-act]')
-    if (button === null) return
-    var action = button.getAttribute('data-act')
-    if (action === 'toggle-editor') presetToggleEditor(button)
-    else if (action === 'save-layer') presetSaveLayer(button)
-    else if (action === 'remove-entry') presetRemoveEntry(button)
-  })
-  document.addEventListener('change', function (event) {
-    var input = presetClosest(event.target, '[data-mode-input]')
-    if (input === null) return
-    var scope = presetClosest(input, 'fieldset[data-layer-edit]')
-    var fields = scope === null ? null : scope.querySelector('[data-route-fields]')
-    if (fields === null) return
-    if (input.value === 'default') fields.setAttribute('hidden', '')
-    else fields.removeAttribute('hidden')
-  })
-  document.addEventListener('input', function (event) {
-    var field = presetClosest(event.target, '[data-f]')
-    if (field === null) return
-    field.classList.remove('is-invalid')
-    field.removeAttribute('aria-invalid')
-    Array.prototype.forEach.call(field.parentNode.querySelectorAll('.preset-field-error'), function (note) {
-      if (note.parentNode) note.parentNode.removeChild(note)
-    })
-  })
-  document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return
-    if (document.querySelector('tr.preset-editor:not([hidden])') === null) return
-    presetCloseAll()
-    if (presetLastTrigger !== null && typeof presetLastTrigger.focus === 'function') presetLastTrigger.focus()
-  })
+  document.addEventListener('click', presetDelegationClick)
+  document.addEventListener('change', presetDelegationChange)
+  document.addEventListener('input', presetDelegationInput)
+  document.addEventListener('keydown', presetDelegationKeydown)
 }
 
 // ── pair deletion (/exploration, artifact-deletion #3) ────────────────

@@ -34,7 +34,7 @@ import {
   uxSubagentsPath,
 } from './lib/readers/config.mjs'
 import { makeEnvelope, readJson } from './lib/io.mjs'
-import { PresetModelsPatchError, applyPresetModelsPatch } from './lib/readers/preset-models.mjs'
+import { PresetModelsPatchError, applyPresetModelsPatch, applyPresetModelsRaw, inspectPresetModelsRaw } from './lib/readers/preset-models.mjs'
 import { runUxSync } from './lib/ux-sync.mjs'
 import { renderHomePage } from './lib/views/home.mjs'
 import { renderOverview } from './lib/views/overview.mjs'
@@ -389,6 +389,107 @@ async function handlePresetModelsSave(req, res, holder) {
 }
 
 /**
+ * Shape gate for the raw-editor write faces — the rejection message, or null.
+ * `mode` is 'validate' (dry-run: layer + text) or 'apply' (also a mandatory
+ * baseline: a 64-hex SHA-256, or null when the file did not exist).
+ */
+function presetModelsRawShapeProblem(payload, mode) {
+  if (payload === null) return '请求体必须是 JSON 对象：{"layer":"user"|"project","text":"<全文>"}。'
+  if (payload.layer !== 'user' && payload.layer !== 'project') return 'layer 必须是 "user" 或 "project"（两层各写各的文件）。'
+  if (typeof payload.text !== 'string' || payload.text.trim() === '') return 'text 必须是非空字符串（该层 preset-models.json 全文）。'
+  if (mode !== 'apply') return null
+  const baseline = payload.baseline
+  if (baseline === null) return null
+  if (typeof baseline !== 'string' || !/^[0-9a-f]{64}$/.test(baseline)) {
+    return 'baseline 必须是 64 位十六进制 SHA-256，或 null（文件不存在时）。'
+  }
+  return null
+}
+
+/** The read-side body of a raw-editor judgement (validate + 422 share it). */
+function presetRawVerdictBody(verdict, errors) {
+  return {
+    ok: true,
+    code: verdict.ok ? 'valid' : 'invalid',
+    path: jsonPath(verdict.path),
+    errors,
+    parserMessage: verdict.parserMessage,
+    warnings: verdict.warnings,
+  }
+}
+
+/** Map one raw apply/validate rejection onto the HTTP contract's status. */
+function sendPresetRawFailure(res, error) {
+  if (error instanceof PresetModelsPatchError) {
+    if (error.code === 'stale-baseline') {
+      return sendJson(res, 409, { ok: false, code: error.code, message: error.message, path: jsonPath(error.path) })
+    }
+    const body = { ok: false, code: error.code, message: error.message, path: jsonPath(error.path) }
+    if (error.fieldErrors !== undefined) body.errors = error.fieldErrors
+    return sendJson(res, 422, body)
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  return sendJson(res, 500, { ok: false, code: 'write-failed', message: `写入失败：${message}；原文件保持不变。` })
+}
+
+/**
+ * POST /api/config/preset-models/raw/validate — dry-run of the raw editor.
+ *
+ * 200 carries the verdict either way (`code:'valid'|'invalid'`); nothing is
+ * written. Field-level errors name the JSON path (`rdd-dev.provider`), while a
+ * JSON syntax error reports the parser's line/column. Warnings (unknown keys /
+ * unknown preset ids) never block and are shown before applying (decision 2).
+ */
+async function handlePresetModelsRawValidate(req, res, holder) {
+  let payload
+  try {
+    payload = await parseJsonBody(req)
+  } catch {
+    return sendJson(res, 413, { ok: false, code: 'payload-too-large', message: '请求体超过大小上限（8192 字节）。' })
+  }
+  const shapeProblem = presetModelsRawShapeProblem(payload, 'validate')
+  if (shapeProblem !== null) return sendJson(res, 400, { ok: false, code: 'invalid-payload', message: shapeProblem })
+  const verdict = inspectPresetModelsRaw(holder.getCurrent(), payload.layer, payload.text)
+  return sendJson(res, 200, presetRawVerdictBody(verdict, verdict.errors))
+}
+
+/**
+ * POST /api/config/preset-models/raw/apply — apply one layer's whole file.
+ *
+ * 400 invalid-payload / 413 payload-too-large / 409 stale-baseline /
+ * 422 invalid-raw (field-level errors + parser message) / 500 write-failed.
+ * The 200 body carries the post-write layer + merged views; every rejection
+ * leaves the original file byte-identical.
+ */
+async function handlePresetModelsRawApply(req, res, holder) {
+  let payload
+  try {
+    payload = await parseJsonBody(req)
+  } catch {
+    return sendJson(res, 413, { ok: false, code: 'payload-too-large', message: '请求体大小超过上限（8192 字节），未写入。' })
+  }
+  const shapeProblem = presetModelsRawShapeProblem(payload, 'apply')
+  if (shapeProblem !== null) return sendJson(res, 400, { ok: false, code: 'invalid-payload', message: shapeProblem })
+  let outcome
+  try {
+    outcome = applyPresetModelsRaw(holder.getCurrent(), payload.layer, payload.text, payload.baseline)
+  } catch (error) {
+    return sendPresetRawFailure(res, error)
+  }
+  return sendJson(res, 200, {
+    ok: true,
+    code: 'applied',
+    layer: payload.layer,
+    path: jsonPath(outcome.written.path),
+    bytes: outcome.written.bytes,
+    writtenAt: outcome.written.writtenAt,
+    warnings: outcome.warnings,
+    layerView: outcome.layerView,
+    merged: outcome.mergedView,
+  })
+}
+
+/**
  * POST /api/exploration/pair/delete — the first data-face write endpoint
  * (artifact-deletion #3): validate the payload shape here, then delegate to
  * deletePair whose consistency sequence maps its own rejections (400/404/422/
@@ -516,6 +617,8 @@ const POST_ENDPOINTS = new Map([
   ['/api/config/ux-subagents', handleUxSave],
   ['/api/config/ux-subagents/sync', (req, res, holder) => handleUxSyncOnly(res, holder)],
   ['/api/config/preset-models', handlePresetModelsSave],
+  ['/api/config/preset-models/raw/validate', handlePresetModelsRawValidate],
+  ['/api/config/preset-models/raw/apply', handlePresetModelsRawApply],
   ['/api/exploration/pair/delete', handlePairDelete],
 ])
 

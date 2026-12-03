@@ -1,0 +1,55 @@
+# Preset candidate-source fixture — DSH profile patch layer.
+# Mirrors the real shape this machine's `$DSH_HOME/profiles/web/cordis.patch.yml`
+# has (masked ids): a top-level loader patch array, two `llm-pi-ai` entries (the
+# first only carries a settings key, the second the providers), `- text` sequences
+# and non-whitelisted fields that must never reach the page.
+- id: ui-settings-general
+  name: "@deepseek-ai/dsh-client-ui-settings-general"
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      acme-gateway:
+        displayName: Acme Gateway
+        apiKey: sk-SENTINEL-DSH-KEY
+        apiKeyEnv: ACME_API_KEY
+        api: openai-completions
+        baseURL: https://fixture.invalid/v1
+        models:
+          - id: acme-fast
+            name: Acme Fast
+            input:
+              - text
+              - image
+          - id: acme-pro
+            name: Acme Pro
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      acme-gateway:
+        apiKey: sk-SENTINEL-DSH-KEY
+        models:
+          - id: acme-pro
+          - id: acme-mini
+            name: Acme Mini
+      shared-gateway:
+        apiKeyEnv: SHARED_KEY
+        models:
+          - id: shared-model
+- id: llm-deepseek
+  name: "@deepseek-ai/dsh-llm-deepseek-api-key"
+  config:
+    models:
+      - id: dsh-official-flash
+        name: DSH Official Flash
+      - id: dsh-official-pro
+- id: disabled-provider
+  disabled: true
+  config:
+    providers:
+      disabled-gateway:
+        models:
+          - id: disabled-model

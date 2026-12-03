@@ -4,6 +4,7 @@
 // dashboard must also survive BOM-carrying writers and half-written lines while
 // other role sessions keep writing the same files. Every helper therefore
 // degrades to null/[] plus a note instead of throwing.
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
@@ -50,6 +51,109 @@ export function readJson(absolutePath) {
   if (text === null) return { value: null, missing: error === null, error }
   const parsed = parseJson(text)
   return { value: parsed.value, missing: false, error: parsed.error }
+}
+
+/**
+ * Strip JSONC decorations (line comments, block comments, trailing commas)
+ * outside string literals, then parse. Some agent tools ship their static config
+ * as JSONC; the dashboard only needs the whitelisted subtree, and the error text
+ * stays a bare parser message (position only, never file content).
+ * @param {string} text
+ * @returns {{value: unknown|null, error: string|null}}
+ */
+export function parseJsonc(text) {
+  const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  try {
+    return { value: JSON.parse(stripTrailingCommas(stripJsComments(body))), error: null }
+  } catch (error) {
+    return { value: null, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * Index just past the JSON string literal that starts at `start` (an opening
+ * quote). An unterminated literal runs to the end of the text, which keeps the
+ * tolerant header behaviour of both JSONC passes.
+ */
+function stringEndOf(text, start) {
+  let index = start + 1
+  while (index < text.length) {
+    if (text[index] === '\\') {
+      index += 2
+      continue
+    }
+    if (text[index] === '"') return index + 1
+    index += 1
+  }
+  return text.length
+}
+
+/**
+ * The one "scan JSON text outside its string literals" walk shared by both JSONC
+ * passes: string literals are copied verbatim (so a `//`, `/*` or `,` INSIDE a
+ * string is never touched), and every other position is handed to `onCode`,
+ * which returns the text to emit plus the index to visit next. Each pass keeps
+ * only its own policy (comment skipping vs trailing-comma removal) — the string
+ * state machine lives here once.
+ * @param {string} text
+ * @param {(source: string, index: number) => {emit: string, next: number}} onCode
+ * @returns {string}
+ */
+function transformOutsideStrings(text, onCode) {
+  let out = ''
+  let index = 0
+  while (index < text.length) {
+    if (text[index] === '"') {
+      const end = stringEndOf(text, index)
+      out += text.slice(index, end)
+      index = end
+      continue
+    }
+    const step = onCode(text, index)
+    out += step.emit
+    index = step.next
+  }
+  return out
+}
+
+/** Remove line / block comments that sit outside a JSON string literal. */
+function stripJsComments(text) {
+  return transformOutsideStrings(text, (source, index) => {
+    const char = source[index]
+    if (char === '/' && source[index + 1] === '/') {
+      let next = index + 2
+      while (next < source.length && source[next] !== '\n') next += 1
+      return { emit: '', next }
+    }
+    if (char === '/' && source[index + 1] === '*') {
+      let next = index + 2
+      while (next < source.length && !(source[next] === '*' && source[next + 1] === '/')) next += 1
+      return { emit: '', next: Math.min(next + 2, source.length) }
+    }
+    return { emit: char, next: index + 1 }
+  })
+}
+
+/** Remove commas that sit directly before `}` / `]` outside string literals. */
+function stripTrailingCommas(text) {
+  return transformOutsideStrings(text, (source, index) => {
+    const char = source[index]
+    if (char !== ',') return { emit: char, next: index + 1 }
+    let lookahead = index + 1
+    while (lookahead < source.length && /\s/.test(source[lookahead])) lookahead += 1
+    const terminator = source[lookahead]
+    return terminator === '}' || terminator === ']' ? { emit: '', next: index + 1 } : { emit: char, next: index + 1 }
+  })
+}
+
+/**
+ * SHA-256 of a UTF-8 text body as lowercase hex — the baseline hash both write
+ * faces (inline patch preflight and raw apply) compare against.
+ * @param {string} text
+ * @returns {string}
+ */
+export function sha256Text(text) {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
 /**

@@ -1,0 +1,10 @@
+{
+  "modelType": "anthropic",
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://fixture.invalid/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "sk-SENTINEL-CLAUDE-TOKEN",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "acme-haiku-1",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "acme-sonnet-1",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "acme-opus-1"
+  }
+}

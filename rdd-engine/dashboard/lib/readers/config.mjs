@@ -534,7 +534,7 @@ export const MODULE_DEFS = [
   {
     key: 'preset',
     title: '预设默认模型',
-    subtitle: 'tree / flow 场景拉起新会话（start-role、delivery-bridge、goal-tree、rdd_explore 探索 worker）时，每个预设实际跑哪个模型由两层文件决定：用户级 ~/.rdd/preset-models.json 影响本机所有项目，项目级 <数据根>/.rdd/preset-models.json 只影响当前数据根。项目级同键入整体覆盖用户级；"default"= 显式跟随部署默认；缺失 = 跟随部署默认。保存后下一次拉起即生效，无需重启 DSH。',
+    subtitle: 'tree / flow 场景拉起新会话（start-role、delivery-bridge、goal-tree、rdd_explore 探索 worker）时，每个预设实际跑哪个模型由两层文件决定：用户级 ~/.rdd/preset-models.json 影响本机所有项目，项目级 <数据根>/.rdd/preset-models.json 只影响当前数据根。编辑有两条路径：① 合并表逐行「编辑」——provider / model / fallback 均为「枚举 + 自定义输入」，候选来自本机 agent 静态配置文件；② 文件卡「编辑原文」——直接改该层整份 JSON，应用时校验格式合法性。两条路径共用同一校验口径与同一原子写面，保存后下一次拉起即生效，无需重启 DSH。',
     items: [
       { item: '用户级 ~/.rdd/preset-models.json 的条目（预设 id → 路由 provider/model/reasoningEffort/fallback，或 "default"）', layer: '生态配置文件', editable: true, infoOnly: true, consumers: ['start-role / delivery-bridge / goal-tree 拉起角色会话时经 dsh/shared/preset-models.ts 现读', 'rdd_explore 派遣探索 worker 同源读取；本机所有项目共用（本页首个跨出数据根的写面）'] },
       { item: '项目级 .rdd/preset-models.json 的条目（同形状；同键入整体覆盖用户级）', layer: '生态配置文件', editable: true, infoOnly: true, consumers: ['同上；只影响当前数据根，缺失即跟随用户级或部署默认'] },

@@ -26,7 +26,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import { parseJson, readText, writeJsonAtomic } from '../io.mjs'
+import { parseJson, readText, sha256Text, writeJsonAtomic } from '../io.mjs'
 import {
   DEFAULT_SENTINEL,
   ENTRY_KEYS,
@@ -34,10 +34,12 @@ import {
   PRESET_MODELS_FILENAME,
   PresetModelsError,
   ROUTE_KEYS,
+  inspectPresetModelsText,
   mergePresetModels,
   parsePresetModels,
   validatePresetEntry,
 } from '../preset-models.mjs'
+import { readPresetModelCandidates } from './preset-model-sources.mjs'
 
 /** Absolute path of the user-level file (`~/.rdd/preset-models.json`), never cached. */
 export function userPresetModelsPath() {
@@ -69,9 +71,10 @@ function unknownKeysOf(value) {
  * Build the observation shape for one layer (tolerant: never throws).
  * @param {string} absolutePath
  * @param {'user'|'project'} layer
+ * @param {{text: string|null, error: string|null}} read one already-performed read
  */
-function readLayer(absolutePath, layer) {
-  const { text, error } = readText(absolutePath)
+function readLayer(absolutePath, layer, read) {
+  const { text, error } = read
   if (text === null && error !== null) {
     return {
       layer,
@@ -160,19 +163,45 @@ function buildMerged(user, project) {
 /**
  * Read both layers fresh (no cache — an edit applies to the next launch) and
  * build the observation face consumed by the view and by /api/config.
+ *
+ * Additive keys only (acceptance 16 / #3 shape unchanged):
+ *   - `candidates` — the read-only provider/model enum sources;
+ *   - `raw.<layer>.{text, baseline}` — the raw editor's prefill + concurrency tag;
+ *   - `baseline` on each layer (same value the raw entry carries).
  * @param {{rddRoot: string, projectRoot: string}} context
  */
 export function readPresetModels(context) {
-  const user = readLayer(userPresetModelsPath(), 'user')
-  const project = readLayer(projectPresetModelsPath(context), 'project')
+  const userPath = userPresetModelsPath()
+  const projectPath = projectPresetModelsPath(context)
+  const userRead = readText(userPath)
+  const projectRead = readText(projectPath)
+  const user = readLayer(userPath, 'user', userRead)
+  const project = readLayer(projectPath, 'project', projectRead)
   const merged = buildMerged(user, project)
-  return { knownPresetIds: [...KNOWN_PRESET_IDS], user, project, merged }
+  const raw = {
+    user: rawTextOf(userRead),
+    project: rawTextOf(projectRead),
+  }
+  return {
+    knownPresetIds: [...KNOWN_PRESET_IDS],
+    candidates: readPresetModelCandidates(),
+    raw,
+    user: { ...user, baseline: raw.user.baseline },
+    project: { ...project, baseline: raw.project.baseline },
+    merged,
+  }
+}
+
+/** The raw editor's prefill: the disk text plus its SHA-256 baseline tag. */
+function rawTextOf(read) {
+  if (read.text === null) return { text: '', baseline: null }
+  return { text: read.text, baseline: sha256Text(read.text) }
 }
 
 /** Patch-side rejection with the HTTP contract's code (400/422 territory). */
 export class PresetModelsPatchError extends Error {
   /**
-   * @param {'unknown-preset'|'invalid-field'|'invalid-file'} code
+   * @param {'unknown-preset'|'invalid-field'|'invalid-file'|'stale-baseline'|'invalid-raw'} code
    * @param {string} message human message carrying the absolute path
    * @param {string} path target file absolute path
    * @param {{preset: string, path: string, value?: string, reason: string}[]} [fieldErrors]
@@ -185,6 +214,9 @@ export class PresetModelsPatchError extends Error {
     if (fieldErrors !== undefined) this.fieldErrors = fieldErrors
   }
 }
+
+/** The 409 wording shared by the endpoint response and the page's conflict bar. */
+export const STALE_BASELINE_MESSAGE = '文件已被修改，请重新加载后再编辑'
 
 /** Plain-object guard (the parser already rejected everything else). */
 function isPlainObject(value) {
@@ -315,4 +347,85 @@ export function applyPresetModelsPatch(context, layer, entries, remove = []) {
   const written = writeJsonAtomic(target, mergedObject)
   const after = readPresetModels(context)
   return { written, layerView: layer === 'user' ? after.user : after.project, mergedView: after.merged }
+}
+
+/** Absolute target of one layer's file (the `layer` is an enum, never a path). */
+export function presetModelsTarget(context, layer) {
+  return layer === 'user' ? userPresetModelsPath() : projectPresetModelsPath(context)
+}
+
+/**
+ * Dry-run judge for the raw editor: identical verdict to the inline patch gate,
+ * but over the whole submitted file (acceptance 11 / 14). Never writes.
+ * @param {{rddRoot: string, projectRoot: string}} context
+ * @param {'user'|'project'} layer
+ * @param {string} text the submitted file body
+ * @returns {{path: string, ok: boolean, errors: object[], parserMessage: string|null, warnings: string[]}}
+ */
+export function inspectPresetModelsRaw(context, layer, text) {
+  const target = presetModelsTarget(context, layer)
+  const inspected = inspectPresetModelsText(text, target, layer)
+  return {
+    path: target,
+    ok: inspected.ok,
+    errors: inspected.fieldErrors,
+    parserMessage: inspected.parserMessage,
+    warnings: inspected.warnings,
+  }
+}
+
+/** The 422 wording: field-level errors + the absolute path, original untouched. */
+function invalidRawMessage(inspected, target) {
+  const offenders = inspected.fieldErrors.map((error) => error.path).join('、')
+  return `拒绝应用：原文校验未通过（${inspected.fieldErrors.length} 处不合法：${offenders}）。原文件字节不变：${target}`
+}
+
+/** BOM-stripped JSON body of a text the inspector has already accepted. */
+function acceptedBodyOf(text) {
+  return JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text)
+}
+
+/**
+ * Apply one layer's WHOLE file from the raw editor (the second write face over
+ * the same two files).
+ *
+ * Fully synchronous sequence — read → baseline gate → parse gate → atomic write
+ * → reread — so two requests in this process can never interleave:
+ *
+ *   1. baseline gate: the disk text's SHA-256 must equal the hash the editor
+ *      loaded (`null` ⇔ the file did not exist). A mismatch is a `409`
+ *      `stale-baseline` (someone saved inline or from another tab meanwhile) and
+ *      nothing is written — the whole-file replacement must never silently
+ *      discard another writer's change (acceptance 13);
+ *   2. parse gate: the same `inspectPresetModelsText` verdict the dry-run shows;
+ *      any error rejects with `422 invalid-raw` and the original bytes stay;
+ *   3. write: the PARSED object goes through `writeJsonAtomic`, so the file keeps
+ *      the shared format (2-space indent + trailing newline) and key order /
+ *      unknown keys / unknown preset ids survive exactly as submitted;
+ *   4. reread: the response carries the post-write layer + merged views.
+ *
+ * @param {{rddRoot: string, projectRoot: string}} context
+ * @param {'user'|'project'} layer
+ * @param {string} text the submitted file body
+ * @param {string|null} baseline SHA-256 of the disk text at load time (`null` when absent)
+ * @returns {{written: {path: string, bytes: number, writtenAt: string}, warnings: string[], layerView: object, mergedView: object}}
+ */
+export function applyPresetModelsRaw(context, layer, text, baseline) {
+  const target = presetModelsTarget(context, layer)
+  const read = readText(target)
+  if (read.error !== null) throw new Error(`cannot read the file (${read.error})`)
+  const stale = read.text === null ? baseline !== null : baseline === null || sha256Text(read.text) !== baseline
+  if (stale) throw new PresetModelsPatchError('stale-baseline', STALE_BASELINE_MESSAGE, target)
+  const inspected = inspectPresetModelsText(text, target, layer)
+  if (!inspected.ok) {
+    throw new PresetModelsPatchError('invalid-raw', invalidRawMessage(inspected, target), target, inspected.fieldErrors)
+  }
+  const written = writeJsonAtomic(target, acceptedBodyOf(text))
+  const after = readPresetModels(context)
+  return {
+    written,
+    warnings: inspected.warnings,
+    layerView: layer === 'user' ? after.user : after.project,
+    mergedView: after.merged,
+  }
 }

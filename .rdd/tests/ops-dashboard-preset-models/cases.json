@@ -3,7 +3,10 @@
   "status": "active",
   "relatedCode": [
     "rdd-engine/dashboard/lib/views/config.mjs",
+    "rdd-engine/dashboard/lib/views/preset-models.mjs",
     "rdd-engine/dashboard/lib/readers/config.mjs",
+    "rdd-engine/dashboard/lib/readers/preset-models.mjs",
+    "rdd-engine/dashboard/lib/preset-models.mjs",
     "rdd-engine/dashboard/server.mjs",
     "rdd-engine/dashboard/static/app.js",
     "dsh/shared/preset-models.ts",
@@ -11,7 +14,10 @@
   ],
   "testCode": [
     ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
-    ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs"
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs",
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs",
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-adapter.mjs",
+    ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-browser-probe.mjs"
   ],
   "lastChange": "2026-12-02-ops-dashboard-project-home",
   "cases": [
@@ -733,6 +739,521 @@
         "静态读取 rdd-engine/scripts/start-role.ps1"
       ],
       "expected": "含「预设模型:」与「来源:」——需求 AC-3 指定的生效观测形态存在，dashboard 写对文件即可被其反映"
+    },
+    {
+      "id": "TC-200",
+      "title": "【枚举+自定义】provider / model / fallback.provider / fallback.model 四字段均为「枚举 + 自定义输入」控件，另有显式「自定义…」项",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-1",
+      "precondition": "临时 HOME 下三源夹具有效（DSH/OpenCode/Claude Code）；R8 面已交付",
+      "steps": [
+        "GET /config",
+        "检查模块内四个字段名、显式「自定义」项与候选数据面"
+      ],
+      "expected": "四字段齐全；存在「自定义」入口；候选面非空（枚举可列出候选）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:440",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-201",
+      "title": "自定义路径仅格式校验：手输「非候选」provider/model 仍可保存",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-1",
+      "precondition": "#3 行内保存端点可用；临时数据根",
+      "steps": [
+        "保存 rdd-dev = {provider: custom-only-provider, model: custom-only-model}",
+        "回读文件与单源解析器"
+      ],
+      "expected": "2xx；文件条目等于提交值；单源解析器可解析（不做候选成员校验）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:403",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-202",
+      "title": "自定义路径仍受既有校验门约束：空 provider 被拒、原文件字节不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC4-1",
+      "precondition": "项目级文件含 rdd-dev 既有条目",
+      "steps": [
+        "保存 rdd-dev = {provider: \"\", model: \"m\"}"
+      ],
+      "expected": "4xx 拒绝；原文件字节不变（与 #3 验收 3/4 同口径）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:413",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-203",
+      "title": "【联动】候选数据按 provider → models 分组：选中 OpenCode 的 zhipu-coding 只列该 provider 的模型",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-3",
+      "precondition": "OpenCode 夹具含 zhipu-coding/glm-5.2、glm-5.1；DSH 夹具含独立模型",
+      "steps": [
+        "读取候选面归一化视图",
+        "比对 zhipu-coding 的模型集合与 DSH 模型归属"
+      ],
+      "expected": "zhipu-coding 挂且仅挂自身模型；DSH 模型归属其它 provider（可据此联动过滤）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:452",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-204",
+      "title": "【现值不丢】条目值未命中任何候选时原值保留，不被清空或改写",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-4",
+      "precondition": "项目级 rdd-dev = legacy-provider/legacy-model（不在任何来源夹具中）",
+      "steps": [
+        "GET /config",
+        "检查编辑器数据面原值与候选面"
+      ],
+      "expected": "legacy-provider/legacy-model 原样保留；不出现在候选面（客户端据此显示「自定义」）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:457",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-210",
+      "title": "【候选来源】三源可见：DSH / OpenCode / Claude Code 的绝对路径 + 读取状态（已读取 N 个 provider / M 个模型）+ 候选值",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-2",
+      "precondition": "临时 HOME 下三源夹具全部有效",
+      "steps": [
+        "GET /config",
+        "逐源检查标签、绝对路径、读取状态与候选值"
+      ],
+      "expected": "三类来源标签与绝对路径可见；有效源显示「已读取 … provider … 模型」；三源模型/Provider 候选均出现",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:467",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-211",
+      "title": "【状态如实】有效 / 文件不存在 / 解析失败三种状态不得互相冒充",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC4-2",
+      "precondition": "DSH 缺失、OpenCode 损坏、Claude Code 有效",
+      "steps": [
+        "GET /config",
+        "分别检查三源状态窗口"
+      ],
+      "expected": "DSH 显示不存在；OpenCode 显示解析失败 + 原因；Claude Code 显示已读取——三态互不冒充",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:484",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-212",
+      "title": "【空 patch 层】DSH patch 层为空时显式说明「patch 层为空 / 内置路由未列出」，不得静默空列表冒充无候选",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC4-2",
+      "precondition": "DSH 夹具为顶层空数组 []（本机现状）",
+      "steps": [
+        "GET /config",
+        "检查 DSH 来源状态窗口"
+      ],
+      "expected": "页面明示 patch 层为空且内置路由未列出；页面 200",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:498",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-213",
+      "title": "【来源缺失降级】三源全缺失时状态区标不可用 + 原因，编辑器照常可用、保存不阻断",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC4-7",
+      "precondition": "三源文件全部移除",
+      "steps": [
+        "GET /config",
+        "检查三源状态窗口与编辑器模板",
+        "行内保存一条预设"
+      ],
+      "expected": "三源均标不可用/不存在；页面 200；编辑器可用；保存 2xx 且落盘",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:519",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-214",
+      "title": "【密钥零暴露】页面 HTML、接口响应、服务端日志、错误信息不含任何来源密钥值（含解析失败路径）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-6",
+      "precondition": "三源夹具各含唯一假密钥（apiKey / Authorization / ANTHROPIC_AUTH_TOKEN）",
+      "steps": [
+        "抓取 /config、/api/config、损坏源文件的错误页面与服务端日志",
+        "检索全部假密钥值"
+      ],
+      "expected": "任一密钥值均不出现；错误信息只含路径与解析错误类型",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:547",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-215",
+      "title": "【来源标注】候选带来源；非 DSH 候选带非阻断提示「非 DSH 路由 id，拉起时以引擎校验为准」且可选择可保存",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-5",
+      "precondition": "三源夹具有效",
+      "steps": [
+        "检查模块内非 DSH 提示文案",
+        "用 OpenCode 的 zhipu-coding/glm-5.2 经行内保存"
+      ],
+      "expected": "提示文案存在；该候选保存 2xx 并落盘（不对模型可用性强断言）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:563",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-216",
+      "title": "【来源非法值】来源文件里的空 model id 不得经枚举被提交：候选面不出现空值，同值仍被校验门拒绝",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC4-8",
+      "precondition": "OpenCode 夹具追加一个含空 model id 的 provider",
+      "steps": [
+        "GET /config 并归一化候选面",
+        "尝试保存该空 model 值"
+      ],
+      "expected": "候选面 provider/model 均非空；空 model 保存被拒绝且原文件不变",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:583",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-217",
+      "title": "【格式漂移】单源（OpenCode）损坏只影响自身：该源解析失败 + 原因，其它源与编辑器不受影响",
+      "type": "exception",
+      "priority": "P1",
+      "acceptance": "AC4-7",
+      "precondition": "OpenCode 文件写入非法 JSONC；DSH / Claude 有效",
+      "steps": [
+        "GET /config",
+        "检查损坏源状态窗口、其它源候选与编辑器模板"
+      ],
+      "expected": "页面 200；损坏源显示解析失败；其它源候选仍在；编辑器可用",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:592",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-220",
+      "title": "【原文编辑器入口】用户级/项目级各有独立入口，标题常驻该层文件绝对路径与影响范围",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-9",
+      "precondition": "两层 preset-models.json 存在",
+      "steps": [
+        "GET /config",
+        "在模块内定位两层原文入口窗口"
+      ],
+      "expected": "两个入口均可见；各自窗口含绝对路径；用户级标注「影响本机所有项目」、项目级标注「当前数据根」",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:609",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-221",
+      "title": "【预填】原文编辑器预填该文件当前磁盘原文（保留既有缩进与未知键）；文件非法时同样可打开并预填原文",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-10",
+      "precondition": "项目级文件写入 4 空格缩进 + 未知键的原文；另测文件非法（JSON 残缺）场景",
+      "steps": [
+        "GET /config",
+        "在数据岛或只读端点中比对逐字节原文",
+        "把文件改为非法 JSON 后重复预填检查"
+      ],
+      "expected": "预填内容与磁盘原文逐字节一致；文件非法时编辑器入口仍在且预填原文（就地修复入口）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:633",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-222",
+      "title": "【应用时校验·JSON 语法】非法 JSON 被拒：给出解析器位置/行号 + 文件绝对路径，原文件字节不变",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC4-11",
+      "precondition": "项目级文件含既有条目；原文应用端点已绑定",
+      "steps": [
+        "应用残缺 JSON「{ \"rdd-dev\": 」"
+      ],
+      "expected": "4xx 拒绝；错误含位置/行号与绝对路径；原文件字节不变",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:676",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-223",
+      "title": "【应用时校验·语义】字段级定位（rdd-dev.provider / fallback / reasoningEffort / 顶层非对象）被拒；\"default\" 合法",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC4-11",
+      "precondition": "原文应用端点已绑定；项目级文件含既有条目",
+      "steps": [
+        "分别应用空 provider、fallback 内空 model、空 effort、顶层数组、条目非对象",
+        "应用 {\"rdd-dev\":\"default\"}"
+      ],
+      "expected": "非法逐项 4xx 拒绝 + JSON 路径 + 绝对路径 + 原文件不变；\"default\" 2xx 落盘",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:702",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-224",
+      "title": "【警告不阻断】未知键 / 未知预设 id 不阻断应用；应用后页面仍按 #3 标注「被引擎忽略」",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-11",
+      "precondition": "原文应用端点已绑定",
+      "steps": [
+        "应用含未知键与未知预设 id 的全文",
+        "回读文件并 GET /config"
+      ],
+      "expected": "2xx 落盘且未知内容保留；页面标注「被引擎忽略」",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:714",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-225",
+      "title": "【落盘】合法应用一次原子写：2 空格缩进 + 尾换行（与行内保存同格式），刷新后页面读回新值",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-12",
+      "precondition": "原文应用端点已绑定",
+      "steps": [
+        "应用压缩格式的合法全文",
+        "检查落盘格式与页面回读"
+      ],
+      "expected": "2xx；文件为 2 空格缩进 + 尾换行；页面刷新呈现新值；无 tmp 残留",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:726",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-226",
+      "title": "【原子写失败】目标路径不可替换时拒绝应用，原对象不被破坏且无 tmp 残留",
+      "type": "exception",
+      "priority": "P1",
+      "acceptance": "AC4-12",
+      "precondition": "项目级 preset-models.json 被目录占据",
+      "steps": [
+        "向该数据根应用合法全文"
+      ],
+      "expected": "4xx/失败响应；目录原样保留；无 tmp 文件残留",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:741",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-227",
+      "title": "【基线一致性】期间被行内保存改写后，旧基线应用被拒并提示「文件已被修改，请重新加载后再编辑」",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC4-13",
+      "precondition": "原文应用端点已绑定（含基线字段）；行内保存可用",
+      "steps": [
+        "加载并记录基线",
+        "行内保存改写文件",
+        "以旧基线应用新全文"
+      ],
+      "expected": "4xx 拒绝；提示重新加载；文件保持行内保存后的内容（不静默覆盖）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:758",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-228",
+      "title": "【口径一致】同一份内容在原文应用与行内保存得到同一判定（单源解析器镜像契约测试）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC4-14",
+      "precondition": "原文应用与行内保存端点均已绑定",
+      "steps": [
+        "对合法/非法/`\"default\"` 样本矩阵分别走单源解析器、原文应用、行内保存",
+        "比对三方判定"
+      ],
+      "expected": "三方判定全部一致：不得一边放行、一边拒绝",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:791",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-229",
+      "title": "【写面不扩大】原文应用只写该层 preset-models.json；引擎下一次拉起现读即新值",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-15",
+      "precondition": "项目级数据根含既有文件；原文应用端点已绑定",
+      "steps": [
+        "快照数据根文件树",
+        "应用合法全文",
+        "比对差异并用单源 loadPresetModels 现读"
+      ],
+      "expected": "仅 preset-models.json 变化；合并解析取到新路由（无需重启）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:808",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-230",
+      "title": "【回归】#3 基线：模块/两分区/合并有效值视图/两份文件绝对路径仍成立",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-16",
+      "precondition": "临时数据根含合法两层文件",
+      "steps": [
+        "GET /config",
+        "检查模块与既有分区/合并视图/路径"
+      ],
+      "expected": "页面 200；两分区与合并视图齐全；两份文件绝对路径可见",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:351",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-231",
+      "title": "【回归】只读不变量：页面/接口读取不落盘（预设文件与三类来源文件均零漂移）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-16",
+      "precondition": "临时数据根与临时 HOME 三源夹具",
+      "steps": [
+        "快照数据根与三源文件",
+        "GET /config 两次 + /api/config 一次",
+        "再快照比对"
+      ],
+      "expected": "零漂移；读取面不产生任何落盘副作用（含来源文件只读）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:369",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-232",
+      "title": "【无 JS 基线】SSR 只读可读，枚举/自定义/原文编辑入口不得出现可用假入口（须 disabled 或位于 <template>）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC4-16",
+      "precondition": "默认 SSR 页面",
+      "steps": [
+        "GET /config",
+        "剔除 <template> 后检查 preset 字段控件"
+      ],
+      "expected": "合并表与两分区在 SSR 可读；无 JS 时不存在可用枚举/自定义控件（不造假入口）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:375",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
+    },
+    {
+      "id": "TC-234",
+      "title": "【新建语义】用户级文件不存在时原文应用新建：只写入用户提交的内容",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC4-10",
+      "precondition": "用户级 preset-models.json 不存在；用户级原文应用端点已绑定",
+      "steps": [
+        "应用只含 rdd-qa 的合法全文",
+        "回读用户级文件"
+      ],
+      "expected": "2xx；文件出现且只含提交的条目（与 #3 验收 7 一致）",
+      "codeRef": ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs:823",
+      "sourceChange": "2026-12-02-ops-dashboard-project-home",
+      "status": "active",
+      "crossFeature": [
+        "ops-dashboard"
+      ]
     }
   ]
 }

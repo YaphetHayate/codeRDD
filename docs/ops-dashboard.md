@@ -57,7 +57,23 @@
 | `/api/config/ux-subagents` | UX 子代理配置（`+sync` 触发 ux-sync） |
 | `/api/config/preset-models` | 预设默认模型**两层**条目级 patch：`POST {"layer":"user"\|"project","entries":{"<presetId>":<路由对象\|"default">},"remove":["<presetId>"]}`（`layer` 是枚举不是路径；`remove` 删除该层该键）。读 → 校验 → 行级合并 → 原子写 → 回读，只改提交的条目，**其它条目与未知键原样保留（含被编辑条目自身的未知子键：已知字段以提交值为准，`fallback` 整体移除时其内部未知键不复活）**；非法输入 422（`unknown-preset` / `invalid-field` / `invalid-file`，带目标文件绝对路径与字段级错因）且原文件字节不变。项目级写 `<数据根>/.rdd/preset-models.json`，用户级写 `~/.rdd/preset-models.json`——**首个跨出数据根的写面**（影响本机所有项目，前端二次确认）；条目值只接受路由对象或 `"default"`（`null` 是非法条目值，删除走 `remove`） |
 | `/api/project/pick` / `/api/project/switch` | 原生目录对话框切换数据根 |
+| `/api/config/preset-models/raw/validate` | 预设默认模型**原文编辑器 dry-run**：`POST {"layer":"user"\|"project","text":"<该层 preset-models.json 全文>"}` → `200 {ok:true, code:"valid"\|"invalid", path, errors[], parserMessage, warnings[]}`，**不落盘**。`errors[].path` 是 JSON 路径（`rdd-dev.provider`；顶层非对象 `<root>`；JSON 语法错 `$json` 并带 `line`/`column`），`parserMessage` 是引擎单源解析器镜像的原消息；未知键 / 未知预设 id 只进 `warnings`（不阻断）。`400 invalid-payload` / `413 payload-too-large`（沿用 8192 字节上限） |
+| `/api/config/preset-models/raw/apply` | 预设默认模型**原文整文件写面**：`POST {"layer","text","baseline":"<sha256 hex>"\|null}`。读 → **基线门**（`baseline` = 编辑器加载时的磁盘 SHA-256，文件缺失时为 `null`；不一致 `409 stale-baseline`，原文件不动）→ 校验门（与行内 patch 同一解析器镜像，失败 `422 invalid-raw` 带 `errors`/`parserMessage`）→ 原子写 → 回读；`200 {ok:true, code:"applied", layer, path, bytes, writtenAt, warnings, layerView, merged}`。落盘内容 = `JSON.parse(text)` 经 `writeJsonAtomic` 序列化（2 空格缩进 + 尾换行），键顺序 / 未知键 / 未知预设 id 原样保留；缺失文件应用即新建（只含提交内容）。`500 write-failed` 时原文件不动 |
 | `/api/exploration/pair/delete` | 产物对**成对删除**（`POST {"slug": "..."}`）：移除 artifact 与 summary 两文件并同步移除 hot.json / index.json 对应条目，全删或全留（失败回滚）；前端二次确认在触发路径上；孤儿产物对拒绝（422）；条目匹配对齐引擎 Get-PathIdentity 语义，zone 写面为引擎同款紧凑形状（往返兼容） |
+
+### 预设默认模型：候选来源与两条编辑路径
+
+页面每次请求**现读**三类 agent 工具的静态配置文件，只做**白名单投影**（只提取 provider / model id 与展示名，绝不读取密钥字段；运维端对这三个文件**只读**，没有任何写入口）：
+
+| 来源 | 路径（可用 env 改读取位置，写面不受影响） | 提取 |
+|------|------|------|
+| DSH | `$DSH_HOME/profiles/web/cordis.patch.yml`（`DSH_HOME` 为空则 `~/.dsh`） | 自写 fail-closed 块 YAML 子集读取器：`llm-pi-ai` 的 `config.providers.<id>.models[].id` + `llm-deepseek` 的 `config.models[].id`；`disabled: true` 条目跳过，同 id 多条按文档顺序取并集 |
+| OpenCode | `$XDG_CONFIG_HOME/opencode/opencode.jsonc`（默认 `~/.config`） | JSONC 解析后仅 `provider.<id>.models.<modelId>`；不读 `options` / `mcp` / `npm` |
+| Claude Code | `$CLAUDE_CONFIG_DIR/settings.json`（默认 `~/.claude`） | 仅 `env.ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS}_MODEL`；provider 为推断值 `anthropic`；不读 token / baseURL |
+
+四态**互不冒充**：`ok`（已读取 N 个 provider · M 个模型）/ `empty`（文件存在 · 无候选；DSH patch 层为空时附「内置路由未列出」说明）/ `missing`（文件不存在）/ `error`（读取或解析失败 + 原因类别）。任一来源异常都不阻断保存：行内编辑器的「枚举 + 自定义…」控件退化为手输，仅做格式校验。
+
+两条编辑路径共用**同一校验口径**与**同一原子写面**：① 合并表逐行「编辑」——`provider` / `model` / `fallback.provider` / `fallback.model` 是原生分组下拉（按来源 `optgroup`）+ 显式「自定义…」项，provider→model 联动，现值未命中候选时保留原值并显示为自定义；② 文件卡「编辑原文 / 新建原文 / 修复原文」——整份 JSON 内联编辑，「校验」走 dry-run，「应用」经基线门 + 校验门后原子落盘（用户级先二次确认）。行内保存后整页刷新，原文编辑器随刷新重载（不做实时双向同步）。
 
 ## 配套 CLI
 

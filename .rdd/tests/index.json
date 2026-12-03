@@ -411,7 +411,10 @@
       "feature": "ops-dashboard-preset-models",
       "relatedCode": [
         "rdd-engine/dashboard/lib/views/config.mjs",
+        "rdd-engine/dashboard/lib/views/preset-models.mjs",
         "rdd-engine/dashboard/lib/readers/config.mjs",
+        "rdd-engine/dashboard/lib/readers/preset-models.mjs",
+        "rdd-engine/dashboard/lib/preset-models.mjs",
         "rdd-engine/dashboard/server.mjs",
         "rdd-engine/dashboard/static/app.js",
         "dsh/shared/preset-models.ts",
@@ -419,11 +422,14 @@
       ],
       "testCode": [
         ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs"
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs",
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs",
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-adapter.mjs",
+        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-browser-probe.mjs"
       ],
-      "activeCount": 38,
+      "activeCount": 65,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-12-02",
+      "lastUpdated": "2026-12-03",
       "lastChange": "2026-12-02-ops-dashboard-project-home"
     },
     {
