@@ -33,10 +33,10 @@ PM 归档（longTask 信号触发）→ start-role -Role PLANNER -TaskJson ...�
   6. 循环 4-5；中断后任意新规划者会话 resume 续跑（status 触碰兜底补推漏推节点）
   7. 集成验收链  全部子任务终态 → [集成/联调]（DEV）→ [整体验收]（QA）
                   —— 细则见 §整体验收闭环
-  8. conclude    结案：全部任务终态 + ACCEPT 结论=通过 硬门 → final-report
-                  + delivery-annex.md（含 rdd-flow check 与「整体验收结论」区）；
-                  未完结派生（proposed/confirmed/registered 未终态）拒结
-                  （DERIVATION_PENDING）——单 run 收敛
+  8. conclude    结案：全部任务终态 + ACCEPT 结论=通过 + **用户签字**（signoff 内容绑定）
+                  硬门 → final-report；未完结派生（proposed/confirmed/registered
+                  未终态）拒结（DERIVATION_PENDING）——单 run 收敛
+                  明细见 §整体验收闭环「用户签字门」
 ```
 
 **职责分工**：推送全自动（解锁即推、同 task×role 存活会话复用、session-create 类失败自动重试），规划者的工作收敛为**裁定**（settle / reclaim / rollback / replan）与**异常处置**（pointer 类推送失败人工 `dispatch` 重推、依赖调整、驳回移交、冲突调和）。长任务纪律：等 > 询问用户 > 回收。
@@ -212,6 +212,15 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 **结案硬门**：`conclude achieved` 前置 ACCEPT 结论=通过——`ACCEPTANCE_PENDING`（验收链未走完/结论不可判）与 `ACCEPTANCE_NOT_PASSED`（结论=不通过，失败点见 §2）优先于 goal 锚校验报出；不通过时 run 保持开放，失败点经覆盖映射定位责任任务链（返工复用 reclaim/rollback）。
 
+**用户签字门（conclude-signoff，2026-11-30）**：**引擎的验收结论不等于用户的验收结论**——QA 在 §3 写"总结论：通过"只说明交付侧自证通过，而 `conclude` 是不可逆终局（无 reopen，验收结论事后被推翻只剩新建树）。因此 conclude 前有最后一道**用户签字**硬门（`SIGNOFF_MISSING` / `SIGNOFF_STALE` / `SIGNOFF_NONCE_MISMATCH` / `SIGNOFF_CONSUMED`）：
+
+1. `delivery-bridge.cmd -Command signoff -RunId <id> -Action prepare` → 返回 digest、8 位短码与 binding 摘要（验收状态、任务终态、阶段/设计审查、节点状态）。
+2. 规划者把摘要与短码**原样呈用户**，明确问「是否同意结案」；**规划者不得代签、不得代拟用户原话**。
+3. 用户给出原话后 `-Action sign -UserVerdict "<用户原话>" -Nonce <短码>`；签字落归档 `signoff/conclude-<runId>.json`，并向归档决策账本追加 `kind=signoff`（decider=user）条目。
+4. `conclude` 复算 digest：验收报告字节 / 任务终态 / 阶段验收与设计审查状态 / 节点状态任一变化 → `SIGNOFF_STALE`，必须重新呈报用户重签。
+
+> 为什么绑内容而不只绑一句话：人工验收与自动验收的分歧通常发生在"看的时候是这样、结的时候又变了"——digest 让签字只对用户真正看过的那个状态有效。三种 outcome 一律需要签字（budget_exhausted / space_exhausted 同样是不可逆终局）。
+
 **场景分层**：桥接 run = 上述全套；非桥接多需求 = 判据 + 设计文档 `acceptance_ref` 对齐 + QA 在 VERIFY 阶段对照判据逐条核验（不建验收链节点）；单需求/快速通道 = 豁免。旧 run（bridge.json 无 `acceptance` 键）行为不变。
 
 ## 并行协作冲突治理细则（parallel-coordination）
@@ -261,9 +270,9 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 > **新颁布一律带 `-ReviewMode subagent`（dsh 下硬性）**。legacy 链的 graft 判据 `Test-AuditorDeployed` 是双探（引擎旁 `rdd-auditor/SKILL.md` 角色卡目录 or repo `dsh/presets/rdd-auditor` 任一在场即 true）——**角色卡在场 ≠ dsh preset 在场**：按 `.rdd/skills/` 布局安装角色的项目恒使探测为真，legacy 链随之落审查节点；节点需真实 AUDITOR 会话 claim+report 才能 settle，而 dsh 产品面默认 8 组 preset 不含 `rdd-auditor` → 节点不可派发、审查卡死（规划者派子代理产的 DesignReviewFile 也进不了链——submit 对缺键 run 报 `DESIGN_REVIEW_LEGACY_RUN`）。卡死处置：删除 run 目录 → task.json 复位 → 带 `-ReviewMode subagent` 重建（评审产物可直接复用 submit）；**禁止手工装配 rdd-auditor preset 进 DSH_HOME 自救**——用户域部署面规划者不得代装配，且 preset 缺席非根因（legacy 节点形态才是）。
 
-**范围与计数豁免（design-scope-gate，引擎 1.4.0 / 2026-10-25）**：汇聚审查的方法论存在理由是**跨文档一致性**——审查只在「≥2 份 in-scope 设计文档并行」时才有汇聚视野需求。`promulgate -ReviewExcludeRoles <角色表>`（**缺省 `UX`**，过渡政策：UX 角色卡优化期间暂离语义审查，回归 = 颁布时传 `NONE`）落 `review_excluded_roles` 键；**非空**键 = 范围语义：被排除角色文档（按 `-cto/-ux/-qa` 后缀归属）离开审查对象面（docs/doc_tasks），**in-scope 文档 <2 → 阶段 exempt 计数豁免**（单文档或全被排除时快速通道，basis 记入 plan-log exempt 事件）。缺键 / **`NONE`（规范化为空数组——空串会被 powershell.exe -File 吞参，NONE 是 CLI 安全哨兵）** = 完整旧行为（全量审查面、≥1 即审——既不排除也不计数豁免，是本特性的整体还原开关）。**边界：范围排除只作用于语义审查面**——机械链（变更地图解析/推送门文件冲突检测/settle design_map 门/回执一致性核对）直读 task designDocs **永不过滤**；UX 的变更地图义务不随审查范围排除而豁免。规划者纪律不变：exempt 不是漏审，status 审查窗口期显式呈现范围配置。
+**范围与计数豁免（design-scope-gate，引擎 1.4.0 / 2026-10-25）**：汇聚审查的方法论存在理由是**跨文档一致性**——审查只在「≥2 份 in-scope 设计文档并行」时才有汇聚视野需求。`promulgate -ReviewExcludeRoles <角色表>`（**缺省 `UX`**，过渡政策：UX 角色卡优化期间暂离语义审查，回归 = 颁布时传 `NONE`）落 `review_excluded_roles` 键；**非空**键 = 范围语义：被排除角色文档（按 `-cto/-ux/-qa` 后缀归属）离开审查对象面（docs/doc_tasks），**in-scope 文档 <2 → 阶段 exempt 计数豁免**（单文档或全被排除时快速通道，basis 记入 plan-log exempt 事件）。缺键 / **`NONE`（规范化为空数组——空串会被 powershell.exe -File 吞参，NONE 是 CLI 安全哨兵）** = 完整旧行为（全量审查面、≥1 即审——既不排除也不计数豁免，是本特性的整体还原开关）。**边界：范围排除只作用于语义审查面**——机械链（变更地图解析/推送门文件冲突检测/settle design_map 门/回执一致性核对）直读 task designDocs **永不过滤**（design_maps 解析仍吃全部 designDocs；UX 文档带变更地图段仍机读）；**UX 的变更地图义务自引擎 1.5.0（design-map-ux-exempt）整体豁免**——UX v2 交互稿为中心重构后不产变更地图，UX 交接门改为 ux-deliverable-gate（G1 附件必备段 / G2 定稿索引自洽拒收级；G3 基底声明 / G4 manifest 可解析警示级落 design_maps）。规划者纪律不变：exempt 不是漏审，status 审查窗口期显式呈现范围配置。
 
-**机械前置：design-map settle 门（fail-fast）**：CTO/UX 设计文档的变更地图格式契约前移到 settle 四查第 4 查（角色交接门）——`Read-DesignChangeMap` 现解析判定：段缺失 / 行不可解析 / 计数行与文件数不一致 / 段在但零文件行且无计数声明 → **settle 直接拒**（`SETTLE_EVIDENCE_REJECTED`，问题清单带修复指引，格式级秒拒不再等审查波）；旧格式（legacy 地图）保持警示降级不拒。语义维度（错位/失真/遗漏）不在此门——仍归汇聚审查/角色自查/QA 测试先行。QA 测试先行文档不受变更地图契约约束。角色卡侧配套：CTO/UX SKILL.md 出报前自检项 + UX spec-template §8 契约段（此前 UX 模板完全无变更地图契约——exploration-cache-ux S1 两份 UX 文档静默失明的根因）。
+**机械前置：design-map settle 门（fail-fast）**：**CTO** 设计文档（UX 自 1.5.0 design-map-ux-exempt 豁免，交接改走 ux-deliverable-gate）的变更地图格式契约前移到 settle 四查第 4 查（角色交接门）——`Read-DesignChangeMap` 现解析判定：段缺失 / 行不可解析 / 计数行与文件数不一致 / 段在但零文件行且无计数声明 → **settle 直接拒**（`SETTLE_EVIDENCE_REJECTED`，问题清单带修复指引，格式级秒拒不再等审查波）；旧格式（legacy 地图）保持警示降级不拒。语义维度（错位/失真/遗漏）不在此门——仍归汇聚审查/角色自查/QA 测试先行。QA 测试先行文档不受变更地图契约约束。角色卡侧配套：CTO SKILL.md 出报前自检项（UX 侧原 spec-template §8 契约段已随 UX v2 交互稿为中心重构移除；UX 交接验收改为 ux-deliverable-gate——G1 附件必备段「需求覆盖映射/定稿产物索引/设计决策记录」+ G2 `design/mockups/final-index.json` 在盘且 `mockups[].file` 无死链，拒收级；G3 基底声明 / G4 manifest 可解析警示级落 design_maps）。
 
 **僵滞预警（S4-lite）**：`design_review` 处于 `ready`/`failed` 且其最后一次 plan-log 状态事件超过 24h（`DesignReviewStaleHours`）→ status 警示「疑弃置」（2026-10-13 launcher run 先例：fail 波后重审未提交，run 静默滞留 12 天无人感知）——派审 / replan 收口 / 呈用户裁决，勿静默搁置。watcher digest 会接住 status 警示面。
 
@@ -295,7 +304,8 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 | 信号 | 去向 |
 |------|------|
 | DesignReviewFile 环境类错误（文件缺/不可解析/契约违规） | 新链 `submit` 门拒 / legacy settle 门拒（`SETTLE_EVIDENCE_REJECTED` 带问题清单）→ 修复重报（新链由规划者重派子代理核验或复核文件后重 submit；legacy 同会话 redo）；legacy 会话死走 reclaim |
-| settle design_map 门拒（`design_map gate:` 前缀问题：段缺失/行不可解析/计数不一致/零声明） | **设计侧自查修复即可**（格式级，无需重派审查）：CTO/UX 按 rdd-cto/design-template.md / rdd-ux/references/spec-template.md §8 行格式补段/修行，settle 重报；机械问题不进语义审查波 |
+| settle design_map 门拒（`design_map gate:` 前缀问题：段缺失/行不可解析/计数不一致/零声明） | **设计侧自查修复即可**（格式级，无需重派审查）：**CTO** 按 rdd-cto/design-template.md 行格式补段/修行，settle 重报；机械问题不进语义审查波 |
+| settle ux_deliverable 门拒（`ux_deliverable gate:` 前缀问题：UX 附件缺必备段 / final-index.json 缺失·不可解析·死链） | **UX 侧自查修复即可**（格式级，v2 交付完备门，1.5.0）：按 rdd-ux/references/spec-template.md 补段、按 execution-strategy.md 生成 final-index 并确保条目文件在盘，settle 重报；变更地图对 UX 已豁免 |
 | 审查发现需求本体空缺（验收不可测/覆盖洞/依赖错标——设计侧无法承接） | finding 呈现用户建议回流 PM（`rdd-flow reject -From <AUDITOR/AUDITOR-DELEGATED> -To PM` 按驳回协议——子代理形态驳回由规划者代递），不阻塞其余设计维度裁定 |
 | 同任务/同因驳回 ≥2 次（重做波后再 fail 同因） | 建议走 RCA：升级用户裁决（conflict escalated 或规划者上报），必要时 replan 重划阶段 |
 | 设计类问题（错位/失真/遗漏/跨设计不一致/DESIGN_MAP_INVALID 实锤） | 走设计审查 fail 波自动重做，不回流 PM |
@@ -379,7 +389,8 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 | 同一节点第二个会话被唤起 | bridge claim 返回 `NODE_NOT_CLAIMABLE` + 认领者信息 + 可领清单，按清单改领 |
 | 节点被依赖阻塞 | `NODE_BLOCKED_BY_DEPS` 附阻塞源：等上游 settle（解锁后自动推送）或 `deps remove` |
 | claim/dispatch 报 `NODE_BLOCKED_BY_GATE`（消息含 replan 吸收指引） | 派生任务已入册未吸收——`replan` 将其纳入阶段（见 §范围缺口派生）；**无 Force 旁路** |
-| settle 报 `SETTLE_EVIDENCE_REJECTED` | `reclaim -NodeId`（同阶段：原会话存活 in-place 重做 / 否则剪枝重建）或 `rollback`（跨阶段，见命令面板「回退」） |
+| settle 报 `SETTLE_EVIDENCE_REJECTED` | `reclaim -NodeId`（同阶段：原会话存活 in-place 重做 / 否则剪枝重建）或 `rollback`（跨阶段，见命令面板「回退」）；**打回消息按硬约束 17 双栏分列**：引擎拒因逐字引用（error code + 问题清单）｜planner 判断标注个人意见——引用契约规则作拒因前现读当前版 references，勿凭会话记忆（过期记忆 = 假归因） |
+| settle 结果里的 `stakeholder_passive` | settle 推送甄别（引擎 1.5.1）：并行同段角色（如 CTO settle 时的 UX/QA 持有者）不再收到「上游交付通知」广播——落 passive 列表仅状态可见、零推送；只有直接消费该交付的阶段持有者（`Get-StageFeedConsumers`：PM→全、CTO/UX→DEV、DEV→QA、QA→无）才收信息指针。对账推送时勿把 passive 列表当推送失败 |
 | 树已 settle、flow 未流转 | `pending_sync` 自动记录；每次 status 自动重试修复 |
 | 会话死在 claimed | `reclaim -NodeId`（dead-claim：存活预检 → 自动重推，新会话第一动作 claim 接管）——**先确认它真死了**：跑得久 ≠ 死 |
 | reclaim 报 `RECLAIM_TARGET_ALIVE` | 目标上仍有存活会话在干——不是回收对象，等它 report。两个证据面：①边车绑定的会话探针可证存活；②边车绑定不可用（缺失/损坏/被代跑清空）时，花名册里绑到**本节点**的存活会话即证据（仅此分支生效：认领已被证实 dead 的，其回收 + 重推恰好要复用那个存活兄弟会话，不否决——见 test-inplace-redo T5） |

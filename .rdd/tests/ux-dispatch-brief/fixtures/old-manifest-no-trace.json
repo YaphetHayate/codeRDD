@@ -1,0 +1,23 @@
+﻿{
+    "title":  "商品卡片 方案对比",
+    "hint":  "选择最满意的方案后，在会话中告知 UX",
+    "variants":  [
+                     {
+                         "id":  "a",
+                         "name":  "A · 信息优先",
+                         "desc":  "高密度多栏网格，工具感配色",
+                         "type":  "html",
+                         "src":  "direction-a-card.html",
+                         "focus":  "card",
+                         "base":  "base/shop-16x9.png"
+                     },
+                     {
+                         "id":  "b",
+                         "name":  "B · 任务优先",
+                         "desc":  "聚焦主操作区，层级清晰",
+                         "type":  "html",
+                         "src":  "direction-b-card.html",
+                         "focus":  "card"
+                     }
+                 ]
+}

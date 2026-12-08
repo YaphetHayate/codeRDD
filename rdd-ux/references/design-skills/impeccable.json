@@ -1,0 +1,131 @@
+{
+  "$schema": "ux-design-skill-rules",
+  "skill": "impeccable",
+  "ruleset_version": "1.0.0",
+  "pinned_ref": "9a3b10596d595ec7e97064f0d439b7bc4576c366",
+  "generated_at": "2026-12-08T02:20:00Z",
+  "generated_by": "DEV maintenance-time distillation",
+  "source_repo": "https://github.com/pbakaus/impeccable",
+  "reviewed_by": "pending-user-review",
+  "rules": [
+    {
+      "id": "impeccable/C-001",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "正文/占位文本对比度低于 4.5:1，或大文本低于 3:1（AAA 要求 7:1）；彩色表面上不要用灰色做次要文字，应从该色相取色。",
+      "source": "reference/audit.md#1. Accessibility (A11y)"
+    },
+    {
+      "id": "impeccable/C-002",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "交互元素缺角色、可访问名或状态；图标按钮没有可访问名；装饰图标未对读屏隐藏；纯图标控件缺 aria-label。",
+      "source": "reference/audit.md#1. Accessibility (A11y)"
+    },
+    {
+      "id": "impeccable/C-003",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "键盘不可达：缺焦点指示、Tab 顺序与视觉顺序不一致、存在键盘陷阱；粘性 UI/浮层遮挡当前焦点控件（focus-not-obscured）。",
+      "source": "reference/audit.md#1. Accessibility (A11y)"
+    },
+    {
+      "id": "impeccable/C-004",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "语义 HTML 问题：标题层级跳级、缺 landmark、div 代替 button；图片缺 alt；表单输入缺 label、错误提示或必填标记。",
+      "source": "reference/audit.md#1. Accessibility (A11y)"
+    },
+    {
+      "id": "impeccable/C-005",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "减少动态：缺有意的替代方案，或用全局 0.01ms 杀死动效；闪烁超阈值；动画阻塞阅读、聚焦或任务完成。",
+      "source": "reference/audit.md#1. Accessibility (A11y)"
+    },
+    {
+      "id": "impeccable/C-006",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "性能：循环内读写布局造成 layout thrashing；动画 layout 属性或使用无界 blur/filter/shadow；图片/重媒体无 lazy load；will-change 滥用或常驻。",
+      "source": "reference/audit.md#2. Performance"
+    },
+    {
+      "id": "impeccable/C-007",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "主题：硬编码颜色未走 token；深色模式缺失或对比不足；token 类型混用/用错；切换主题时值不更新。",
+      "source": "reference/audit.md#3. Theming"
+    },
+    {
+      "id": "impeccable/C-008",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "响应式：固定宽在移动端破版；触控目标小于 44×44（WCAG 2.5.8 至少 24×24 CSS px 或有例外）；触控手势失败/吞页面滚动/中断后卡死；窄视口横向滚动；文字放大破版。",
+      "source": "reference/audit.md#4. Responsive Design"
+    },
+    {
+      "id": "impeccable/C-009",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "实现完整性：反复出现的实现捷径、设计系统漂移、误导或纯装饰内容、结构与不相关产品可互换；逐条在上下文中复核并标注误报。",
+      "source": "reference/audit.md#5. Implementation Integrity (CRITICAL)"
+    },
+    {
+      "id": "impeccable/C-010",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "状态齐备：hover、disabled、loading、error、empty 都要有；同时具备真实内容、可用控件、响应式布局与键盘焦点。",
+      "source": "reference/craft-floor.md#Verify"
+    },
+    {
+      "id": "impeccable/C-011",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "间距节奏：相关组紧凑、区块之间更宽松；标题上方空间大于下方；检查 computed 值而不是凭截图感觉。",
+      "source": "reference/craft-floor.md#Verify"
+    },
+    {
+      "id": "impeccable/C-012",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "排版底线：正文 65–75ch，显示字号不超过 6rem，字距不紧于 -0.04em；真实文案在每个断点不溢出；选区、光标、滚动条、焦点环、下划线偏移与等宽数字使用主题色而非浏览器默认。",
+      "source": "reference/craft-floor.md#Verify"
+    },
+    {
+      "id": "impeccable/C-013",
+      "layer": "craft",
+      "usage": ["detect"],
+      "text": "文案：使用产品自己的语言；控件名称说明其动作；错误同时说明问题与恢复路径；替换事实文案或新增声明前先询问。",
+      "source": "reference/craft-floor.md#Verify"
+    },
+    {
+      "id": "impeccable/A-001",
+      "layer": "aesthetic",
+      "usage": ["detect"],
+      "text": "拒绝页面骨架套路：等尺寸 icon + 标题 + 文本卡片网格作页面结构；嵌套卡片；巨数字 hero；每节眉题；无序列意义的 01/02/03；无必要的模态。",
+      "source": "reference/craft-floor.md#Refuse"
+    },
+    {
+      "id": "impeccable/A-002",
+      "layer": "aesthetic",
+      "usage": ["detect"],
+      "text": "拒绝表面俗套：渐变文字；装饰性玻璃/模糊；圆角框单侧色条；非新粗野主义的硬偏移阴影；用圆角软阴影矩形、进度环或迷你折线充当内容；把等宽字体当技术戏服。",
+      "source": "reference/craft-floor.md#Refuse"
+    },
+    {
+      "id": "impeccable/A-003",
+      "layer": "aesthetic",
+      "usage": ["detect"],
+      "text": "拒绝图标/装饰替代：emoji 或 Unicode 字形代替图标；系统显示字体（Impact/Arial Black）冒充自有显示字体；几何遮罩冒充有机图像轮廓；加载符号当装饰（含军国/仇恨符号禁令）。",
+      "source": "reference/craft-floor.md#Refuse"
+    },
+    {
+      "id": "impeccable/A-004",
+      "layer": "aesthetic",
+      "usage": ["detect"],
+      "text": "动效底线：一次有编排的动作，而不是散落的相同段落 fade；从可见默认值出发的指数 ease-out；不要所有过渡用同一时长；阴影带偏移与柔和模糊，零偏移彩色光晕是装饰。",
+      "source": "reference/craft-floor.md#Verify"
+    }
+  ]
+}

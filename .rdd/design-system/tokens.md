@@ -113,7 +113,26 @@
 | pairFileRow-* | mono 12px text-primary / dot 6px / btn-copy-mini 高 22px ghost | PairDetail · 清单行（mini 复制按钮闪变 ✓/× 反馈） | 同上 |
 | pairTimeApprox | text-secondary「≈」前缀 + title/aria-label 全文字 | 生成时间 · 近似标注（mtime 双轨口径） | 同上 §5.5 |
 | pairPathCopy | field-val-mono + btn-copy-mini + copy-hint | PairDetail · 路径行内复制（动作行之外的第二复制落点） | 同上 §5.4 |
+| projectHome-head / card-grid | `--ops-space-5` 内距 / `grid-auto-rows: 1fr` / `repeat(2, minmax(0,1fr))` / gap 16px | ProjectHome · 页头与卡片网格（行等高，≤1024px 单列） | project-home-ux.md §2 |
+| projectCard-* | bg-surface / border-subtle / radius-card 8px / padding 24px / shadow-card；hover `translateY(-2px)` + `shadow-card-hover` + 边框 action-primary | ProjectCard · 容器（整卡为锚） | 同上 §3.1 |
+| projectMetric-* | label 12px text-secondary / value 16px·700 text-primary·tabular-nums / 缺值 13px·600 text-secondary | ProjectCard · RDD 版本 / 需求归档 | 同上 §2 |
+| unreachableCard-* | bg-subtle 底 + dashed border-default + 无阴影 + 名称/数值 text-secondary | ProjectCard · 不可达态（只标注不移除） | 同上 §3.1 |
+| unreachableBadge-* | 白底 pill + border-default + 8px error 圆点（装饰）+ text-primary 文字 | 不可达徽标（色点冗余编码，文字承担识别） | 同上 §6 |
+| switcherItem-* | min-h 40px / padding 8px 10px / radius-card / hover bg-subtle / 当前行 accent-tertiary；unreachable 原生 disabled | SwitcherPanel · 项目清单行（行即开关；对齐 CTO `.switcher-item`） | 同上 §3.1 |
+| homeNote-* | `.note-bar` 同构 + `:empty{display:none}` | 主页反馈区 `#ops-home-note`（浏览失败/清单损坏） | 同上 §2 |
+| engineVersion-* | 12px text-secondary label + 值 text-primary·700·tabular-nums（`code`）；title 说明 | 页脚 EngineVersionTag（与项目 RDD 版本可辨识区分） | 同上 §2 |
+| switcherProjectList-max | `max-height: 264px` 内滚 | 面板清单容器（容量上限由 CTO 定） | 同上 §5 |
+| switcherPanel-width-v2 | `min(600px, calc(100% - 40px))`（v1 560px） | SwitcherPanel · 宽度（为右侧「RDD 版本 · 归档数」留位） | 同上 §2 |
+| presetModule-* | `.preset-filebars` 2 列（≤1280 单列）/ `.preset-wrap` max-height:none / `.preset-editor-grid` 2 列（≤1280 单列） | PresetModelsModule · 分区与编辑器网格（仅布局，零色值） | preset-models-config-ux.md §2.2 |
+| presetRoute-* | text-secondary(provider) / text-primary(mono model) / border-default(effort 胶囊) / text-secondary(兜底行) | PresetRouteCell · 路由值三态（route / default / 未配置） | 同上 §3.2 |
+| presetSourceChip | `.chip` + `.chip-swatch`（项目级 action-primary 色点 / 用户级 neutral-400 色点）/ 覆盖文字 text-secondary | PresetMergedRow · 来源列（色点+文字双编码，覆盖不用警示色） | 同上 §2.3 |
+| presetFileStatus | `.badge`(bg-subtle + text-secondary) + `.dot` success/neutral/error 8px | PresetFileCard · 文件状态三态（语义色仅作装饰点） | 同上 §3.1 |
+| presetEditor-* | bg-surface / border-subtle / radius-card / padding 12px；.config-input 复用；`is-invalid` = error 边框 + error-tint 2px 光晕 | PresetLayerEditor · 容器与字段错误态 | 同上 §3.4、§4.3 |
+| presetFieldError | text-primary 12px + 「!」前缀（不依赖红色单独表意） | PresetLayerEditor · 字段级错误文字 | 同上 §4.3 |
 
+| presetSources-* | bg-surface / border-subtle / radius-card / padding 12px 16px；行间 dashed 分隔 | PresetSourceStrip · 容器与来源行（零色值新增） | preset-models-editor-ux.md §4.1 |
+| presetPick-* | select 与自定义输入均 `.config-input`（h32 / radius-card / border-default）；自定义输入宽度 100%；来源 chip 11px text-secondary + border-default pill | PresetPickField · 枚举控件与来源行 | 同上 §4.2 |
+| presetRaw-* | 面板 bg-surface / border-subtle / radius-card；编辑区 440px 高、12px mono、line-height 1.6；gutter text-secondary on bg-subtle、右对齐；textarea text-primary on bg-surface | PresetRawEditor · 容器 / 行号 / 编辑区（行号为 text-secondary on bg-subtle 5.21:1） | 同上 §4.3 |
 ## 变更记录
 
 - 2026-09-20 建立：session-list-badges 首次登记（全部为既有 alias 消费，无新建全局 Token）。
@@ -121,3 +140,26 @@
 - 2026-10-09 project-switcher 登记：① Semantic 零新增（全部消费既有 `--ops-*`）；② 新增 `shadow-pop`（浮层投影档，浅深两值）；③ 新增组件级映射 4 组（switcherPanel/pathInput/panelNote/switchFlash）；④ 教训补录：**语义功能色作"文字"落浅底普遍不达 AA**——green-500 on bg-subtle 仅 2.05:1、amber-500 仅 1.93:1，语义色只可用于装饰性冗余编码（左边条/图标），文字一律 text-primary/secondary；success 左条 2.05:1 按装饰豁免与既有 warn/info 同模式处理（完整实测数据见该归档 design/project-switcher-ux.md 附录 A：16 项强制全 PASS）。
 - 2026-10-20 exploration-entry-expansion 登记：① Semantic 零新增（全部消费既有 `--ops-*`，本次组合复用既有实测：action-on-tertiary on accent-tertiary 4.57:1 / 深色 6.19:1 等）；② 新增组件级映射 5 组（statExpander 三态 / kpiExpansion 容器 / expHead / rowDetail）；③ 实现教训固化：**行级交互组件的事件绑定用 document 级委托**——视觉稿 v2 逐元素绑定实测存在时序失效面（tbody 填充/刷新换 main 后绑定丢失、点击静默无反应），v3 委托重构根治，已写为规格 §6.2 实现约束。
 - 2026-10-20 artifact-pair-observability 登记：① Semantic 零新增（全组合内联脚本实测：文字 10 组全 ≥4.5:1，色点 8 组按 1.4.11 装饰豁免如实记录；green-500 on bg-subtle 2.05:1 回归锚点复现验证脚本正确性）；② 新增组件级映射 6 组（pairStatusBadge/pairVerdict/pairFiles/pairFileRow/pairTimeApprox/pairPathCopy）；③ **状态色判定法**升级为显式规格：语义识别由达标文字承担、色点仅作冗余编码通道（8px/6px + aria-hidden），语义色禁作文字与淡底双禁令落规格 §1.2。
+- 2026-12-02 project-home 登记：① Semantic 零新增（全部消费既有 `--ops-*`；浅/深共 19 组对比度脚本实测全 PASS，深色 7 组）；② 新增组件级映射 10 组（projectHome-head/card-grid、projectCard、projectCard-button-reset、projectMetric、currentFlag、unreachableCard、unreachableBadge、switcherItem、switcherProjectList-max、switcherPanel-width-v2、homeNote、engineVersion）；③ 修改一处既有值：SwitcherPanel 宽度 560→600px（面板新增项目清单右侧元信息）；④ 可复用约定两处：**行即开关**（清单行整行触发切换，不设独立动作按钮）、**两处版本必须可辨识**（项目 `.rdd/install.json` 版本 vs 引擎 `package.json` 版本，标签不同、位置不同）。2026-12-02 二次对齐：`.switcher-row` 更名 `.switcher-item`、引擎版本去额外药丸、新增 `homeNote`（按 CTO n3 契约）。
+- 2026-12-02 预设默认模型登记：① Semantic 零新增（全部消费既有 `--ops-*`；实测新组合 9 组全 ≥4.5:1：text-secondary on bg-subtle 5.21 / action-on-tertiary on accent-tertiary 4.57 / text-on-action on action-fill 5.39 / 深色 10.42·6.19 等）；② 新增组件级映射 6 组（presetModule 布局 / presetRoute 值 / presetSourceChip 来源 / presetFileStatus 文件态 / presetEditor 容器 / presetFieldError 字段错误）；③ 教训补录：语义色淡底徽章（badge-success 等）在既有体系里文字对比度不足（green-500 on success-tint ≈2.0:1），本设计的状态徽章一律改为「中性底 + 文字 + 8px 装饰色点」，不新增语义淡底文字组合。
+- 2026-12-02 v2（QA 测试先行基线对齐）：① Semantic 仍零新增；② 合并视图行收敛为「有效值 + 来源」，分层原值只在两文件分区与编辑器出现（同一事实不在同一行重复两次）；③ 编辑器改为 JS 按需从模板 + JSON 数据岛生成，无 JS 不生成假入口；④ 状态徽章/来源措辞延续「中性底 + 文字 + 装饰色点」与「两层均无条目」口径（口径条保留「未配置」映射）。
+- 2026-12-03 预设默认模型编辑改造登记：① Semantic 零新增（全部消费既有 `--ops-*`；沿用 #3 已实测组合：text-secondary on bg-subtle 5.21:1 / text-primary on bg-surface 18.90:1 / action-on-tertiary on accent-tertiary 4.57:1；新增 gutter 用 text-secondary on bg-subtle 5.21:1，chip 11px 文字同为 text-secondary on bg-surface 5.80:1）；② 新增组件级映射 3 组（presetSources / presetPick / presetRaw）；③ 实现教训固化：`.config-input` 的 `flex: 0 1 200px` 在**纵向 flex** 容器里 flex-basis 会变成高度（200px）——枚举控件的 select/input 必须显式 `flex: 0 0 auto; height: var(--ops-hit)`；纵向 flex 里的长 hint 必须 `flex: 1 1 100%; min-width: 0` 才会换行，否则以 max-content 宽度溢出列宽。
+
+## Semantic 层补充登记：--rdd-*（DSH 页面内渲染，2026-12-08 节点详情浮窗）
+
+> 作用域：DSH 页面内的 RDD 插件渲染端（与 --dsw-* alias 同一作用域，故不另起命名空间，只补 DSH alias **缺失**的语义位）。
+> 首次登记：2026-12-07-goal-tree-display-ux / #2 节点详情浮窗（design/node-detail-float-ux.md）。
+> 触发原因：DSH alias 里没有任何「可承载正文的成功/警示/危险文字色」（--dsw-alias-state-success-primary 白底仅 2.2:1、无 warning alias），直接用会在小字号正文上跌破 AA。
+> **F-1 承接（2026-12-08，用户裁定）**：实现层已不再定义/消费 `--rdd-*`——改由 DSH 设计平台既有 alias 承接（link → `--dsw-alias-link`；text-success → `--dsw-alias-state-success-primary`；text-warning → `--dsw-alias-state-warn-label`；text-danger → `--dsw-alias-state-error-primary`；fill-warning → `--dsw-alias-state-warn-tertiary`）。本表保留为历史设计值与对比度记录；深色 5 处实测 ≥4.5:1，浅色 success/warning 受 alias 集缺口限制低于 AA（已知取舍）。详见 `2026-12-07-goal-tree-display-ux/design/node-detail-float-ux.md`「Token 与可访问性」实现映射列。
+
+| Token（--rdd-*） | 浅 → 深 | 对比度（浅/深） | 用途 | 备注 |
+|---|---|---|---|---|
+| link | #4868B2 → #7AAAFF | 5.39 / 5.99 | 可点正文（引用路径、打开会话） | deepseek-600；deepseek-500 #4176E6 白底仅 4.23，不足 |
+| link-strong | #3A548C → #B7C8FE | 7.43 / — | 选中/强调态可点文字 | deepseek-700 补位 |
+| 	ext-success | #186B3F → #4ED17E | 6.4 / 6.9 | 「done / 复验通过」文字与图标 | 品牌绿 #22C55E 白底 2.2，仅供图形 |
+| 	ext-warning | #8A5A00 → #F7AD31 | 5.9 / 7.2 | 「未裁定 / 等待」文字 | 沿用 #1 的 #E0A23A 仅作图标/描边（白底 2.13） |
+| 	ext-danger | #B91C1C → #FF7B7B | 6.47 / 5.4 | 「failed / 驳回」文字 | ed-600 #EC1313 白底恰 4.5，取更深一档 |
+| ill-success / ill-warning / ill-danger | #E6FAED / #FEF5E7 / #FEF2F2 → #233C2C / #27241F / #570C0C | — | 判决徽章底 | 与对应 text-* 配对使用 |
+| s-title / lh-title | 14px / 22px（两主题同） | — | 面板内标题 | 对应 DSH ont-s-strong-14 档 |
+
+**同时消费的 DSH alias（不新建）**：g-base / g-layer-1 / g-layer-2 / order-l1..l4 / label-primary（及 -dimmed）/ label-secondary / label-tertiary / label-caption / state-business-primary / state-business-tertiary / state-success-primary / state-error-primary / card-fill / interactive-bg-hover / markdown-tag / adius-xs..panel / elevation-prominent。

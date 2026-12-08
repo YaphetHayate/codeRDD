@@ -112,7 +112,7 @@ wake 形状注：阶段推进 graft 的锚点是任务的需求容器（`Invoke-
 rollback -RunId <id> -NodeId <失败节点> -Reason <理由>
 ```
 
-- **回退目标是引擎自动推导的**（一阶段回退 + 变更地图重叠路由）：`Get-RollbackContext` 从 phase 链反推目标阶段/角色集（`delivery-bridge.ps1:6688` 记 `target_roles`/`target_phase`），并按 design_maps 重叠把 IMPL 失败路由回重叠设计角色（如 CTO+UX）。**不接收**规划者手填 `-To`/`-Phase`——显式多阶段回退走 `replan`。
+- **回退目标是引擎自动推导的**（一阶段回退 + 变更地图重叠路由）：`Get-RollbackContext` 从 phase 链反推目标阶段/角色集（`delivery-bridge.ps1:6688` 记 `target_roles`/`target_phase`），并按 design_maps 重叠把 IMPL 失败路由回重叠设计角色（如 CTO+UX）。UX 通常无变更地图段（1.5.0 design-map-ux-exempt），重叠路由按实际解析结果判定——UX 文档带段才可能命中。**不接收**规划者手填 `-To`/`-Phase`——显式多阶段回退走 `replan`。
 - 剪枝失败节点 → 重建目标角色集节点 → flow 侧 set-route 回退 → 自动重推。
 - 回退到需求阶段：走 `reject -To PM`。
 
@@ -127,6 +127,7 @@ rollback -RunId <id> -NodeId <失败节点> -Reason <理由>
 | `check` 校验 | `Invoke-Check` `:2606`（`PHASE_LIFECYCLE_CONFLICT` `:281`） |
 | `reopen`（不消费 `-Phase`，阶段由 `-To` 推导） | `Invoke-Reopen` `:2555` |
 | 读面透出 `phase` | `show`/`handoff`/`next`/`claim` |
+| 同阶段并行组（`parallelGroups`，上游交接并行感知） | `Build-ParallelGroups` + `Convert-NextToMarkdown`——**只读 `PhaseRoles` 常量/白名单序**，按 task.json `currentOwners` + `phase` 每次 `next` 现算、零写入、不落盘；`roles[]` 增 `phases` 并按阶段序/白名单序排序 |
 
 ### 7.2 delivery-bridge.ps1（bridge 层 = 编排）
 

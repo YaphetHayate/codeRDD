@@ -333,7 +333,7 @@ function startPick(els) {
   if (isSwitcherBusy || isPickDegraded) return
   isSwitcherBusy = true
   setSwitcherBusy(els, true, '等待选择…')
-  showSwitcherNote(els, 'info', '已在桌面弹出目录选择窗口。请切换到该窗口选定项目目录；直接关闭弹窗即取消，数据根不变。')
+  showSwitcherNote(els, 'info', '正在打开 Windows 目录选择窗口。请选择项目目录；取消不会改变当前数据根。')
   window
     .fetch('/api/project/pick', { method: 'POST' })
     .then(readControlResponse)

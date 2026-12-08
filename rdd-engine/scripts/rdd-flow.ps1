@@ -112,6 +112,17 @@ if (Test-Path -LiteralPath $sessionReuseLibPath -PathType Leaf) {
     $script:SessionReuseLibLoaded = $true
 }
 
+# --- session-group-root shared library (dsh 侧栏需求根登记) -------------------
+# lib/lineage.ps1: 需求根注册表（archive -> 创建该归档的 PM 会话）。本脚本是
+# **唯一写方**——Invoke-Init 在 task.json 落盘后登记（写时归属）；start-role
+# 只读。Fail-soft load：库缺失只跳过登记（交接侧按「未分组」如实报告）。
+$script:LineageLibLoaded = $false
+$lineageLibPath = Join-Path $PSScriptRoot "lib\lineage.ps1"
+if (Test-Path -LiteralPath $lineageLibPath -PathType Leaf) {
+    . $lineageLibPath
+    $script:LineageLibLoaded = $true
+}
+
 # === Phase routing model (references/phase-model.md — single authority) ===
 # A task's route advances through ordered phases; roles inside a phase are a
 # whitelist (parallel). Hard invariant: currentOwners ⊆ PhaseRoles[phase].
@@ -1277,16 +1288,25 @@ function Get-TaskLifecycle {
 
 # Task-block projection shared by the long-task signal list and the per-role
 # candidate blocks (single mapping source — docs/code-quality.md §1: extract, never duplicate).
+# `currentOwners` rides along (additive field) so consumers can mechanically verify that
+# any parallel-group statement is same-sourced with the route (R12) — no second role list.
 function Build-TaskBlock {
     param($Task)
 
+    $owners = @()
+    foreach ($o in @($Task.currentOwners)) {
+        $name = Clean-Cell ([string]$o)
+        if ($name -and $name -ne "-") { $owners += $name }
+    }
+
     return [pscustomobject]@{
-        id          = if ($null -ne $Task.id) { [int]$Task.id } else { 0 }
-        title       = Clean-Cell ([string]$Task.title)
-        requirement = Clean-Cell ([string]$Task.requirement)
-        design      = Clean-Cell (Convert-DesignDocsToString @($Task.designDocs))
-        remark      = if ($Task.remark) { Clean-Cell ([string]$Task.remark) } else { "-" }
-        phase       = $(if ($null -ne $Task.phase -and ([string]$Task.phase) -ne "") { [string]$Task.phase } else { $null })
+        id           = if ($null -ne $Task.id) { [int]$Task.id } else { 0 }
+        title        = Clean-Cell ([string]$Task.title)
+        requirement  = Clean-Cell ([string]$Task.requirement)
+        design       = Clean-Cell (Convert-DesignDocsToString @($Task.designDocs))
+        remark       = if ($Task.remark) { Clean-Cell ([string]$Task.remark) } else { "-" }
+        phase        = $(if ($null -ne $Task.phase -and ([string]$Task.phase) -ne "") { [string]$Task.phase } else { $null })
+        currentOwners = @($owners)
     }
 }
 
@@ -1367,6 +1387,175 @@ function Build-RoleTaskMap {
     return @{ roleMap = $roleMap; warnings = $warnings; completedCount = $completedCount }
 }
 
+# Distinct phases carried by one role's task blocks, ordered by PhaseOrder.
+# Legacy phase-less rows contribute nothing — phase is a stored explicit value, never
+# inferred from currentOwners (phase-model §2).
+function Get-TaskBlockPhases {
+    param($TaskBlocks)
+
+    $seen = @()
+    foreach ($block in @($TaskBlocks)) {
+        $phase = Get-PhaseOrNull $block.phase
+        if ($null -eq $phase) { continue }
+        if (-not (Test-PhaseName $phase)) { continue }
+        if ($seen -contains $phase) { continue }
+        $seen += $phase
+    }
+    $phases = @()
+    foreach ($p in $script:PhaseOrder) { if ($seen -contains $p) { $phases += $p } }
+    return @($phases)
+}
+
+# Role-block ordering key: earliest phase first (phase-less rows last), then the
+# whitelist order inside that phase (CTO∥UX∥QA — the phase diagram's order, not the
+# alphabet), then the role name. A single zero-padded key string keeps the sort
+# deterministic under PS 5.1 without leaking helper fields into the JSON contract.
+function Get-RoleSortKey {
+    param([string]$Role, $Phases)
+
+    $phaseIndex = $script:PhaseOrder.Count
+    foreach ($p in @($Phases)) {
+        $i = [array]::IndexOf($script:PhaseOrder, [string]$p)
+        if ($i -ge 0 -and $i -lt $phaseIndex) { $phaseIndex = $i }
+    }
+    $roleIndex = 99
+    if ($phaseIndex -lt $script:PhaseOrder.Count) {
+        $whitelist = @($script:PhaseRoles[$script:PhaseOrder[$phaseIndex]])
+        $j = [array]::IndexOf($whitelist, $Role)
+        if ($j -ge 0) { $roleIndex = $j }
+    }
+    return ("{0:00}|{1:00}|{2}" -f $phaseIndex, $roleIndex, $Role)
+}
+
+# Valid (known) owner names of one task, deduped and order-insensitive. Unknown members
+# are warned per-member by Build-RoleTaskMap and never widen a parallel group.
+function Get-ParallelOwners {
+    param($Task, [array]$ValidRoles)
+
+    $owners = @()
+    foreach ($o in @($Task.currentOwners)) {
+        $name = Clean-Cell ([string]$o)
+        if (-not $name -or $name -eq "-") { continue }
+        if ($ValidRoles -notcontains $name) { continue }
+        if ($owners -contains $name) { continue }
+        $owners += $name
+    }
+    return @($owners | Sort-Object)
+}
+
+# One group projection from a (phase, owner-set) bucket: roles in phase-whitelist order
+# (CTO、UX、QA — never the alphabet), task ids ascending, tasks via the shared block
+# projection. The sort* fields exist only for group ordering and are stripped by the caller.
+function New-ParallelGroup {
+    param($Phase, [array]$Owners, $Tasks)
+
+    $roles = @()
+    foreach ($whitelisted in @($script:PhaseRoles[$Phase])) {
+        if ($Owners -contains $whitelisted) { $roles += $whitelisted }
+    }
+    $taskBlocks = @()
+    $taskIds = @()
+    foreach ($task in @($Tasks)) {
+        $taskBlocks += (Build-TaskBlock $task)
+        $taskIds += $(if ($null -ne $task.id) { [int]$task.id } else { 0 })
+    }
+    return [pscustomobject]@{
+        phase = $Phase
+        roles = $roles
+        taskIds = @($taskIds | Sort-Object)
+        tasks = $taskBlocks
+        sortPhase = [array]::IndexOf($script:PhaseOrder, $Phase)
+        sortMinTaskId = (@($taskIds) | Measure-Object -Minimum).Minimum
+    }
+}
+
+# Same-phase parallel groups (upstream handoff awareness): a READ-SIDE projection
+# computed fresh per `next` — nothing is persisted and no second role list exists.
+# "Who can start together" is derived from task.json phase + currentOwners only, so
+# any agent quoting it stays consistent with the route by construction (R11/R12).
+# Bucket = (phase, valid-owner set): tasks sharing both land in ONE group, which lets
+# an upstream role report them in one sentence. Only ACTIVE tasks with an explicit
+# VALID phase and >=2 valid owners enter a group: completed/deprecated rows are closed,
+# unknown members are already warned per-member by Build-RoleTaskMap, and a phase-less
+# multi-owner row is excluded with an actionable warning instead of guessing a phase.
+function Build-ParallelGroups {
+    param($Tasks, [array]$ValidRoles)
+
+    $warnings = @()
+    $buckets = [ordered]@{}
+    foreach ($task in @($Tasks)) {
+        if ((Get-TaskLifecycle $task) -ne "active") { continue }
+        $owners = @(Get-ParallelOwners -Task $task -ValidRoles $ValidRoles)
+        if ($owners.Count -lt 2) { continue }
+
+        $ownersLabel = ($owners -join "+")
+        $phase = Get-PhaseOrNull $task.phase
+        if ($null -eq $phase) {
+            $warnings += ("Task #{0} '{1}' has no phase — excluded from parallel groups; fill the phase explicitly (set-route -TaskId {0} -To {2} -Phase <phase>)" -f ([int]$task.id), (Clean-Cell ([string]$task.title)), $ownersLabel)
+            continue
+        }
+        if (-not (Test-PhaseName $phase)) { continue }
+
+        $bucketKey = $phase + "|" + $ownersLabel
+        if (-not $buckets.Contains($bucketKey)) {
+            $buckets[$bucketKey] = [pscustomobject]@{
+                phase = $phase
+                owners = $owners
+                tasks = New-Object System.Collections.Generic.List[object]
+            }
+        }
+        $buckets[$bucketKey].tasks.Add($task)
+    }
+
+    $drafts = @()
+    foreach ($key in $buckets.Keys) {
+        $bucket = $buckets[$key]
+        $drafts += (New-ParallelGroup -Phase $bucket.phase -Owners $bucket.owners -Tasks @($bucket.tasks.ToArray()))
+    }
+    $drafts = @($drafts | Sort-Object @{Expression = { $_.sortPhase } }, @{Expression = { $_.sortMinTaskId } }, @{Expression = { $_.phase } })
+
+    # Emit only the documented shape (helper sort keys stay internal).
+    $groups = @()
+    foreach ($draft in $drafts) {
+        $groups += [pscustomobject]@{
+            phase = $draft.phase
+            roles = @($draft.roles)
+            taskIds = @($draft.taskIds)
+            tasks = @($draft.tasks)
+        }
+    }
+    return @{ groups = $groups; warnings = $warnings }
+}
+
+# Role candidate blocks ordered by phase (earliest phase → whitelist order → role name)
+# so the blocks line up with the parallel-group lines above them. Each block carries its
+# distinct phases (`phases`, additive field) plus the shared task-block projection; the
+# ordering key is internal and never emitted.
+function Build-NextRoleBlocks {
+    param($RoleMap)
+
+    $entries = @()
+    foreach ($owner in $RoleMap.Keys) {
+        $taskBlocks = @($RoleMap[$owner].ToArray())
+        $phases = @(Get-TaskBlockPhases -TaskBlocks $taskBlocks)
+        $entries += [pscustomobject]@{
+            sortKey = (Get-RoleSortKey -Role $owner -Phases $phases)
+            block   = [pscustomobject]@{
+                role = $owner
+                command = (Get-RoleCommand $owner)
+                skill = (Get-RoleSkillPath $owner)
+                phases = $phases
+                taskCount = $taskBlocks.Count
+                tasks = $taskBlocks
+            }
+        }
+    }
+
+    $blocks = @()
+    foreach ($entry in @($entries | Sort-Object @{Expression = { $_.sortKey } })) { $blocks += $entry.block }
+    return $blocks
+}
+
 function Build-NextFlow {
     param([string]$ArchivePath)
 
@@ -1375,19 +1564,8 @@ function Build-NextFlow {
 
     $signal = Get-LongTaskSignal -Tasks $route.tasks
     $grouped = Build-RoleTaskMap -Tasks $route.tasks -ValidRoles $validRoles
-
-    $roles = @()
-    foreach ($owner in $grouped.roleMap.Keys) {
-        $roles += [pscustomobject]@{
-            role = $owner
-            command = (Get-RoleCommand $owner)
-            skill = (Get-RoleSkillPath $owner)
-            taskCount = $grouped.roleMap[$owner].Count
-            tasks = @($grouped.roleMap[$owner].ToArray())
-        }
-    }
-
-    $roles = @($roles | Sort-Object role)
+    $parallel = Build-ParallelGroups -Tasks $route.tasks -ValidRoles $validRoles
+    $roles = @(Build-NextRoleBlocks -RoleMap $grouped.roleMap)
 
     if ($signal.triggered) {
         # Dedicated PLANNER candidate block — deliberately NOT built via
@@ -1414,6 +1592,7 @@ function Build-NextFlow {
             taskTracker = (Get-RelativePath $route.taskPath)
             generatedAt = (Get-Date).ToString("s")
             roles = $roles
+            parallelGroups = @($parallel.groups)
             completedCount = $grouped.completedCount
             longTask = @{
                 triggered = $signal.triggered
@@ -1422,7 +1601,7 @@ function Build-NextFlow {
                 threshold = $signal.threshold
                 reason = $signal.reason
             }
-            warnings = $grouped.warnings
+            warnings = @(@($grouped.warnings) + @($parallel.warnings))
             usage = "Choose a role, then /new to open a new session and run /rdd-<role> (auto-loads skill + handoff). Preview packet here: rdd-engine/scripts/rdd-flow.cmd -Command start -Role <ROLE> -Archive `"$((Get-RelativePath $ArchivePath))`""
         }
     }
@@ -1483,6 +1662,55 @@ function Build-StartGuide {
     }
 }
 
+# "#1、#2" — task-id list used by every parallel statement. Group statements list ids
+# only: titles stay in their role blocks (TC-124 anchor: one title per block).
+function Format-TaskIdList {
+    param($TaskIds)
+
+    return (@($TaskIds) | ForEach-Object { "#$_" }) -join '、'
+}
+
+# One parallel-group line: phase + marker + whitelist-ordered roles + task ids only.
+function Get-ParallelGroupLine {
+    param($Group)
+
+    return ("- 阶段 {0}，可同时开始：{1} —— 任务 {2}" -f $Group.phase, (@($Group.roles) -join '、'), (Format-TaskIdList -TaskIds $Group.taskIds))
+}
+
+# longTask + parallel groups: both paths side by side (R14), groups joined by '；'.
+# Only rendered when the long-task signal fires AND groups exist — untagged archives
+# stay byte-identical to the pre-signal output.
+function Get-LongTaskAltPathLine {
+    param($Groups)
+
+    $alternatives = @()
+    foreach ($group in @($Groups)) {
+        $alternatives += ("阶段 {0}，可同时开始：{1}（任务 {2}）" -f $group.phase, (@($group.roles) -join '、'), (Format-TaskIdList -TaskIds $group.taskIds))
+    }
+    return ("> 不接管时的替代路径——按阶段并行交接：{0}；与「交规划者接管整批交付」二选一，由用户决定。" -f ($alternatives -join '；'))
+}
+
+# Role block markdown lines (Command/Skill/Phase(s)/Task count/note/tasks).
+function Get-NextRoleBlockLines {
+    param($Role)
+
+    $lines = @(
+        "",
+        "### $($Role.role)",
+        "",
+        "- Command: ``$($Role.command)``",
+        "- Skill: ``$($Role.skill)``"
+    )
+    $rolePhases = @()
+    if ($Role.phases) { $rolePhases = @($Role.phases) }
+    if ($rolePhases.Count -eq 1) { $lines += "- Phase: $($rolePhases[0])" }
+    elseif ($rolePhases.Count -gt 1) { $lines += "- Phases: $($rolePhases -join ', ')" }
+    $lines += "- Task count: $($Role.taskCount)"
+    if ($Role.PSObject.Properties["note"] -and $Role.note) { $lines += "- Note: $($Role.note)" }
+    foreach ($task in $Role.tasks) { $lines += "- $($task.title): ``$($task.requirement)``" }
+    return $lines
+}
+
 function Convert-NextToMarkdown {
     param($Next)
 
@@ -1505,28 +1733,26 @@ function Convert-NextToMarkdown {
     $lines += ""
     $lines += "## Available Roles"
 
+    $parallelGroups = @()
+    if ($data.parallelGroups) { $parallelGroups = @($data.parallelGroups) }
+
     if ($data.longTask -and $data.longTask.triggered) {
         # Long-task hint line + PLANNER block lead the Available Roles section
         # (whole-archive takeover should enter view before per-task candidates).
-        # Untagged archives render byte-identically to the pre-signal output.
         $lines += ""
         $lines += "> $($data.longTask.reason)"
+        if ($parallelGroups.Count -gt 0) { $lines += (Get-LongTaskAltPathLine -Groups $parallelGroups) }
     }
 
-    foreach ($role in $data.roles) {
+    if ($parallelGroups.Count -gt 0) {
+        # R11/R12: the group statement is a direct read of task.json phase + currentOwners
+        # (no second role list) — upstream roles quote it instead of guessing.
         $lines += ""
-        $lines += "### $($role.role)"
-        $lines += ""
-        $lines += "- Command: ``$($role.command)``"
-        $lines += "- Skill: ``$($role.skill)``"
-        $lines += "- Task count: $($role.taskCount)"
-        if ($role.PSObject.Properties["note"] -and $role.note) {
-            $lines += "- Note: $($role.note)"
-        }
-        foreach ($task in $role.tasks) {
-            $lines += "- $($task.title): ``$($task.requirement)``"
-        }
+        $lines += "**同阶段并行组（可同时开始；同时交全部 / 任选子集 / 逐个交——由用户选择，不默认并行）**"
+        foreach ($group in $parallelGroups) { $lines += (Get-ParallelGroupLine -Group $group) }
     }
+
+    foreach ($role in $data.roles) { $lines += (Get-NextRoleBlockLines -Role $role) }
 
     if ($data.warnings.Count -gt 0) {
         $lines += ""
@@ -1983,6 +2209,15 @@ function Invoke-Init {
     $archiveName = Split-Path $ArchivePath -Leaf
     $data = @{ version = 1; archive = $archiveName; tasks = $cleanTasks }
     Write-TaskJson -ArchivePath $ArchivePath -Data $data
+
+    # session-group-root: 归档创建时刻登记需求根（写时归属）——在 PM 会话内执行
+    # init 即把该会话登记为该需求唯一组头，与首个锚定交接者无关（R1/R3）。非
+    # dsh 会话（无 DSH_SESSION_ID）静默；已登记根不覆盖（R10）；任何失败只警告。
+    # JSON 信封保持不变；登记叙述走 stderr（rdd-flow 的 stdout 只承载机器可解析
+    # JSON，叙事混入会破坏 `| ConvertFrom-Json` 调用方）。
+    if ($script:LineageLibLoaded) {
+        $null = Register-LineageRootFromEnv -ArchiveName $archiveName -RepoRoot $repoRoot
+    }
 
     return @{
         success = $true

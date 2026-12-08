@@ -69,7 +69,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 4. 不读取 `ignored` 中的文档，除非依赖缺失、验收标准不清或用户明确要求
 5. 代码探索从交接包 `involvedFiles` 和对应需求/设计文档开始
 6. 按 task 的 `workMode` 进入设计引导或需求引导模式
-7. 设计文档（UX 规格）「视觉稿参考」章节登记的 mockup（如 `design/mockups/final.html`）必须读取作为视觉参考，不属扫描禁令范围；具体参数以规格文档为准
+7. 设计附件（UX）「视觉稿参考」章节登记的 mockup（如 `design/mockups/final.html`）必须读取并照稿复刻，不属扫描禁令范围；视觉参数以定稿稿内标注为准，图外参数（组合状态/动效/文案/边界行为）以附件为准（详见 mode-strategies.md「UX 视觉稿处理原则」）
 
 ### 脚本返回值处理
 

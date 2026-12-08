@@ -1,0 +1,110 @@
+{
+  "$schema": "ux-design-skill-rules",
+  "skill": "apple-design",
+  "ruleset_version": "1.0.0",
+  "pinned_ref": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
+  "generated_at": "2026-12-08T02:20:00Z",
+  "generated_by": "DEV maintenance-time distillation",
+  "source_repo": "https://github.com/emilkowalski/skills",
+  "reviewed_by": "pending-user-review",
+  "rules": [
+    {
+      "id": "apple-design/C-001",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "指针按下即反馈，不等 click/释放；审计 debounce、人为定时器、过渡等待与约 300ms 点击延迟；拖动/滑块/抽屉在整个手势中 1:1 连续更新，而不是只在结束时动画。",
+      "source": "SKILL.md#1. Response — kill latency"
+    },
+    {
+      "id": "apple-design/C-002",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "拖拽用 Pointer Events 与 setPointerCapture，保持抓取偏移；记录最近 pointermove 的速度/位置历史供释放时使用。",
+      "source": "SKILL.md#2. Direct manipulation — 1:1 tracking"
+    },
+    {
+      "id": "apple-design/C-003",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "动画必须可中断、可从当前屏幕值重新指向；过渡中不要锁输入；手势驱动不要用 CSS transition/@keyframes；反转时混合速度，2D 运动拆成独立 X/Y 弹簧。",
+      "source": "SKILL.md#3. Interruptibility — the single most important principle"
+    },
+    {
+      "id": "apple-design/C-004",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "手势细节：tap 在按下高亮、抬起提交；拖拽先过约 10px 阈值；从首次移动起并行识别候选手势，意图明确后取消落选者；避免只报最终态的 swipe 事件。",
+      "source": "SKILL.md#10. Gesture design details"
+    },
+    {
+      "id": "apple-design/C-005",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "弹簧默认临界阻尼（无回弹）；只有手势本身带动量（flick/throw/drag release）时才加回弹；响应时间约 0.3–0.4s，不要把它当固定 duration。",
+      "source": "SKILL.md#4. Behavior over animation — use springs"
+    },
+    {
+      "id": "apple-design/C-006",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "手势结束时把释放速度交给弹簧初速（必要时按剩余距离归一）；落点用速度投影（指数衰减 d≈0.998）后取最近吸附点，不要从释放点直接吸附。",
+      "source": "SKILL.md#5. Velocity handoff — the seam between drag and animation"
+    },
+    {
+      "id": "apple-design/C-007",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "空间一致：进出走同一路径；菜单/弹层/抽屉从触发元素的 origin 展开；中间帧指向终态；边界用渐进阻尼（rubber-banding）而非硬停。",
+      "source": "SKILL.md#7. Spatial consistency — symmetric paths, anchored origins"
+    },
+    {
+      "id": "apple-design/C-008",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "只动画 transform/opacity（合成器友好）；will-change 仅在测到掉帧后加；非常快的运动可用轻微 motion blur/stretch 表达速度。",
+      "source": "SKILL.md#11. Frame-level smoothness"
+    },
+    {
+      "id": "apple-design/C-009",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "减少动态：prefers-reduced-motion 用短交叉淡入/静态过渡替代滑动/弹簧/视差；prefers-reduced-transparency 提高不透明度并去掉 blur；prefers-contrast 用近实底与清晰边框；避免全屏移动背景与接近 0.2Hz 的循环振荡。",
+      "source": "SKILL.md#14. Reduced motion & accessibility"
+    },
+    {
+      "id": "apple-design/C-010",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "排版：大字号负字距、小字号略正字距；行高随字号反向；层级由字重+字号+行高共同建立；用 rem/em 跟随系统字号；默认优先平台系统字体，除非有明确理由才换。",
+      "source": "SKILL.md#15. Typography — optical sizing, tracking, leading"
+    },
+    {
+      "id": "apple-design/A-001",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "Apple 风格的核心是让界面像物理世界：即时响应、连续运动、携带动量、边界抵抗、可中途改向；这些服务安全/可预测、理解、成就与愉悦四种人类需求。",
+      "source": "SKILL.md#The Core Idea"
+    },
+    {
+      "id": "apple-design/A-002",
+      "layer": "aesthetic",
+      "usage": ["inject"],
+      "text": "材质与深度表达层级：导航/工具栏/抽屉用半透明材料 + blur 浮层，内容从下方滚过；材质越重越区隔结构，越轻越吸引交互；不要把浅色半透明表面叠在另一层浅色半透明上。",
+      "source": "SKILL.md#12. Materials & depth — translucency conveys hierarchy"
+    },
+    {
+      "id": "apple-design/A-003",
+      "layer": "aesthetic",
+      "usage": ["inject"],
+      "text": "多模态反馈三原则：因果（在真实因果事件上触发）、和谐（视觉/声音/触觉同帧）、效用（只在成功/错误/提交/吸附等有意义时刻给反馈）；过度反馈会训练用户忽略。",
+      "source": "SKILL.md#13. Multimodal feedback — motion + sound + haptics"
+    },
+    {
+      "id": "apple-design/A-004",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "八大设计原则：目的、能动、责任、熟悉、灵活、简洁（不是极简）、工艺、愉悦；简洁是删到核心，不是把一切塞进一处。",
+      "source": "SKILL.md#16. Design foundations — the eight principles"
+    }
+  ]
+}

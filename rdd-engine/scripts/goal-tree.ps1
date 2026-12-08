@@ -24,7 +24,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("start", "graft", "prune", "redo", "reset", "rotate", "settle", "conclude", "round-start", "round-end", "status", "resume", "deps", "dispatch", "budget")]
+    [ValidateSet("start", "graft", "prune", "redo", "reset", "rotate", "settle", "conclude", "round-start", "round-end", "status", "resume", "deps", "dispatch", "budget", "signoff")]
     [string]$Command = "status",
 
     [string]$RunId,
@@ -103,6 +103,15 @@ param(
     [string]$Summary,
     [string]$AnchorNodeId,
     [string]$Decision,
+
+    # signoff (conclude-signoff): the 用户签字 valve in front of conclude —
+    # prepare (print the content digest + 8-hex short code) / sign (record the
+    # user's verdict verbatim against that digest) / status (show the record
+    # and whether it still matches the current content). See lib/signoff.ps1
+    # for what the gate does (and does not) prove.
+    [ValidateSet("prepare", "sign", "status")]
+    [string]$Action,
+    [string]$Nonce,
 
     # budget (planner-budget-extend): raise-only mid-run budget extension behind
     # a hard user-approval gate. -Set* names (0 = not provided) keep start's
@@ -198,7 +207,11 @@ goal-tree.cmd — 树管理面 CLI（仅规划者会话；worker 消费面是 go
   round-start  （开轮；status 触碰会兜底补推）
   round-end    [-Summary <本轮结论> -Decision <下轮方向>]
   status       [-View summary|dispatches]                                  （对齐态势）
-  resume       （断点续跑）· conclude -Outcome <achieved|budget_exhausted|space_exhausted> [-Summary]
+  resume       （断点续跑）
+  signoff      -Action prepare|sign|status [-UserVerdict <用户原话> -Nonce <8位短码>]
+               （结案签字硬门：conclude 不可由规划者独自触发——先 prepare 取短码呈用户，
+                 用户给原话后 sign 落签；签字绑定签署时刻的验收/任务/阶段/节点内容，变了即失效）
+  conclude     -Outcome <achieved|budget_exhausted|space_exhausted> [-Summary]   （必须有有效签字）
   budget       -SetMaxRounds/-SetNodeWidth/-SetMaxNodes <n> -UserVerdict <用户裁决原文>   （只增不减；人工审批硬门）
 budget       -SetWakeMax/-SetWakeTotalMax/-SetReuseMax <n> -UserVerdict <用户裁决原文>   （唤醒/会话复用上限，只增不减；人工审批硬门）
 rotate       -NodeId <n> -Reason <轮换原因>   （段满轮换：切新段+新同角色会话承接；总量触顶时拒）
@@ -267,6 +280,18 @@ $sessionReuseLibPath = Join-Path $PSScriptRoot "lib\session-reuse.ps1"
 if (Test-Path -LiteralPath $sessionReuseLibPath -PathType Leaf) {
     . $sessionReuseLibPath
     $script:SessionReuseLibLoaded = $true
+}
+
+# signoff lib (conclude-signoff): the conclusion sign-off valve shared with
+# delivery-bridge — canonical content binding + record I/O. Fail-soft load: when
+# the lib is absent, conclude fails CLOSED (SIGNOFF_LIB_UNAVAILABLE) instead of
+# silently allowing an unsigned terminal transition; every other command is
+# untouched.
+$script:SignoffLibLoaded = $false
+$signoffLibPath = Join-Path $PSScriptRoot "lib\signoff.ps1"
+if (Test-Path -LiteralPath $signoffLibPath -PathType Leaf) {
+    . $signoffLibPath
+    $script:SignoffLibLoaded = $true
 }
 
 # === Engine-CLI invocation (dispatch shells out to start-role) =================
@@ -2707,6 +2732,151 @@ function Invoke-RoundEnd {
     }
 }
 
+# === Command: signoff (conclude-signoff) ======================================
+# The conclusion sign-off valve. `conclude` is irreversible (manifest.state =
+# concluded, no reopen), so the terminal transition requires the USER's verdict,
+# bound to the content the user actually reviewed (canonical digest):
+#   prepare -> prints digest + 8-hex short code
+#   sign    -> records the user's verbatim verdict against that digest
+#   conclude-> refuses without a matching, unconsumed record
+# The planner may run these commands, but it cannot conjure the user's words:
+# the short code ties the signature to the exact current content, so any later
+# change (acceptance report edit, task flip, stage/review state, node status)
+# invalidates it (SIGNOFF_STALE) and forces a fresh round of user review.
+
+function Get-SignoffContext {
+    # Resolve scope (tree | bridge), archive path, digest and artifact path for
+    # one run. Returns @{ ok; scope; archive; digest; path } or @{ ok=$false;
+    # code; message } when the lib is missing / state unreadable.
+    param([string]$RunDir)
+    if (-not $script:SignoffLibLoaded) {
+        return @{ ok = $false; code = 'SIGNOFF_LIB_UNAVAILABLE'; message = "签字库不可用（scripts/lib/signoff.ps1 缺失）：结案签字是硬门，安装不完整时拒绝签发/结案。重新安装引擎后再试。" }
+    }
+    $scope = Get-SignoffScope $RunDir
+    $archivePath = if ($scope -eq 'bridge') { Get-SignoffArchivePath $RunDir } else { $null }
+    if ($scope -eq 'bridge' -and [string]::IsNullOrWhiteSpace($archivePath)) {
+        return @{ ok = $false; code = 'SIGNOFF_ARCHIVE_UNRESOLVED'; message = "bridge.json 的 archive 缺失/不可读：桥接 run 的签字无处落盘，结案拒绝。" }
+    }
+    $digest = Get-SignoffDigest -RunDir $RunDir -Scope $scope -ArchivePath $archivePath
+    if ($null -eq $digest) {
+        return @{ ok = $false; code = 'SIGNOFF_STATE_UNREADABLE'; message = "无法读取 run 状态（manifest.json / state/tree.json），签字绑定无法计算。" }
+    }
+    $path = Get-SignoffFilePath -RunDir $RunDir -Scope $scope -ArchivePath $archivePath
+    return @{ ok = $true; scope = $scope; archive = $archivePath; digest = $digest; path = $path }
+}
+
+function Invoke-Signoff {
+    param([string]$RunDir)
+
+    if ([string]::IsNullOrWhiteSpace($Action)) {
+        Write-ErrorResult "MISSING_SIGNOFF_ACTION" "-Action is required: prepare | sign | status" 1
+    }
+    $ctx = Get-SignoffContext $RunDir
+    if (-not $ctx.ok) { Write-ErrorResult $ctx.code $ctx.message 3 }
+
+    switch ($Action) {
+        "prepare" {
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    run_id       = $RunId
+                    scope        = $ctx.scope
+                    digest       = $ctx.digest.digest
+                    short        = $ctx.digest.short
+                    binding      = $ctx.digest.summary
+                    signoff_file = $ctx.path
+                    next_step    = "把 binding 摘要与短码 $($ctx.digest.short) 呈用户；用户确认后执行 sign -UserVerdict ""<用户原话>"" -Nonce $($ctx.digest.short)，再 conclude。内容一变短码即失效，需重新 prepare。"
+                }
+            }
+        }
+        "sign" {
+            if ([string]::IsNullOrWhiteSpace($UserVerdict)) {
+                Write-ErrorResult "SIGNOFF_VERDICT_MISSING" "签字必须有用户原话：-UserVerdict ""<用户裁决原文>""（规划者不得代签、不得改写）。" 1
+            }
+            if ([string]::IsNullOrWhiteSpace($Nonce)) {
+                Write-ErrorResult "SIGNOFF_NONCE_MISMATCH" "缺少短码：先 signoff -Action prepare 取当前结案内容的 8 位短码，再连同用户原话一起 sign。" 1
+            }
+            if (-not [string]::Equals($Nonce.Trim(), [string]$ctx.digest.short, [System.StringComparison]::OrdinalIgnoreCase)) {
+                Write-ErrorResult "SIGNOFF_NONCE_MISMATCH" "短码与当前结案内容不符（给的是 '$($Nonce.Trim())'，当前是 $($ctx.digest.short)）——你看到的摘要已经过期（验收报告/任务/阶段/节点有变化），重新 prepare 并把新短码呈用户。" 1
+            }
+            $existing = Read-SignoffRecord $ctx.path
+            if ($null -ne $existing -and -not [string]::IsNullOrWhiteSpace([string]$existing.consumed_at)) {
+                Write-ErrorResult "SIGNOFF_CONSUMED" "该签字已于 $([string]$existing.consumed_at) 被消费（一次签字只授权一次结案）。" 1
+            }
+            $history = @()
+            if ($null -ne $existing) {
+                $history = @($existing.history)
+                $history += ,([ordered]@{
+                    digest        = [string]$existing.digest
+                    nonce         = [string]$existing.nonce
+                    verdict       = [string]$existing.verdict
+                    signed_at     = [string]$existing.signed_at
+                    superseded_at = Get-UtcNowIso
+                })
+            }
+            $now = Get-UtcNowIso
+            $record = [ordered]@{
+                schema           = 1
+                run_id           = $RunId
+                scope            = $ctx.scope
+                digest           = $ctx.digest.digest
+                nonce            = $ctx.digest.short
+                verdict          = $UserVerdict
+                signer           = 'user'
+                signed_at        = $now
+                binding          = $ctx.digest.summary
+                consumed_at      = $null
+                consumed_outcome = $null
+                history          = $history
+            }
+            Write-SignoffRecord -Path $ctx.path -Record $record
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    signed       = $true
+                    run_id       = $RunId
+                    scope        = $ctx.scope
+                    digest       = $ctx.digest.digest
+                    short        = $ctx.digest.short
+                    signoff_file = $ctx.path
+                    signed_at    = $now
+                    next_step    = "签字已落盘，可以 conclude；结案内容之后再变则该签字失效（SIGNOFF_STALE），需重新呈用户。"
+                }
+            }
+        }
+        "status" {
+            $rec = Read-SignoffRecord $ctx.path
+            $v = Test-SignoffValidity -RunDir $RunDir -Scope $ctx.scope -ArchivePath $ctx.archive -CommandName 'goal-tree' -RunId $RunId
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    run_id         = $RunId
+                    scope          = $ctx.scope
+                    signoff_file   = $ctx.path
+                    current_digest = $ctx.digest.digest
+                    current_short  = $ctx.digest.short
+                    record         = $rec
+                    valid          = $v.ok
+                    code           = $(if ($v.ok) { $null } else { [string]$v.code })
+                    message        = $(if ($v.ok) { $null } else { [string]$v.message })
+                }
+            }
+        }
+    }
+}
+
+function Test-ConcludeSignoffGate {
+    # The conclude gate (called LAST, after every mechanical gate passed: asking
+    # the user to sign a state that cannot conclude anyway would be noise).
+    param([string]$RunDir)
+    if (-not $script:SignoffLibLoaded) {
+        return @{ ok = $false; code = 'SIGNOFF_LIB_UNAVAILABLE'; message = "签字库不可用（scripts/lib/signoff.ps1 缺失）：结案是硬门，缺库时拒绝结案。" }
+    }
+    $ctx = Get-SignoffContext $RunDir
+    if (-not $ctx.ok) { return @{ ok = $false; code = $ctx.code; message = $ctx.message } }
+    return (Test-SignoffValidity -RunDir $RunDir -Scope $ctx.scope -ArchivePath $ctx.archive -CommandName 'goal-tree' -RunId $RunId)
+}
+
 # === Command: conclude ===
 
 function Invoke-Conclude {
@@ -2794,6 +2964,15 @@ function Invoke-Conclude {
             }
         }
 
+        # conclude-signoff (hard valve, conclude-signoff): the irreversible
+        # terminal transition requires a USER signature bound to the CURRENT
+        # conclusion content. Checked LAST — every mechanical gate above already
+        # passed, so the user is only ever asked to sign a concludable state.
+        $signoffGate = Test-ConcludeSignoffGate $RunDir
+        if (-not $signoffGate.ok) {
+            Write-ErrorResult $signoffGate.code $signoffGate.message 1
+        }
+
         # auto-close a hanging round so the two-line scheme stays consistent
         $autoClosed = $false
         if ($roundState.open_round -ne 0) {
@@ -2815,6 +2994,13 @@ function Invoke-Conclude {
         $finalTree = (Read-TreeEditable $RunDir).tree
         $reportPath = Write-FinalReport $RunDir $manifest $finalTree $Outcome $Summary $anchor
         Write-ManifestFile $RunDir $manifest
+
+        # one signature authorizes exactly one conclusion (advisory bookkeeping:
+        # the run is already terminal, so a consume-write failure must not turn
+        # a finished conclude into an error)
+        if (-not [string]::IsNullOrWhiteSpace([string]$signoffGate.signoff_file)) {
+            try { $null = Set-SignoffConsumed -Path ([string]$signoffGate.signoff_file) -Outcome $Outcome -At $concludedAt } catch { }
+        }
 
         return @{
             success = $true
@@ -3027,7 +3213,29 @@ function Invoke-Status {
         }
         if ($hangingRound) { $warnings += "round $hangingRound open since $($roundState.open_started_at) (round-start without round-end)" }
         if ($manifest.state -eq "running" -and $census.pending.Count -eq 0 -and $census.claimed.Count -eq 0 -and $census.reported.Count -eq 0) {
-            $warnings += "no pending/claimed/reported nodes left — consider conclude (space_exhausted or achieved)"
+            $warnings += "no pending/claimed/reported nodes left — consider conclude (space_exhausted or achieved); 结案需用户签字：signoff -Action prepare 取短码呈用户"
+        }
+
+        # conclude-signoff visibility: status shows whether the user signature
+        # in hand still matches the current content (missing / valid / stale /
+        # consumed) so the planner knows before attempting the terminal step.
+        $signoffView = $null
+        if ($manifest.state -eq 'running' -and $script:SignoffLibLoaded) {
+            $sctx = Get-SignoffContext $RunDir
+            if ($sctx.ok) {
+                $sv = Test-SignoffValidity -RunDir $RunDir -Scope $sctx.scope -ArchivePath $sctx.archive -CommandName 'goal-tree' -RunId $RunId
+                $signoffView = [ordered]@{
+                    valid         = $sv.ok
+                    state         = $(if ($sv.ok) { 'valid' } else { [string]$sv.code })
+                    current_short = $sctx.digest.short
+                    signoff_file  = $sctx.path
+                    signed_at     = $(if ($sv.record) { [string]$sv.record.signed_at } else { $null })
+                    verdict       = $(if ($sv.record) { [string]$sv.record.verdict } else { $null })
+                }
+            }
+            else {
+                $signoffView = [ordered]@{ valid = $false; state = [string]$sctx.code; signoff_file = $null; signed_at = $null; verdict = $null }
+            }
         }
 
         # dispatch audit view (planner-tree-dispatch): last pull per node — the
@@ -3093,6 +3301,7 @@ function Invoke-Status {
                 coverage       = $coverageView
                 dependencies   = $depView
                 dispatches     = $dispatchView
+                signoff        = $signoffView
                 integrity      = @{ tree_read_from_backup = $readBack.used_backup; warnings = $warnings }
                 lock           = $lockInfo
             }
@@ -3719,6 +3928,7 @@ switch ($Command) {
     "deps"        { $runDir = Resolve-RunDir $RunId; $result = Invoke-Deps $runDir }
     "dispatch"    { $runDir = Resolve-RunDir $RunId; $result = Invoke-Dispatch $runDir }
     "budget"      { $runDir = Resolve-RunDir $RunId; $result = Invoke-Budget $runDir }
+    "signoff"     { $runDir = Resolve-RunDir $RunId; $result = Invoke-Signoff $runDir }
 }
 
 ConvertTo-PortableJson $result -Depth 14

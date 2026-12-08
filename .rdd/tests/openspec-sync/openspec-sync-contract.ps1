@@ -890,7 +890,14 @@ The system SHALL remove an artifact pair atomically.
     $v = $null
     $oldEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { $v = & openspec validate exploration-cache-ux --strict 2>&1 | Out-String; $vc = $LASTEXITCODE }
+    # The CLI resolves the nearest openspec/ root from its working directory
+    # (guide section 7); validating from the suite's own cwd would answer
+    # "Unknown item". Run it inside the fixture project, as the engine does.
+    try {
+        Push-Location -LiteralPath $p
+        try { $v = & openspec validate exploration-cache-ux --strict 2>&1 | Out-String; $vc = $LASTEXITCODE }
+        finally { Pop-Location }
+    }
     finally { $ErrorActionPreference = $oldEap }
     Assert-True ($vc -eq 0) 'TC-180.d 独立复跑 openspec validate --strict 通过' ([string]$v)
 }

@@ -1,0 +1,11 @@
+﻿{
+    "keys":  [
+                 "file",
+                 "requirement",
+                 "title",
+                 "spec",
+                 "status",
+                 "notes"
+             ],
+    "note":  "冻结基线：改动前 rdd-ux/references/mockup-generation.md「final-index.json（mockups schema）」首个 mockup 的键集。只增不减——新增留痕键必须可选。"
+}

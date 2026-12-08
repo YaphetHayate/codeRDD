@@ -18,9 +18,10 @@
   ],
   "testCode": [
     ".rdd/tests/role-handoff/run-tests.ps1",
-    ".rdd/tests/role-handoff/test-preset-crlf.mjs"
+    ".rdd/tests/role-handoff/test-preset-crlf.mjs",
+    ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1"
   ],
-  "lastChange": "2026-09-26-preset-generator-crlf",
+  "lastChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
   "cases": [
     {
       "id": "TC-005",
@@ -1201,6 +1202,321 @@
         "确认全部 exit 0"
       ],
       "expected": "现有测试全部通过（AC-8 回归面）——先行会话已留现状绿证据，交付后回归对照"
+    },
+    {
+      "id": "TC-265",
+      "title": "DESIGN 三 owner：next markdown 明确标出「阶段 DESIGN，可同时开始：CTO、UX、QA」",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:317",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-tri：单任务 currentOwners=[CTO,UX,QA]、phase=DESIGN（DEV 未实现前本用例为红，-Mode base 跳过）",
+      "steps": [
+        "next -Archive pha-tri -Format markdown",
+        "取含「可同时开始」的分组语句，断言同组含阶段 DESIGN 与 CTO/UX/QA"
+      ],
+      "expected": "同一分组语句内同时出现「阶段」「DESIGN」「可同时开始」与三个 owner——不是三个互不关联、按字典序排列的角色块"
+    },
+    {
+      "id": "TC-270",
+      "title": "next JSON 与 task.json 同源：可流转角色集 = currentOwners，各块 task 携带 phase",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:336",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-tri（同一 task 同时出现在三个角色块，用于核对陈述数据源）",
+      "steps": [
+        "next -Archive pha-tri（JSON）",
+        "断言 roles 排序后为 CTO,QA,UX",
+        "断言每个角色块的 tasks 均为 id=1 且 phase=DESIGN"
+      ],
+      "expected": "可流转角色集恒等于 currentOwners；阶段信息随 task 块输出，并行陈述与 task.json 同源（R12 前提）"
+    },
+    {
+      "id": "TC-275",
+      "title": "单角色 [\"CTO\"]：只列 CTO、不提并行、单角色块结构不变",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:349",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-single（currentOwners=[CTO]，phase=DESIGN）；回归锚，实现前必须为绿",
+      "steps": [
+        "next -Archive pha-single（JSON + markdown）",
+        "断言 roles=[CTO]",
+        "断言 markdown 不含「可同时开始」",
+        "断言 ### CTO / Command / Skill / Task count 结构不变"
+      ],
+      "expected": "单角色路由不把 UX/QA 列为可开始，不提示并行选项，既有展示结构不变（AC-4 + AC-7 回归面）"
+    },
+    {
+      "id": "TC-280",
+      "title": "IMPL 阶段 [\"DEV\"]：next 不提示任何并行选项",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:359",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-impl（currentOwners=[DEV]，phase=IMPL）；回归锚",
+      "steps": [
+        "next -Archive pha-impl（JSON + markdown）",
+        "断言 roles=[DEV]",
+        "断言 markdown 不含「可同时开始」"
+      ],
+      "expected": "IMPL 阶段（单角色白名单）不产生并行提示；并行仅限同阶段白名单且有多个 owner 的情形"
+    },
+    {
+      "id": "TC-285",
+      "title": "CTO 上游（UX+QA DESIGN）：next 标出二者可同时开始且不含 CTO",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:371",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-cto-upstream：模拟 CTO 归档设计后路由 UX+QA（phase=DESIGN）",
+      "steps": [
+        "next -Archive pha-cto-upstream -Format markdown",
+        "取含「可同时开始」的分组，断言角色集含 UX、QA 且正则为 CTO 不命中",
+        "断言组内含 DESIGN"
+      ],
+      "expected": "同一机制对 CTO 作为上游角色生效：UX 与 QA 并列为可同时开始，已完成的 CTO 不被列为可开始（R16）"
+    },
+    {
+      "id": "TC-290",
+      "title": "transition-guide Step 3 推荐含并行三选项话术（同时/子集/逐个）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:463",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 rdd-engine/references/transition-guide.md",
+      "steps": [
+        "抽取 ### Step 3 区段",
+        "断言区段含「同时」「子集」「逐个」「并行」四关键词"
+      ],
+      "expected": "Step 3 话术给出同时交全部 / 任选子集 / 逐个交三选项，且以「并行」为语义锚（按关键词断言，不逐字匹配）"
+    },
+    {
+      "id": "TC-295",
+      "title": "transition-guide 并行交接注记保留（循环 -Role / 独立会话 / 共享同一 task.json 指针）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:474",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 transition-guide.md；回归锚，实现前必须为绿",
+      "steps": [
+        "断言全文含「并行交接」「循环调用」「-Role」「共享同一 task.json 指针」"
+      ],
+      "expected": "既有并行交接工程注记不因本次话术改造而丢失：用户答「同时交」后仍按循环 start-role 各带 -Role 启动、独立会话、共享 task.json 指针"
+    },
+    {
+      "id": "TC-300",
+      "title": "Step 3 不默认并行：由用户选择后才启动",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:468",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 transition-guide.md Step 3 区段",
+      "steps": [
+        "断言区段含「不默认 / 不替用户 / 由你定 / 由你选择 / 由你决定」之一"
+      ],
+      "expected": "PM/上游角色不替用户决定同时拉起多个角色；仅用户答「同时交」才并行启动（R15）"
+    },
+    {
+      "id": "TC-305",
+      "title": "planner-takeover 段并列「不接管 → 并行交接」替代路径",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:479",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 transition-guide.md「### 交接类型：planner-takeover」区段",
+      "steps": [
+        "抽取 planner-takeover 区段",
+        "断言区段出现「并行」"
+      ],
+      "expected": "longTask 触发时接管建议不再只有「接管 / 逐条」两条隐性路径，并行交接作为「不接管」替代路径被并列呈报"
+    },
+    {
+      "id": "TC-310",
+      "title": "longTask 触发 + 多 owner：next 同时呈报接管建议与可同时开始组",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:387",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-longtask：3 条非 deprecated 子需求（DESIGN CTO+UX / DESIGN QA / IMPL DEV）",
+      "steps": [
+        "next -Archive pha-longtask（JSON + markdown）",
+        "断言 longTask.triggered=true",
+        "断言 markdown 含规划者接管建议",
+        "断言 markdown 含 CTO+UX 的可同时开始组"
+      ],
+      "expected": "推荐同时呈报两条路径（交规划者接管整批 / 不接管并行交多角色），两条信息共存不互斥（AC-5）"
+    },
+    {
+      "id": "TC-315",
+      "title": "set-route 白名单校验不变（跨阶段需 -Phase；owner 必须 ⊆ PhaseRoles）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:421",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-setroute（DESIGN，owners=[CTO,UX]）；回归锚",
+      "steps": [
+        "set-route -To DEV（不带 -Phase）",
+        "set-route -To DEV -Phase DESIGN",
+        "set-route -To CTO+UX（阶段内收窄）",
+        "set-route -To PM -Phase DESIGN"
+      ],
+      "expected": "依次报 SET_PHASE_REQUIRED / PHASE_OWNER_MISMATCH / 成功（owners=CTO+UX, phase=DESIGN）/ PHASE_OWNER_MISMATCH——白名单与阶段切换校验零变化"
+    },
+    {
+      "id": "TC-320",
+      "title": "next JSON 既有契约向后兼容（阶段/并行组只能是增量字段）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-7",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:445",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-tri 的 next JSON；回归锚",
+      "steps": [
+        "断言 data 含 type/archive/taskTracker/generatedAt/roles/completedCount/longTask/warnings/usage",
+        "断言角色块含 role/command/skill/taskCount/tasks",
+        "断言 task 块含 id/title/requirement/design/remark/phase",
+        "断言 longTask 含 triggered/totalTaskCount/activeTaskCount/threshold/reason"
+      ],
+      "expected": "既有消费方（start/handoff/面板）读取的字段全部保留，并行感知只能以增量形式加入"
+    },
+    {
+      "id": "TC-325",
+      "title": "R12 一致性：并行组逐组同源，IMPL 不产并行组、DESIGN 组不含 DEV",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:402",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "夹具 pha-longtask（跨阶段混合：DESIGN CTO+UX / DESIGN QA / IMPL DEV）",
+      "steps": [
+        "next -Format markdown",
+        "对每个「可同时开始」组核对：唯一显式阶段、角色 ∈ 该阶段白名单、角色是该阶段某任务 owner",
+        "断言不存在 IMPL 并行组、DESIGN 组不含 DEV"
+      ],
+      "expected": "并行陈述与 currentOwners+phase 逐组一致，不跨阶段并集、不把非 owner 列为可开始（R12）"
+    },
+    {
+      "id": "TC-330",
+      "title": "transition-guide Step 2 要求展示「阶段 + 可同时开始」分组",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:458",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 transition-guide.md「### Step 2」区段",
+      "steps": [
+        "抽取 Step 2 区段",
+        "断言区段含「阶段」「可同时开始」「并行/分组」"
+      ],
+      "expected": "Step 2 的展示指引明确要求按阶段标出可同时开始的角色组（话术载体与引擎输出一致）"
+    },
+    {
+      "id": "TC-335",
+      "title": "archive-rules 第 5 步 + artifact-routing 并行形态提示口径含「可同时开始」",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:488",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 rdd-pm/references/archive-rules.md 与 artifact-routing.md",
+      "steps": [
+        "抽取 archive-rules「### 5. 路由判定」区段",
+        "断言该区段与 artifact-routing 全文均含「可同时开始」"
+      ],
+      "expected": "PM 归档时的路由判定与产物路由口径同步使用「可同时开始」表达并行语义，与引擎 next 输出口径一致"
+    },
+    {
+      "id": "TC-340",
+      "title": "rdd-pm/SKILL.md planner-takeover 话术给出并行替代路径",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:495",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 rdd-pm/SKILL.md「可选分支（planner-takeover）」段",
+      "steps": [
+        "抽取 planner-takeover 段",
+        "断言段内出现「并行」"
+      ],
+      "expected": "PM 的长期任务推荐并列「交规划者接管」与「不接管、并行交多角色」，由用户选（AC-5）"
+    },
+    {
+      "id": "TC-345",
+      "title": "rdd-cto / rdd-ux / rdd-qa 交接段带并行指引（R16）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:507",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "静态读 rdd-cto/SKILL.md、rdd-ux/SKILL.md、rdd-qa/SKILL.md",
+      "steps": [
+        "逐卡断言含「可同时开始」或「可并行 / 并行交接」"
+      ],
+      "expected": "同一并行提示对 CTO / UX / QA 作为上游角色同样生效——不是只给 PM 特化（R16）"
+    },
+    {
+      "id": "TC-350",
+      "title": "preset 一致性：角色卡/引擎文档改动后 build-dsh-presets --check 退出 0",
+      "type": "positive",
+      "priority": "P2",
+      "acceptance": "AC-6",
+      "codeRef": ".rdd/tests/role-handoff/parallel-handoff-awareness-qa-verify.ps1:532",
+      "sourceChange": "2026-12-07-dsh-session-grouping-and-parallel-handoff",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "源码仓 scripts/build-dsh-presets.mjs 存在（引擎安装形态无此脚本时跳过）；只读核对，不装配用户域 $DSH_HOME",
+      "steps": [
+        "node scripts/build-dsh-presets.mjs --check（cwd=仓库根）",
+        "断言退出码 0"
+      ],
+      "expected": "preset 内联的角色卡/引擎段与源文件一致；若角色卡改动未重建 preset 则本用例为红（R16 部署面一致性）"
     }
   ]
 }

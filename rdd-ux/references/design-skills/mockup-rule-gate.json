@@ -1,0 +1,204 @@
+{
+  "$schema": "ux-mockup-rule-gate-ruleset",
+  "owner": "mockup-rule-gate",
+  "skill": "impeccable",
+  "ruleset_version": "1.0.0",
+  "generated_at": "2026-12-08T12:30:00Z",
+  "generated_by": "DEV 实现期落盘（依据 design/mockup-rule-gate-cto.md v1.1 规则清单）",
+  "reviewed_by": "pending-user-review",
+  "reviewed_at": "",
+  "rules": [
+    {
+      "id": "gate/H-01",
+      "severity": "hard",
+      "impeccable_layer": "craft",
+      "check": "placeholder-text",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "Lorem ipsum 与占位文案",
+      "text": "文本内容或 placeholder 值命中占位文案模式（Lorem ipsum / 待填写 / TODO / TBD 等）即判违规，定位到元素所在行。",
+      "source": ["impeccable/C-013", "mockup-generation.md#HTML 稿生成约束"],
+      "params": {
+        "patterns": ["\\blorem\\b", "\\bipsum\\b", "dolor sit amet", "占位文案", "占位文本", "占位符", "待填写", "\\btodo\\b", "\\btbd\\b", "\\bfixme\\b"]
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/H-02",
+      "severity": "hard",
+      "impeccable_layer": "craft",
+      "check": "hover-state",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "交互元素缺 hover 态",
+      "text": "稿内存在可交互元素（a[href] / button / input / select / textarea / role=button|link|tab / onclick / tabindex）但样式表无任何 :hover 选择器、且稿内无类态 hover 演示（is-hover / hover 类、data-state=hover、data-hover）即判违规。",
+      "source": ["impeccable/C-010", "mockup-generation.md#HTML 稿生成约束"],
+      "params": {
+        "max_locators": 8
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 7 }
+    },
+    {
+      "id": "gate/H-03",
+      "severity": "hard",
+      "impeccable_layer": "craft",
+      "check": "contrast-declared",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "同块声明的颜色对比度不达标",
+      "text": "同一规则块内同时声明文字色与背景色（var() 链按 :root 自定义属性解析、均为不透明纯色）时按 WCAG 相对亮度计算对比度：正文低于 4.5:1、大字低于 3:1 判违规；含透明度 / 渐变 / color-mix / oklch 等不可解析色彩空间落未判定。",
+      "source": ["impeccable/C-001"],
+      "params": {
+        "body_threshold": 4.5,
+        "large_threshold": 3.0,
+        "large_px": 24,
+        "large_bold_px": 18.66,
+        "large_bold_weight": 700
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/H-04",
+      "severity": "hard",
+      "impeccable_layer": "craft",
+      "check": "external-cdn",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "外部 CDN 或远程资源依赖",
+      "text": "src / href（非 a 元素）/ url() / @import 指向 http(s):// 或协议相对 // 的外部地址（外部 CDN 链接 / 远程资源）即判违规——稿须双击即开、不依赖网络。",
+      "source": ["mockup-generation.md#HTML 稿生成约束"],
+      "params": {
+        "attributes": ["src", "href", "data-src", "poster", "action", "formaction"]
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-01",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "contrast-inherited",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "跨块继承文字的对比度偏低",
+      "text": "文字色在规则块内声明、背景继承页面背景（跨块推断）时对比度低于阈值只作警示——推断精度低，不做硬规则。",
+      "source": ["impeccable/C-001"],
+      "params": {
+        "body_threshold": 4.5,
+        "large_threshold": 3.0
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-02",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "a11y-names",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "可访问名缺失",
+      "text": "img 缺 alt、表单输入缺 label / aria-label、纯图标按钮无文本且无可访问名时警示。",
+      "source": ["impeccable/C-002", "impeccable/C-004"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-03",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "heading-order",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "标题层级跳级",
+      "text": "文档顺序中标题层级一次跳超过一级（如 h1 直接到 h3）时警示。",
+      "source": ["impeccable/C-004"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-04",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "reduced-motion",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "动效缺 reduced-motion 降级",
+      "text": "有 transition / animation 声明但样式表无任何 prefers-reduced-motion 查询时警示。",
+      "source": ["impeccable/C-005"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 21 }
+    },
+    {
+      "id": "gate/S-05",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "focus-indicator",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "焦点指示被移除",
+      "text": "样式表以 outline:none 或 outline:0 移除焦点轮廓、且没有任何 :focus / :focus-visible 规则时警示。",
+      "source": ["impeccable/C-003"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-06",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "typography-limits",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "排版越界（字号 / 字距）",
+      "text": "字号超过 6rem 或字距紧于 -0.04em 时警示（显示字号与字距底线）。",
+      "source": ["impeccable/C-012"],
+      "params": {
+        "max_rem": 6,
+        "min_letter_spacing_em": -0.04
+      },
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-07",
+      "severity": "soft",
+      "impeccable_layer": "craft",
+      "check": "token-usage",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "字面色值绕开 token",
+      "text": "自定义属性定义之外出现字面色值（hex / rgb / rgba）时警示——稿应经 CSS 自定义属性承载 Token。",
+      "source": ["impeccable/C-007", "mockup-generation.md#HTML 稿生成约束"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    },
+    {
+      "id": "gate/S-08",
+      "severity": "soft",
+      "impeccable_layer": "aesthetic",
+      "check": "aesthetic-gradient-text",
+      "engine": "static",
+      "medium": ["html"],
+      "title": "渐变文字（美学提示）",
+      "text": "文本元素使用 background-clip: text + 渐变背景 = 渐变文字；美学提示 · 让位方向主变量，永不升硬、不拦不重做。",
+      "source": ["impeccable/A-002"],
+      "params": {},
+      "fp_status": { "status": "seed", "measured_at": "2026-12-08", "samples": 55, "false_positives": 0 }
+    }
+  ],
+  "excluded": [
+    { "source": "impeccable/A-001", "reason": "页面骨架套路需结构 / 语义判断，且美学立场让位方向主变量（R3 / R6）" },
+    { "source": "impeccable/A-002", "reason": "仅机械子项「渐变文字」进 S-08；装饰性玻璃模糊 / 偏移阴影 / 圆角色条需结构判断" },
+    { "source": "impeccable/A-003", "reason": "图标 / 装饰替代需语义与图像判断" },
+    { "source": "impeccable/A-004", "reason": "动效底线需时序与编排判断" },
+    { "source": "impeccable/C-002 非机械子项", "reason": "语义 / 状态完整性判据留在人工审查" },
+    { "source": "impeccable/C-003 非机械子项", "reason": "键盘陷阱与 Tab 顺序需浏览器级交互验证" },
+    { "source": "impeccable/C-004 非机械子项", "reason": "landmark / 语义结构判断（标题跳级与可访问名已分别进 S-03 / S-02）" },
+    { "source": "impeccable/C-005 非机械子项", "reason": "动效编排判断（静态缺 preferred-reduced-motion 已进 S-04）" },
+    { "source": "impeccable/C-006", "reason": "性能需运行时观测，静态稿不适用" },
+    { "source": "impeccable/C-007 非机械子项", "reason": "深色模式 / token 类型混用需语义判断（字面色值已进 S-07）" },
+    { "source": "impeccable/C-008", "reason": "响应式破版需浏览器算出的最终样式" },
+    { "source": "impeccable/C-009", "reason": "实现完整性本身是 LLM 判断（R8 禁止运行时 LLM 判定）" },
+    { "source": "impeccable/C-010 非机械子项", "reason": "loading / error / empty 等状态完整性需语义判断（hover 态已进 H-02）" },
+    { "source": "impeccable/C-011", "reason": "间距节奏需 computed 值与视觉判断" },
+    { "source": "impeccable/C-012 非机械子项", "reason": "行宽 65–75ch 与溢出需浏览器排版结果（字号 / 字距已进 S-06）" },
+    { "source": "impeccable/C-013 非机械子项", "reason": "文案语气与事实准确性需语义判断（占位文案已进 H-01）" }
+  ]
+}

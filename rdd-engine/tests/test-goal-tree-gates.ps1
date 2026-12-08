@@ -35,6 +35,17 @@ function Invoke-GoalTreeLeaf { param([string[]]$ArgList)
     try { return ($out | ConvertFrom-Json) } catch { return $null }
 }
 
+function Invoke-GoalTreeSign { param([string]$RunId, [string]$Verdict = '用户验收通过，同意结案')
+    $p = Invoke-GoalTree @('-Command','signoff','-RunId',$RunId,'-Action','prepare')
+    if ($null -eq $p -or $p.success -ne $true) { return $p }
+    return (Invoke-GoalTree @('-Command','signoff','-RunId',$RunId,'-Action','sign','-UserVerdict',$Verdict,'-Nonce',[string]$p.data.short))
+}
+function Invoke-SignedConclude { param([string[]]$A)
+    $rid = ''
+    for ($i = 0; $i -lt ($A.Count - 1); $i++) { if ($A[$i] -eq '-RunId') { $rid = [string]$A[$i + 1] } }
+    if ($rid -ne '') { $null = Invoke-GoalTreeSign $rid }
+    return (Invoke-GoalTree $A)
+}
 function Write-TempJson { param([string]$Name, $Obj)
     $p = Join-Path $Work $Name
     [System.IO.File]::WriteAllText($p, ($Obj | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
@@ -192,7 +203,7 @@ try {
     Assert-True ($r.success -eq $true) 'T11b plain node settle unaffected'
 
     # T12 R4 replay: escalated [14:50,15:00] => achieved blocked
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-a','-Outcome','achieved','-Summary','s','-AnchorNodeId',$n2c)
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-a','-Outcome','achieved','-Summary','s','-AnchorNodeId',$n2c)
     Assert-True ($r.success -eq $false -and $r.error.code -eq 'CONCLUDE_COVERAGE_GAPS' -and $r.error.message -match '14:50:00' -and $r.error.message -match '15:00:00') 'T12 R4 enforce blocks achieved with gap detail (coverage-gap replay)'
 
     # status shows the gap mid-run
@@ -219,7 +230,7 @@ try {
     $r = Invoke-GoalTree @('-Command','settle','-RunId','gate-a','-NodeId',$n4)
     Assert-True ($r.success -eq $true) 'T13 gap sweep settled'
 
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-a','-Outcome','achieved','-Summary','gap closed','-AnchorNodeId',$n2c)
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-a','-Outcome','achieved','-Summary','gap closed','-AnchorNodeId',$n2c)
     Assert-True ($r.success -eq $true -and $r.data.outcome -eq 'achieved' -and $r.data.r4 -match 'covered') 'T13b achieved allowed after gap covered'
 
     # T12c resume exposes coverage while the run is live (replayed on a fresh partial run)
@@ -254,11 +265,11 @@ try {
     Assert-True ($r.success -eq $true -and $r.data.r1_warning -match 'R1-WARN' -and $r.data.r1_warning -match 'c01') 'T15 settle warn passes with R1 warning'
 
     # conclude with one-shot enforce override -> blocked
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-b','-Outcome','achieved','-Summary','s','-AnchorNodeId',$bn2,'-Override','enforce')
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-b','-Outcome','achieved','-Summary','s','-AnchorNodeId',$bn2,'-Override','enforce')
     Assert-True ($r.success -eq $false -and $r.error.code -eq 'CONCLUDE_COVERAGE_GAPS') 'T16 override enforce blocks warn run'
 
     # conclude plain warn -> allowed with R4 warning (no fills at all => whole domain is the gap)
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-b','-Outcome','achieved','-Summary','s','-AnchorNodeId',$bn2)
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-b','-Outcome','achieved','-Summary','s','-AnchorNodeId',$bn2)
     Assert-True ($r.success -eq $true -and $r.data.r4 -match 'R4-WARN' -and $r.data.r4 -match '14:30:00' -and $r.data.r4 -match '15:00:00') 'T17 warn conclude allowed with R4 warning'
 
     # ===== Scenario C: no domain -> fail-open =====
@@ -272,7 +283,7 @@ try {
     $cf = Write-TempJson 'cb-c1.json' (New-Callback $cn2)
     $null = Invoke-GoalTreeLeaf @('-Command','report','-RunId','gate-c','-Worker','w1','-CallbackFile',$cf)
     $null = Invoke-GoalTree @('-Command','settle','-RunId','gate-c','-NodeId',$cn2)
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-c','-Outcome','achieved','-Summary','s','-AnchorNodeId',$cn2,'-GateMode','enforce')
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-c','-Outcome','achieved','-Summary','s','-AnchorNodeId',$cn2,'-GateMode','enforce')
     Assert-True ($r.success -eq $true -and $null -eq $r.data.r4) 'T19 no-domain run concludes without R4'
 
     # ===== Scenario D: coverage_tolerance_s (G3-3) =====
@@ -293,7 +304,7 @@ try {
         $cf = Write-TempJson "cb-$RunId.json" (New-Callback $tn $extras)
         $null = Invoke-GoalTreeLeaf @('-Command','report','-RunId',$RunId,'-Worker','wt','-CallbackFile',$cf)
         $null = Invoke-GoalTree @('-Command','settle','-RunId',$RunId,'-NodeId',$tn)
-        return Invoke-GoalTree @('-Command','conclude','-RunId',$RunId,'-Outcome','achieved','-Summary','s','-AnchorNodeId',$tn)
+        return Invoke-SignedConclude @('-Command','conclude','-RunId',$RunId,'-Outcome','achieved','-Summary','s','-AnchorNodeId',$tn)
     }
     # tolerance=60: the 60s edge tail ([14:59:00,15:00:00]) is noise, achieved passes (G3-3 preset semantics)
     $r = Invoke-TailRun 'gate-tol60' 60
@@ -356,7 +367,7 @@ try {
     $r = Invoke-GoalTree @('-Command','settle','-RunId','gate-e','-NodeId',$en2)
     Assert-True ($r.success -eq $true) 'E8 D2: spotcheck note does not invalidate the cell (settle passes)'
 
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-e','-Outcome','budget_exhausted','-Summary','honest end')
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-e','-Outcome','budget_exhausted','-Summary','honest end')
     Assert-True ($r.success -eq $true) 'E9 gate-e concludes honestly (budget_exhausted exempt from R4)'
 
     # ===== Scenario F (M3/R5 + role awareness): probe contract + role traceability =====
@@ -499,7 +510,7 @@ try {
     $r = Invoke-GoalTree @('-Command','settle','-RunId','gate-h','-NodeId',$hnA)
     Assert-True ($r.success -eq $true) 'H1 sweep A fills the whole domain and settles'
     # sweep B stays declared-but-unfilled (pending, never reported) — the rca-212114 escape must close
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-h','-Outcome','achieved','-Summary','s','-AnchorNodeId',$hnA)
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-h','-Outcome','achieved','-Summary','s','-AnchorNodeId',$hnA)
     Assert-True ($r.success -eq $false -and $r.error.code -eq 'CONCLUDE_COVERAGE_GAPS' -and $r.error.message -match 'trace' -and $r.error.message -match "$hnB\.b01" -and $r.error.message -match 'declared-but-unfilled') 'H2 conclude achieved blocked: unfilled B cells listed with interval+modality'
     $r = Invoke-GoalTree @('-Command','status','-RunId','gate-h')
     Assert-True ($r.success -eq $true -and @($r.data.coverage.unfilled).Count -eq 2) 'H3 status exposes declared-but-unfilled cells'
@@ -507,7 +518,7 @@ try {
     Assert-True ($r.success -eq $true -and @($r.data.coverage.unfilled).Count -eq 2) 'H4 resume exposes declared-but-unfilled cells'
     # prune is the documented way out (R1 error text): obligation discharged, achieved passes
     $null = Invoke-GoalTree @('-Command','prune','-RunId','gate-h','-NodeId',$hnB,'-Reason','trace modality abandoned')
-    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-h','-Outcome','achieved','-Summary','s','-AnchorNodeId',$hnA)
+    $r = Invoke-SignedConclude @('-Command','conclude','-RunId','gate-h','-Outcome','achieved','-Summary','s','-AnchorNodeId',$hnA)
     Assert-True ($r.success -eq $true -and $r.data.outcome -eq 'achieved') 'H5 prune discharges the unfilled declaration (achieved passes)'
 
     # ===== Scenario I (REQ-1.4): report-link callbacks — blank bare-ref evidence bounces with a reason note =====
@@ -569,6 +580,45 @@ try {
     $pg2 = $r.data.grafted[0].id
     $r = Invoke-GoalTree @('-Command','prune','-RunId','gate-pg','-NodeId',$pg2,'-Reason','test: falsified')
     Assert-True ($r.success -eq $true) 'PG4 pending node prunes without the gate (normal falsify/abandon path)'
+
+    # ===== Scenario S (conclude-signoff): the user-signature valve =====
+    # conclude is the one irreversible terminal transition; without a signature
+    # bound to the current content it must hard-refuse and teach the planner to
+    # obtain user review (the valve exists so a mistaken conclude is impossible,
+    # not merely discouraged).
+    $null = Invoke-GoalTree @('-Command','start','-RunId','gate-s','-Goal','signoff gate','-RefRoots','.')
+    $null = Invoke-GoalTree @('-Command','round-start','-RunId','gate-s')
+    $null = Invoke-GoalTree @('-Command','prune','-RunId','gate-s','-NodeId','n1','-Reason','empty tree')
+    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-s','-Outcome','space_exhausted','-Summary','unsigned')
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'SIGNOFF_MISSING') 'S1 conclude without the user signature -> SIGNOFF_MISSING'
+    $p = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s','-Action','prepare')
+    Assert-True ($p.success -eq $true -and ([string]$p.data.short).Length -eq 8 -and $null -ne $p.data.binding) 'S2 signoff prepare returns the 8-hex short code + content summary'
+    $r = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s','-Action','sign','-UserVerdict','同意结案','-Nonce','00000000')
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'SIGNOFF_NONCE_MISMATCH') 'S3 a stale/wrong short code is rejected at sign time'
+    $r = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s','-Action','sign','-Nonce',[string]$p.data.short)
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'SIGNOFF_VERDICT_MISSING') 'S4 a signature without the user words is rejected'
+    $r = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s','-Action','sign','-UserVerdict','用户：同意结案','-Nonce',[string]$p.data.short)
+    Assert-True ($r.success -eq $true) 'S5 signed with the user verdict'
+    $r = Invoke-GoalTree @('-Command','status','-RunId','gate-s')
+    Assert-True ([string]$r.data.signoff.state -eq 'valid' -and $r.data.signoff.valid -eq $true) 'S6 status surfaces the valid signature before conclude'
+    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-s','-Outcome','space_exhausted','-Summary','signed')
+    Assert-True ($r.success -eq $true) 'S7 signed conclude succeeds'
+    $rec = Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/gate-s/state/signoff-conclude.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($null -ne $rec.consumed_at -and [string]$rec.consumed_outcome -eq 'space_exhausted') 'S8 signature consumed (one signature = one conclusion)'
+    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-s','-Outcome','space_exhausted','-Summary','again')
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'RUN_CONCLUDED') 'S9 a concluded run stays terminal'
+    # stale signature: sign first, then the content changes
+    $null = Invoke-GoalTree @('-Command','start','-RunId','gate-s2','-Goal','signoff stale','-RefRoots','.')
+    $null = Invoke-GoalTree @('-Command','round-start','-RunId','gate-s2')
+    $p2 = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s2','-Action','prepare')
+    $null = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s2','-Action','sign','-UserVerdict','先签后改','-Nonce',[string]$p2.data.short)
+    $null = Invoke-GoalTree @('-Command','prune','-RunId','gate-s2','-NodeId','n1','-Reason','changed after signing')
+    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-s2','-Outcome','space_exhausted','-Summary','stale')
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'SIGNOFF_STALE') 'S10 content changed after signing -> SIGNOFF_STALE'
+    $p3 = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s2','-Action','prepare')
+    $null = Invoke-GoalTree @('-Command','signoff','-RunId','gate-s2','-Action','sign','-UserVerdict','重新确认后同意','-Nonce',[string]$p3.data.short)
+    $r = Invoke-GoalTree @('-Command','conclude','-RunId','gate-s2','-Outcome','space_exhausted','-Summary','fresh signature')
+    Assert-True ($r.success -eq $true) 'S11 re-signed conclude succeeds'
 }
 finally {
     Pop-Location

@@ -69,6 +69,17 @@ function Invoke-Flow   { param([string[]]$A) Invoke-Ps1 $FlowPs1 $A }
 function Invoke-Leaf   { param([string[]]$A) Invoke-Ps1 $LeafPs1 $A }
 function Invoke-Tree   { param([string[]]$A) Invoke-Ps1 $TreePs1 $A }
 
+function Invoke-BridgeSign { param([string]$RunId, [string]$Verdict = '用户验收通过，同意结案')
+    $p = Invoke-Bridge @('-Command', 'signoff', '-RunId', $RunId, '-Action', 'prepare')
+    if ($null -eq $p -or $p.json.success -ne $true) { return $p }
+    return (Invoke-Bridge @('-Command', 'signoff', '-RunId', $RunId, '-Action', 'sign', '-UserVerdict', $Verdict, '-Nonce', [string]$p.json.data.short))
+}
+function Invoke-SignedBridgeConclude { param([string[]]$A)
+    $rid = ''
+    for ($i = 0; $i -lt ($A.Count - 1); $i++) { if ($A[$i] -eq '-RunId') { $rid = [string]$A[$i + 1] } }
+    if ($rid -ne '') { $null = Invoke-BridgeSign $rid }
+    return (Invoke-Bridge $A)
+}
 function Write-Utf8NoBom { param([string]$Path, [string]$Text)
     [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -299,7 +310,7 @@ try {
     Assert-True ([string]$b.plan.stages[1].acceptance_point.status -eq 'passed') 'L6 final stage auto-passes without a whole-requirement chain'
     $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-lp-l6')
     Assert-True ($r.json.success -eq $true -and $null -ne $r.json.data.plan -and @($r.json.data.plan.stages).Count -eq 2) 'L6 status exposes the plan view' ($r.raw)
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-lp-l6', '-Summary', 'L6 all green')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-lp-l6', '-Summary', 'L6 all green')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'L6 conclude achieved with every acceptance point passed' ($r.raw)
     $annex6 = Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/deliver-lp-l6/report/delivery-annex.md') -Raw -Encoding UTF8
     Assert-True ($annex6 -match '计划完成度' -and $annex6 -match 'S1' -and $annex6 -match 'passed') 'L6 annex carries「计划完成度」with stage acceptance verdicts'
@@ -337,13 +348,13 @@ try {
     # deliver the accept node but leave it UNSETTLED: the whole-requirement §3 is 通过
     # while the final stage's acceptance point is still open.
     Do-Deliver 'deliver-lp-l6b' $a6b 'QA' "$arch6b/tests/integration-acceptance.md"
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-lp-l6b', '-Summary', 'L6b pending stage acceptance')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-lp-l6b', '-Summary', 'L6b pending stage acceptance')
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'STAGE_ACCEPTANCE_PENDING') 'L6b open stage acceptance point -> STAGE_ACCEPTANCE_PENDING (distinct ladder)' ($r.raw)
     $r = Do-Settle 'deliver-lp-l6b' $a6b
     Assert-True ($r.json.success -eq $true) 'L6b accept node settle ok' ($r.raw)
     $b = Read-BridgeJson 'deliver-lp-l6b'
     Assert-True ([string]$b.plan.stages[1].acceptance_point.status -eq 'passed') 'L6b final acceptance binds to the R1 accept node and passes'
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-lp-l6b', '-Summary', 'L6b passed after settle')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-lp-l6b', '-Summary', 'L6b passed after settle')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'L6b conclude achieved after settling the acceptance node' ($r.raw)
     $annex6b = Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/deliver-lp-l6b/report/delivery-annex.md') -Raw -Encoding UTF8
     Assert-True ($annex6b -match '计划完成度' -and $annex6b -match '整体验收结论') 'L6b annex carries「计划完成度」and「整体验收结论」'
@@ -567,7 +578,7 @@ try {
     $after3 = @(Get-RootActiveChildren 'deliver-lp-l13' $root13).Count
     Assert-True ([string]$b.plan.stages[1].acceptance_point.status -eq 'passed' -and [string]$b.plan.stages[1].acceptance_point.node -eq $a13) 'L13 末阶段失效波后再绑定复用同一 R1 节点（不占新子位）' ("node=$($b.plan.stages[1].acceptance_point.node) status=$($b.plan.stages[1].acceptance_point.status)")
     Assert-True ($after3 -eq $baseChildren + 2) 'L13 末阶段失效波后子位仍不累积（5 活跃 = 预算）' ("base=$baseChildren after=$after3")
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-lp-l13', '-Summary', 'L13 失效回收后 run 可收口')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-lp-l13', '-Summary', 'L13 失效回收后 run 可收口')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'L13 conclude achieved（失效波后 run 可收口）' ($r.raw)
 
     # ================= L14 (wake 回归) : 分段验收容器先行（ROLE_LAYER_LOCKED 修复） =================
@@ -613,7 +624,7 @@ try {
     Assert-True ($r.json.success -eq $true) 'L14 wake S2 任务 settle ok' ($r.raw)
     $b = Read-BridgeJson 'deliver-lp-l14'
     Assert-True ([string]$b.plan.stages[1].acceptance_point.status -eq 'passed') 'L14 wake 末阶段自动通过（无整体验收链豁免）'
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-lp-l14', '-Summary', 'L14 wake 分段验收全链路收口')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-lp-l14', '-Summary', 'L14 wake 分段验收全链路收口')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'L14 conclude achieved（wake 分段验收不再卡死工程）' ($r.raw)
 }
 finally {

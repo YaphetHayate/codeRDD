@@ -1,0 +1,125 @@
+{
+  "node_id": "n4",
+  "verdict": "failed",
+  "confidence": 0.9,
+  "summary": "VERIFY 判定不通过：功能与回归全绿——QA 自行从当前 src 重建 bundle 后跑 strict 套件 34/34 PASS（31 条测试先行基线 + 验证期新补 3 条桥接任务卡视图用例 TC-161..163），smoke all green；代码质量硬门不通过——TS API 探针（口径镜像 code-metrics.ps1 与既有 js-quality-metrics.mjs）查出 10 项超限：新增 6 个函数超 50 净行（buildBridgeView 318、BridgeTree 185、BridgeGateChip 110、BridgeTaskCard 101、NodeList 内联回调 91、buildOutline 65），另有 4 个本次触及的既有超限函数（NodeList 53→138、GoalTreeBar 47→52、aggregateOneRun 238→256 且嵌套 7 层、WorkerNodeBar 73）。未执行提交：质量门禁未过；且工作树跨归档纠缠（smoke.mjs 与 stale-blank/preset/session-lineage 同文件交叉），提交范围裁决移交集成/结案。全量可定位驳回清单见 full_report §3。",
+  "full_report": ".rdd/goal-trees/deliver-2026-12-07-goal-tree-display-ux/report/workers/n4.md",
+  "citations": [
+    {
+      "ref": ".rdd/goal-trees/deliver-2026-12-07-goal-tree-display-ux/report/workers/n4.md",
+      "locator": "验证报告全文：功能 34/34、质量表 #1-#8、驳回清单 A1-A6 + B1-B4、提交裁决、环境命令、残余风险"
+    },
+    {
+      "ref": ".rdd/tests/goal-tree/tree-visual-qa-verify.mjs",
+      "locator": "34 条用例（strict 硬门）；验证期新增 bridge 组 TC-161..TC-163"
+    },
+    {
+      "ref": ".rdd/tests/goal-tree/ts-quality-probe.mjs",
+      "locator": "TS/TSX 质量探针（#4/#5 机械执行；口径镜像 code-metrics.ps1 + js-quality-metrics.mjs；按 HEAD 副本判定本次触及）"
+    },
+    {
+      "ref": ".rdd/tests/goal-tree/tree-visual-harness.mjs",
+      "locator": "适配层：新增 buildBridgeSpec（引擎 bridge.json 夹具）与 bridge.json 物化"
+    },
+    {
+      "ref": "dsh/rdd-goal-tree/src/client/index.tsx",
+      "locator": "被驳回代码：L844/L937/L984/L1268/L1387/L1501/L1783/L1871"
+    },
+    {
+      "ref": "dsh/rdd-goal-tree/src/goaltrees.ts",
+      "locator": "被驳回代码：L612 buildBridgeView 318 行 / L1172 aggregateOneRun 256 行+7 层嵌套"
+    },
+    {
+      "ref": ".rdd/tests/goal-tree/cases.json",
+      "locator": "功能用例库：goal-tree 91 active（既有 57 + 本次 34 added）"
+    },
+    {
+      "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/cases.json",
+      "locator": "归档增量：34 条 added"
+    }
+  ],
+  "next_suggestion": "请规划者按桥接 run 纪律裁定 reclaim 回 DEV 重做（不建议 rollback 整个 IMPL 阶段——功能面已全绿，只需按 full_report §3 的 10 项拆分函数；重做后 DEV 应自跑 .rdd/tests/goal-tree/ts-quality-probe.mjs 与 strict 套件）。重做返回 QA 时：先 node scripts/build-dsh-goal-tree.mjs 重建，再 tree-visual-qa-verify.mjs --strict（期望 34/34）与 ts-quality-probe.mjs（期望 exit 0）；提交门禁仍受工作树跨归档纠缠约束，提交范围裁决请交集成/结案节点。真实浏览器观感、'轮'语义口径与 D14 宿主半边放行三项留 [集成验收·S1]。",
+  "extras": {
+    "qa_phase": "timing-2-verify",
+    "branch": "feat/goal-tree-tree-visual",
+    "verification": "QA 独立重建 bundle（DSH_CHECKOUT=D:/YaphetHayate/projects/dsh/deepseek-harness，build --check exit 0）后：tree-visual-qa-verify --strict = 34/34 PASS（FAIL=0/待交付=0，exit 0）；dsh/rdd-goal-tree/tests/smoke.mjs = all green（engine sidecar 段因受限沙箱 SKIP，既有行为）；git diff --check exit 0；对 .rdd/goal-trees 全量 62 个 run 聚合零异常，本 run bridge 覆盖 n1/n2/n5/n3/n4/n9/n6/n7/n8 无悬空 id。",
+    "functional": {
+      "suite": "node .rdd/tests/goal-tree/tree-visual-qa-verify.mjs --strict",
+      "result": "34/34 PASS",
+      "baseline_cases": 31,
+      "added_in_verify": ["TC-161", "TC-162", "TC-163"],
+      "added_reason": "D14 后交付面从纯树扩展为桥接任务卡树（轮→任务卡→三阶段槽），原 31 条只覆盖非桥接父驱动树，不能替交付面作证",
+      "smoke": "all green",
+      "blocking": "none"
+    },
+    "quality_probe": {
+      "tool": "TypeScript compiler API（.rdd/tests/goal-tree/ts-quality-probe.mjs）",
+      "why": "引擎 code-metrics 只覆盖 .ps1；既有 js-quality-metrics.mjs 只收 .mjs/.js（tips 20261207T190604Z-QA-49ad）",
+      "caliber": "函数 body 范围扣除空行/纯注释行；if/for/for-in/for-of/while/do 计层、函数体顶层记第 1 层；嵌套函数独立计量；按函数体文本 vs HEAD 副本判定「本次触及」",
+      "threshold_source": "docs/code-quality.md §1 L13（函数 ≤50 行）/ L14（嵌套 ≤5 层）",
+      "thresholds": { "max_function_lines": 50, "max_nesting_depth": 5 },
+      "files_measured": ["dsh/rdd-goal-tree/src/client/index.tsx", "dsh/rdd-goal-tree/src/goaltrees.ts"],
+      "touched_functions": 138,
+      "violation_count": 10,
+      "exit_code": 1
+    },
+    "quality_scan": {
+      "skip": true,
+      "reason": "本次 QA 交付物为 .mjs/.json/.md，未触及任何 .ps1 文件；code-metrics 仅覆盖 PowerShell，代码质量走 ts-quality-probe（TS API）+ 既有 js 口径"
+    },
+    "quality_table": {
+      "build": "pass",
+      "lint": "skipped-no-config",
+      "typecheck": "pass",
+      "function_length": "violated-10",
+      "nesting": "violated-1",
+      "duplication": "pass",
+      "naming": "pass",
+      "new_cycle_or_cross_layer": "pass",
+      "git_diff_check": "pass"
+    },
+    "problems": [
+      { "id": "A1", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 844, "function": "buildOutline", "value": 65, "baseline": "新增（本次引入）", "expected": "≤50 净行（拆分后）" },
+      { "id": "A2", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 984, "function": "NodeList 内 rows.flatMap 内联渲染回调", "value": 91, "baseline": "新增（本次引入）", "expected": "≤50 净行或提取为具名子组件" },
+      { "id": "A3", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 1268, "function": "BridgeGateChip", "value": 110, "baseline": "新增（本次引入）", "expected": "≤50 净行" },
+      { "id": "A4", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 1387, "function": "BridgeTaskCard", "value": 101, "baseline": "新增（本次引入）", "expected": "≤50 净行" },
+      { "id": "A5", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 1501, "function": "BridgeTree", "value": 185, "baseline": "新增（本次引入）", "expected": "≤50 净行（拆轮区块/审计区块/孤儿区块）" },
+      { "id": "A6", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/goaltrees.ts", "line": 612, "function": "buildBridgeView", "value": 318, "baseline": "新增（本次引入）", "expected": "≤50 净行（按 rounds/tasks/stages/gates 拆子函数）" },
+      { "id": "B1", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 937, "function": "NodeList", "value": 138, "baseline": "53 → 138（+85，本次触及）", "expected": "≤50 净行" },
+      { "id": "B2", "severity": "hard", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 1871, "function": "GoalTreeBar", "value": 52, "baseline": "47 → 52（越过上限）", "expected": "≤50 净行" },
+      { "id": "B3", "severity": "hard", "clause": "#4 函数≤50净行 + #5 嵌套≤5层", "file": "dsh/rdd-goal-tree/src/goaltrees.ts", "line": 1172, "function": "aggregateOneRun", "value": "256 行 / 7 层", "baseline": "238 行 / 7 层（+18，嵌套未改善）", "expected": "≤50 净行且 ≤5 层（提前 return / 提取子函数）" },
+      { "id": "B4", "severity": "hard-note", "clause": "#4 函数≤50净行", "file": "dsh/rdd-goal-tree/src/client/index.tsx", "line": 1783, "function": "WorkerNodeBar", "value": 73, "baseline": "73 → 73（长度未变、本次触及）", "expected": "≤50 净行；若判为纯历史遗留，DEV 回执说明后由规划者裁决" }
+    ],
+    "commit": {
+      "executed": false,
+      "reason": "代码质量硬性项未通过（门禁不进入提交）；且工作树跨归档纠缠，无用户确认提交动作",
+      "cleanly_attributable": ["dsh/rdd-goal-tree/src/client/index.tsx", "dsh/rdd-goal-tree/src/goaltrees.ts"],
+      "entangled": [
+        { "path": "dsh/rdd-goal-tree/tests/smoke.mjs", "why": "同文件交叉 stale-blank / preset-default / session-lineage 三个既有未提交归档的用例段" },
+        { "path": "dsh/rdd-goal-tree/src/index.ts", "why": "stale-blank-lineage + preset-default-model 未提交工作" },
+        { "path": "dsh/rdd-goal-tree/src/rdd-api.ts", "why": "session.archive + preset 模型策略未提交工作" },
+        { "path": "dsh/rdd-goal-tree/src/sweeper.ts", "why": "stale-blank-lineage 未提交工作" },
+        { "path": "dsh/rdd-goal-tree/tsconfig.json", "why": "为 _vendor/sweeper/lineage 追加 include（既有归档）" },
+        { "path": "dsh/rdd-goal-tree/README.md", "why": "stale-blank-lineage 章节未提交" },
+        { "path": "dsh/rdd-goal-tree/package.json", "why": "版本号 0.10.0→0.11.0（既有归档）" },
+        { "path": "rdd-ux/references/spec-template.md", "why": "仅删 1 个行尾空格（他人空白修正，非本需求内容）" }
+      ],
+      "owner": "集成/结案节点或用户（提交范围裁决）"
+    },
+    "memos": [
+      "Map 命名 byId/taskById 无 Map 后缀（可读性建议，非量化项）",
+      "历史遗留（HEAD 即超限、本次未触及）：src/client/index.tsx ReportDigestBlock 54 行",
+      "bridge 视图轮分组取任务级依赖拓扑而非引擎轮号：与 overview 判据「轮」的语义需 S1 验收时统一口径",
+      "D14 已授权 #1 携带宿主半边只读聚合（goaltrees.ts buildBridgeView），与需求「宿主半边原则上零改动」不一致，按 D14 放行备查（未新增写路径、未改状态文件格式）"
+    ],
+    "not_covered": [
+      "真实浏览器观感（对比度/键盘回焦/15s 真实轮询/23 节点真实 run 视觉密度）→ [集成验收·S1] 与用户实机；本环境 headless 浏览器受沙箱限制",
+      "整体判据 1-3 的跨子需求串联（点节点→浮窗→跳会话）→ S2 与 [集成/联调]"
+    ],
+    "discipline_notes": [
+      "未读取 design/ 任何内容；R13 只核归档 decisions.jsonl 的用户确认结论（D12/D13 在位）",
+      "测试先行的 31 条基线用例零改动复跑；验证期只新增 3 条覆盖交付面（bridge 任务卡视图）",
+      "质量度量未自创阈值：TS 探针口径镜像 code-metrics.ps1 与既有 js-quality-metrics.mjs，阈值取 docs/code-quality.md §1"
+    ]
+  }
+}

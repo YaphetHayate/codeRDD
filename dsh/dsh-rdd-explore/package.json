@@ -1,7 +1,7 @@
 {
   "name": "@coderrdd/dsh-rdd-explore",
-  "version": "0.3.1",
-  "description": "dsh profile bundle: cache-first code exploration (the rdd_explore tool) over the rdd-engine .rdd/exploration index, dispatching worker subagents through ctx.subagents; plus the rdd_models live model-catalog tool for dispatch-time model selection",
+  "version": "0.4.2",
+  "description": "dsh profile bundle: cache-first code exploration (the rdd_explore tool) over the rdd-engine .rdd/exploration index, dispatching worker subagents through ctx.subagents as activations of a built-in read-only Agent Preset; plus the rdd_models live model-catalog tool for dispatch-time model selection",
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -25,6 +25,7 @@
     "@deepseek-ai/cordis": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-subagent": "*",
+    "@deepseek-ai/dsh-agent-preset-registry": "*",
     "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-sandbox-policy": "*",
     "@deepseek-ai/schemastery": "*"
@@ -33,7 +34,8 @@
     "typescript": "^5.6.0"
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": ">=0.2.3-alpha.2"
   },
   "repository": {
     "type": "git",

@@ -1,0 +1,96 @@
+{
+  "$schema": "ux-design-skill-rules",
+  "skill": "frontend-design",
+  "ruleset_version": "1.0.0",
+  "pinned_ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+  "generated_at": "2026-12-08T02:20:00Z",
+  "generated_by": "DEV maintenance-time distillation",
+  "source_repo": "https://github.com/anthropics/skills",
+  "reviewed_by": "pending-user-review",
+  "rules": [
+    {
+      "id": "frontend-design/C-001",
+      "layer": "craft",
+      "usage": ["think", "inject"],
+      "text": "先确定产品主题、受众与页面的首要任务；主题未给定时提出一个具体主题并与客户端确认。视觉选择从主题的行业、材料与语汇中生长出来，整稿使用简报的真实内容。",
+      "source": "SKILL.md#Ground your designs in the subject matter"
+    },
+    {
+      "id": "frontend-design/C-002",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "按刻意选择的字体建立清晰类型比例（字号/字重/字宽/字距）；正文行长小于 80 字符，衬线正文行高略高于无衬线。不要只给标题中的一个词加斜体/加粗/换色，不要给标签全大写，不要在内容上方加无意义小标签。",
+      "source": "SKILL.md#Design principles"
+    },
+    {
+      "id": "frontend-design/C-003",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "结构元素（边框、分隔线、编号、眉题）只在编码信息时使用；01/02/03 编号仅当内容确为序列（步骤或时间线）时使用，先确认内容真的是序列。",
+      "source": "SKILL.md#Design principles"
+    },
+    {
+      "id": "frontend-design/C-004",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "非用户触发的动效克制且只用于吸引注意：一次有编排的入场或揭示优于每段 fade-up、每卡 hover 过渡；响应用户动作（打开/展开/确认）的动效优先并说明变化。",
+      "source": "SKILL.md#Design principles"
+    },
+    {
+      "id": "frontend-design/C-005",
+      "layer": "craft",
+      "usage": ["think", "inject"],
+      "text": "两遍工作法：先给紧凑 token 计划（4–6 个命名色值、字体及角色、布局概念 + ASCII 线框、原则），再对照简报复核；把换一个相似页面也成立的部分改掉，说明改了什么、为什么。",
+      "source": "SKILL.md#Process: plan, review against the brief, build, critique"
+    },
+    {
+      "id": "frontend-design/C-006",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "把大胆只花在一处：保留一个记忆点，其余安静克制，删掉不服务简报的装饰。质量底线不声明也要做到：响应式到移动端、可见键盘焦点、尊重 reduced-motion、色彩可访问。",
+      "source": "SKILL.md#Restraint and self-critique"
+    },
+    {
+      "id": "frontend-design/C-007",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "文案按用户的词命名（『通知』而不是『webhook 配置』），主动语态，CTA 说明动作（『保存更改』），同一动作全流程同名；错误说明发生了什么与如何修复，空状态是行动邀请。",
+      "source": "SKILL.md#More on writing in design"
+    },
+    {
+      "id": "frontend-design/C-008",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "写 CSS 时注意选择器特异性：类型选择器（.section）与元素选择器（.cta）互相抵消易在段间距/内边距上出问题；用一致的特异性层级避免规则被意外覆盖。",
+      "source": "SKILL.md#Process: plan, review against the brief, build, critique"
+    },
+    {
+      "id": "frontend-design/C-009",
+      "layer": "craft",
+      "usage": ["think", "inject"],
+      "text": "避开常见生成式排版痕迹：标题单字换色/斜体、标签全大写、内容上方的无意义小标签；这些默认不是选择，简报未要求时不要用。",
+      "source": "SKILL.md#Design principles"
+    },
+    {
+      "id": "frontend-design/A-001",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "字体承载页面性格：显示与正文用一套或两套明确区分的字体；把字体排印本身当作设计元素主动使用，而不是中性内容载体。",
+      "source": "SKILL.md#Design principles"
+    },
+    {
+      "id": "frontend-design/A-002",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "警惕当前 AI 设计聚集的默认外观：奶油底 + 高对比衬线 + 陶土色；近黑底 + 单一荧光色；报纸栏 + 零圆角；统一圆角卡 + 同灰阴影；每节全大写眉题 + 中点元串 + 等宽小标签 + 链接箭头。它们对某些简报合法，但不应在无简报依据时自动出现。",
+      "source": "SKILL.md#Process: plan, review against the brief, build, critique"
+    },
+    {
+      "id": "frontend-design/A-003",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "简报框定的视觉方向优先：简报点名某种风格或参考时照做，即使它落在上述默认外观里；只有在简报留白的维度上才追求差异化。",
+      "source": "SKILL.md#Process: plan, review against the brief, build, critique"
+    }
+  ]
+}

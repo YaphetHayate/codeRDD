@@ -28,18 +28,26 @@
         "rdd-engine/references/task-dispatch-guide.md",
         "dsh/rdd-goal-tree/src/client/view-picker.ts",
         "dsh/rdd-goal-tree/src/client/index.tsx",
+        "dsh/rdd-goal-tree/src/goaltrees.ts",
+        "dsh/rdd-goal-tree/src/index.ts",
         "scripts/build-dsh-goal-tree.mjs",
         "rdd-engine/scripts/start-role.ps1"
       ],
       "testCode": [
         ".rdd/tests/goal-tree/goal-tree-verify.ps1",
+        ".rdd/tests/goal-tree/tree-visual-qa-verify.mjs",
+        ".rdd/tests/goal-tree/tree-visual-harness.mjs",
+        ".rdd/tests/goal-tree/node-detail-float-qa-verify.mjs",
+        ".rdd/tests/goal-tree/node-detail-float-harness.mjs",
+        ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs",
+        ".rdd/tests/goal-tree/tree-detail-integration-n14.mjs",
         "rdd-engine/tests/test-goal-tree-gates.ps1",
         "dsh/rdd-goal-tree/tests/smoke.mjs"
       ],
-      "activeCount": 57,
+      "activeCount": 114,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-10-09",
-      "lastChange": "2026-10-09-planner-tree-dispatch"
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-goal-tree-display-ux"
     },
     {
       "feature": "delivery-bridge",
@@ -68,12 +76,13 @@
         ".rdd/tests/delivery-bridge/midrun-derive-qa-verify.ps1",
         ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
         "rdd-engine/tests/test-bridge-derive.ps1",
-        "rdd-engine/tests/test-decision-ledger.ps1"
+        "rdd-engine/tests/test-decision-ledger.ps1",
+        ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1"
       ],
-      "activeCount": 172,
+      "activeCount": 181,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-10-10",
-      "lastChange": "2026-10-10-width-done-release"
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-08-design-review-wake-alignment-fix"
     },
     {
       "feature": "auditor-role",
@@ -391,6 +400,24 @@
       "lastChange": "2026-10-20-exploration-cache-ux"
     },
     {
+      "feature": "cto-sequence-diagram",
+      "relatedCode": [
+        "rdd-cto/design-template.md",
+        "rdd-cto/references/design-guide.md",
+        "rdd-dev/references/mode-strategies.md"
+      ],
+      "testCode": [
+        ".rdd/tests/cto-sequence-diagram/cto-sequence-diagram-qa-verify.ps1",
+        ".rdd/tests/cto-sequence-diagram/mermaid-parse.mjs",
+        ".rdd/tests/cto-sequence-diagram/fixtures/openspec-sync-engine-tech-direction.md",
+        ".rdd/tests/cto-sequence-diagram/fixtures/two-party-sync-tech-direction.md"
+      ],
+      "activeCount": 14,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-11-26",
+      "lastChange": "2026-11-26-downstream-context-enhancement"
+    },
+    {
       "feature": "session-group-collapse",
       "relatedCode": [
         "dsh/rdd-goal-tree/src/rdd-api.ts",
@@ -406,6 +433,27 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-11-27",
       "lastChange": "2026-11-27-session-group-collapse"
+    },
+    {
+      "feature": "preset-default-model",
+      "relatedCode": [
+        "dsh/shared/preset-models.ts",
+        "dsh/rdd-goal-tree/src/rdd-api.ts",
+        "dsh/rdd-goal-tree/src/index.ts",
+        "dsh/dsh-rdd-explore/src/index.ts",
+        "rdd-engine/scripts/start-role.ps1",
+        "scripts/install-dsh-plugin.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/preset-default-model/goal-tree-model-policy.mjs",
+        ".rdd/tests/preset-default-model/explore-worker-model.mjs",
+        ".rdd/tests/preset-default-model/installer-preset-models.ps1",
+        ".rdd/tests/preset-default-model/startrole-existing-session.ps1"
+      ],
+      "activeCount": 34,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-11-27",
+      "lastChange": "2026-11-27-dsh-preset-default-model"
     },
     {
       "feature": "ops-dashboard-preset-models",
@@ -466,6 +514,102 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-12-02",
       "lastChange": "2026-12-02-ops-dashboard-project-home"
+    },
+    {
+      "feature": "ux-skill-policy",
+      "relatedCode": [
+        "rdd-ux/SKILL.md",
+        "rdd-ux/references/mockup-generation.md",
+        "rdd-ux/references/design-skills/index.json",
+        "rdd-ux/templates/mockup-gallery.html",
+        "rdd-engine/scripts/ux-skill-policy.ps1",
+        "rdd-engine/scripts/ux-skill-preflight.ps1",
+        "rdd-engine/scripts/sync-ux-subagents.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/ux-skill-policy/ux-skill-policy-qa-verify.ps1",
+        ".rdd/tests/ux-skill-policy/policy-adapter.ps1"
+      ],
+      "activeCount": 29,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-ux-design-skill-injection"
+    },
+    {
+      "feature": "ux-mockup-gate",
+      "relatedCode": [
+        "rdd-ux/references/mockup-generation.md",
+        "rdd-ux/SKILL.md",
+        "rdd-engine/scripts/delivery-bridge.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/ux-mockup-gate/ux-mockup-gate-qa-verify.ps1",
+        ".rdd/tests/ux-mockup-gate/mockup-gate-adapter.ps1"
+      ],
+      "activeCount": 21,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-ux-design-skill-injection"
+    },
+    {
+      "feature": "ux-dispatch-brief",
+      "relatedCode": [
+        "rdd-ux/references/mockup-generation.md",
+        "rdd-ux/SKILL.md",
+        "rdd-ux/references/design-skills/index.json",
+        "rdd-ux/references/design-skills/frontend-design.json",
+        "rdd-engine/scripts/sync-ux-subagents.ps1",
+        "rdd-ux/templates/mockup-gallery.html"
+      ],
+      "testCode": [
+        ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1",
+        ".rdd/tests/ux-dispatch-brief/brief-adapter.ps1"
+      ],
+      "activeCount": 21,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-ux-design-skill-injection"
+    },
+    {
+      "feature": "ux-s2-integration",
+      "relatedCode": [
+        "rdd-ux/references/mockup-generation.md",
+        "rdd-ux/SKILL.md",
+        "rdd-ux/references/design-skills/index.json",
+        "rdd-ux/references/design-skills/frontend-design.json",
+        "rdd-ux/references/design-skills/mockup-rule-gate.json",
+        "rdd-engine/scripts/ux-skill-policy.ps1",
+        "rdd-engine/scripts/ux-mockup-rule-gate.ps1",
+        "rdd-engine/scripts/delivery-bridge.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/ux-s2-integration/ux-s2-integration-acceptance.ps1"
+      ],
+      "activeCount": 19,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-ux-design-skill-injection"
+    },
+    {
+      "feature": "ux-comparison-mode",
+      "relatedCode": [
+        "rdd-ux/references/mockup-generation.md",
+        "rdd-ux/SKILL.md",
+        "rdd-ux/references/design-skills/README.md",
+        "rdd-ux/references/design-skills/policy.example.json",
+        "rdd-ux/ux_subagent.json",
+        "rdd-ux/templates/mockup-gallery.html",
+        "rdd-engine/scripts/ux-skill-policy.ps1",
+        "rdd-engine/scripts/sync-ux-subagents.ps1"
+      ],
+      "testCode": [
+        ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1",
+        ".rdd/tests/ux-comparison-mode/comparison-adapter.ps1"
+      ],
+      "activeCount": 17,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-08",
+      "lastChange": "2026-12-07-ux-design-skill-injection"
     }
   ]
 }

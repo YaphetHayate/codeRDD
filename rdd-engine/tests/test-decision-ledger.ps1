@@ -17,6 +17,12 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+# dsh-injected DSH_SESSION_ID would make rdd-flow init print one extra lineage
+# registration line (session-group-root), polluting this suite's init stdout->JSON
+# parse. Clear it for determinism (same fixture convention as test-bridge-acceptance).
+Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+
+
 $EngineDir = Split-Path -Parent $PSScriptRoot | Join-Path -ChildPath 'scripts'
 $BridgePs1 = Join-Path $EngineDir 'delivery-bridge.ps1'
 $FlowPs1   = Join-Path $EngineDir 'rdd-flow.ps1'

@@ -2,33 +2,38 @@
 /**
  * 构建 @coderrdd/dsh-rdd-explore 独立分发包（rdd-explore-plugin 需求 1）。
  *
- * 管线（真相源 = codeRDD dsh/dsh-rdd-explore/，git 追踪）：
+ * 管线（真相源 = codeRDD dsh/dsh-rdd-explore/，git 追踪；零 DSH-checkout 改动）：
  *   1. 同步 vendored guide：rdd-engine/references/exploration-guide.md
  *      → dsh/dsh-rdd-explore/assets/rdd-engine/references/exploration-guide.md
- *   2. DSH workspace 集成（packages/local/rdd-explore）：
- *      junction 优先（反向 junction 指向真相源），junction 不可用时退化为
- *      目录同步（构建输入拷入 DSH 侧，构建后 lib/ 拷回）
- *   3. pnpm --filter @coderrdd/dsh-rdd-explore build（DSH checkout 内）
+ *   1b. 同步 vendored 预设模型解析器（preset-default-model 单源）：
+ *      dsh/shared/preset-models.ts → dsh/dsh-rdd-explore/src/_vendor/preset-models.ts
+ *      （与 rdd-goal-tree 的副本同源；改副本会在下次构建被覆盖）
+ *   2. 生成 tsconfig.gen.json：把 tsconfig.json 里 `paths` 的
+ *      `../../../dsh/deepseek-harness-master/` 前缀重定根到 DSH checkout
+ *      （`@deepseek-ai/*` 的类型从 checkout 的 lib/types 解析，运行时导入
+ *      仍是裸 peer 说明符，由 profile 的安装解析）
+ *   3. tsc -p tsconfig.gen.json（真相源目录内）→ lib/
  *   4. npm pack（真相源目录，预构建 lib/ 进包）→ 双产物：
  *        dist/plugin/dsh-rdd-explore.tgz               # 固定名（Release latest 直链）
  *        dist/plugin/dsh-rdd-explore-<version>.tgz     # 带版本名归档
  *
  * 校验：
  *   C1 vendored guide 与 rdd-engine 真相源逐字节一致（漂移即失败）
+ *   C1b vendored preset-models.ts 与 dsh/shared 单源逐字节一致（漂移即失败）
  *   C2 tarball 文件名与 package.json name/version 推导一致
  *   C3 包内契约成员：package.json + cordis.patch.yml + lib/index.js +
- *      assets/rdd-engine/references/exploration-guide.md
+ *      assets/rdd-engine/references/exploration-guide.md + lib/_vendor/preset-models.js
  *   C4 包内条目全部位于 package/ 前缀下
  *
- * --check（CI）：只跑 C1 + manifest 不变量（dsh.bundle 声明 / peers 规格 /
- *   files 清单 / patch 行），不集成 workspace、不构建、不落盘。
+ * --check（CI）：只跑 C1 + C1b + manifest 不变量（dsh.bundle 声明 / peers 规格 /
+ * files 清单 / patch 行），不构建、不落盘。
  *
- * 环境约束（DSH 沙箱）：node 子进程禁止管道 stdio（EPERM），故 pnpm/npm 经
- * shell 以 stdio:inherit 运行，产物名从输出目录发现（不捕获 stdout）。
+ * 环境约束（DSH 沙箱）：node 子进程禁止管道 stdio（EPERM），故 npm 经 shell 以
+ * stdio:inherit 运行，产物名从输出目录发现（不捕获 stdout）。
  *
  * DSH checkout 定位（依序）：环境变量 RDD_DSH_CHECKOUT → codeRDD 仓的
- * ../dsh/deepseek-harness（兄弟布局）。均未命中且 packages/local 集成点缺失
- * 时 fail-loud 并给出设置指引。
+ * ../dsh/deepseek-harness-master（兄弟布局，0.2.x 目标树）。未命中时 fail-loud
+ * 并给出设置指引。
  *
  * 用法:
  *   node scripts/build-dsh-plugin.mjs            # 全管线 → dist/plugin/
@@ -37,10 +42,10 @@
  * @module coderrdd/build-dsh-plugin
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
-  readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, rmdirSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync,
+  readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -54,9 +59,6 @@ const checkMode = process.argv.includes('--check')
 
 const toPosix = p => p.split('\\').join('/')
 const fail = msg => { console.error(`✗ ${msg}`); process.exit(1) }
-
-/** 构建输入（同步兜底模式下拷入 DSH 侧的文件/目录；node_modules/lib/tests 不拷）。 */
-const BUILD_INPUTS = ['package.json', 'tsconfig.json', 'assets', 'src', 'cordis.patch.yml']
 
 // --- manifest（真相源） ---
 const pkgPath = join(pluginDir, 'package.json')
@@ -76,7 +78,7 @@ if (!existsSync(guideSrc)) fail(`rdd-engine guide not found: ${guideSrc}`)
 if (checkMode) {
   if (!existsSync(guideDst)) fail(`vendored guide missing: ${guideDst}（运行 node scripts/build-dsh-plugin.mjs 同步）`)
   if (!readFileSync(guideSrc).equals(readFileSync(guideDst))) {
-    fail(`vendored guide drifted from rdd-engine truth source: ${toPosix(guideDst)}（运行 node scripts/build-dsh-plugin.mjs 重新同步）`)
+    fail(`vendored guide drifted from rdd-engine truth source: ${toPosix(guideDst)}（运行 node scripts/build-dsh-plugin.mjs 同步）`)
   }
   console.log('ok - vendored exploration-guide in sync with rdd-engine truth source')
 } else {
@@ -86,18 +88,39 @@ if (checkMode) {
 }
 
 // ---------------------------------------------------------------------------
+// C1b vendored preset-models 同步（普通模式）/ 漂移校验（CI 模式）
+// preset-default-model：解析器只有 dsh/shared/preset-models.ts 一份源码，两个
+// 插件各持一份逐字节一致的副本（rdd-goal-tree 由 build-dsh-goal-tree.mjs 同步）。
+// ---------------------------------------------------------------------------
+const presetModelsSrc = join(repoRoot, 'dsh', 'shared', 'preset-models.ts')
+const presetModelsDst = join(pluginDir, 'src', '_vendor', 'preset-models.ts')
+if (!existsSync(presetModelsSrc)) fail(`preset-models single source not found: ${presetModelsSrc}`)
+if (checkMode) {
+  if (!existsSync(presetModelsDst)) fail(`vendored preset-models missing: ${toPosix(presetModelsDst)}（运行 node scripts/build-dsh-plugin.mjs 同步）`)
+  if (!readFileSync(presetModelsSrc).equals(readFileSync(presetModelsDst))) {
+    fail(`vendored preset-models drifted from dsh/shared single source: ${toPosix(presetModelsDst)}（改单源后运行 node scripts/build-dsh-plugin.mjs 同步；勿手改副本）`)
+  }
+  console.log('ok - vendored preset-models in sync with dsh/shared single source')
+} else {
+  mkdirSync(dirname(presetModelsDst), { recursive: true })
+  copyFileSync(presetModelsSrc, presetModelsDst)
+  console.log('ok - vendored preset-models synced from dsh/shared')
+}
+
+// ---------------------------------------------------------------------------
 // manifest 不变量（两种模式都校验）
 // ---------------------------------------------------------------------------
 {
   const peers = pkg.peerDependencies ?? {}
   for (const dep of [
     '@deepseek-ai/cordis', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-subagent',
+    '@deepseek-ai/dsh-agent-preset-registry',
     '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-sandbox-policy', '@deepseek-ai/schemastery',
   ]) {
     if (peers[dep] !== '*') fail(`peerDependencies 缺失或规格非 '*': ${dep}（实际: ${peers[dep] ?? 'absent'}）`)
   }
   if (pkg.dependencies !== undefined && Object.keys(pkg.dependencies).length > 0) {
-    fail(`package.json 仍携带 dependencies: ${Object.keys(pkg.dependencies).join(', ')}（6 个 @deepseek-ai/* 必须只以 peers 声明）`)
+    fail(`package.json 仍携带 dependencies: ${Object.keys(pkg.dependencies).join(', ')}（7 个 @deepseek-ai/* 必须只以 peers 声明）`)
   }
   if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') fail('package.json 缺少 dsh.bundle 声明（{ dsh: { bundle: { patch: "./cordis.patch.yml" } } }）')
   for (const entry of ['lib/', 'cordis.patch.yml', 'assets/']) {
@@ -107,12 +130,14 @@ if (checkMode) {
   if (!existsSync(patchPath)) fail(`bundle patch missing: ${patchPath}`)
   const patch = readFileSync(patchPath, 'utf8')
   if (!patch.includes(`name: '@coderrdd/dsh-rdd-explore'`)) fail('cordis.patch.yml 未插入本包插件行（name）')
-  for (const tool of ['read', 'read_image', 'glob', 'grep']) {
-    if (!new RegExp(`allow:\\s*\\[[^\\]]*\\b${tool}\\b`).test(patch)) {
-      fail(`cordis.patch.yml toolFilter.allow 缺少四读工具之一: ${tool}（worker 最小权限基线）`)
-    }
+  // dsh 0.2.x：worker 的最小权限由 Agent Preset 组合承载（插件的内置只读
+  // preset），patch 行通过 agentPreset 指向它——四读工具的裁剪在
+  // src/index.ts workerPresetDefinition 里，这里校验的是 patch 的指向。
+  if (!/^\s*agentPreset:\s*rdd-explore-worker\s*$/m.test(patch)) {
+    fail('cordis.patch.yml 缺少 `agentPreset: rdd-explore-worker`（worker 最小权限基线 = 内置只读 preset）')
   }
-  console.log('ok - manifest invariants (bundle declaration / peers * / files / toolFilter baseline)')
+  if (/toolFilter:/.test(patch)) fail('cordis.patch.yml 仍携带 toolFilter（dsh 0.2.x 已移除；改用 agentPreset）')
+  console.log('ok - manifest invariants (bundle declaration / peers * / files / agentPreset baseline)')
 }
 
 if (checkMode) {
@@ -121,12 +146,12 @@ if (checkMode) {
 }
 
 // ---------------------------------------------------------------------------
-// DSH workspace 集成：junction 优先 / 同步兜底
+// DSH checkout 定位 + 生成的 tsconfig（paths 重定根）
 // ---------------------------------------------------------------------------
 function findDshCheckout() {
   const candidates = [
     process.env.RDD_DSH_CHECKOUT,
-    resolve(repoRoot, '..', 'dsh', 'deepseek-harness'),
+    resolve(repoRoot, '..', 'dsh', 'deepseek-harness-master'),
   ].filter(Boolean)
   return candidates.find(root => existsSync(join(root, 'pnpm-workspace.yaml')))
 }
@@ -135,80 +160,40 @@ const dshRoot = findDshCheckout()
 if (dshRoot === undefined) {
   fail('DSH checkout 未定位（需要 pnpm-workspace.yaml）。设置环境变量 RDD_DSH_CHECKOUT=<dsh checkout 根> 后重试。')
 }
-const integratePath = join(dshRoot, 'packages', 'local', 'rdd-explore')
+const dshRootPosix = toPosix(dshRoot)
 
-/** Windows junction 创建（无需管理员权限）；成功返回 true。 */
-function tryJunction() {
-  try {
-    let present = false
-    try { lstatSync(integratePath); present = true } catch { present = false }
-    if (present) {
-      const st = lstatSync(integratePath)
-      if (st.isSymbolicLink()) {
-        // 已是链接：目标正确直接复用；错误目标则重建
-        const target = readlinkSync(integratePath)
-        if (resolve(dirname(integratePath), target) === resolve(pluginDir)) return true
-        rmdirSync(integratePath)
-      } else if (st.isDirectory()) {
-        // 真实目录（旧物理源或同步兜底残留）：让位给 junction；
-        // 其 node_modules 有搬迁价值，真相源缺它时先整体挪过去
-        const nmSrc = join(integratePath, 'node_modules')
-        const nmDst = join(pluginDir, 'node_modules')
-        if (existsSync(nmSrc) && !existsSync(nmDst)) {
-          try { cpSync(nmSrc, nmDst, { recursive: true, verbatimSymlinks: true }) } catch { /* 挪不动就随目录一起删；DSH 侧 pnpm install 重建 */ }
-        }
-        rmSync(integratePath, { recursive: true, force: true })
-      }
-    }
-  } catch { /* 落到下面统一尝试创建 */ }
-  try {
-    symlinkSync(pluginDir, integratePath, 'junction')
-    return true
-  } catch {
-    return false
-  }
+/** tsconfig.json 的 paths 以 `../../../dsh/deepseek-harness-master/` 为默认前缀；这里整体换到选中的 checkout。 */
+function writeGeneratedTsconfig() {
+  const base = readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8')
+  const prefix = /\.\.\/\.\.\/\.\.\/dsh\/deepseek-harness[^/]*\//g
+  const hits = base.match(prefix)?.length ?? 0
+  if (hits === 0) fail('tsconfig.json paths 没有 ../../../*/deepseek-harness*/ 前缀可重定根（类型入口应指向 DSH checkout 的 lib/types）')
+  const generated = base.replaceAll(prefix, `${dshRootPosix}/`)
+  writeFileSync(join(pluginDir, 'tsconfig.gen.json'), generated)
+  console.log(`ok - tsconfig.gen.json: ${hits} path entries -> ${dshRootPosix}`)
 }
 
-let integrationMode
-if (tryJunction()) {
-  integrationMode = 'junction'
-  console.log(`ok - DSH workspace integration: junction ${toPosix(integratePath)} -> truth source`)
-} else {
-  // 兜底：目录同步（构建输入拷入 DSH 侧；node_modules 若在真相源则反向借用不了，构建由 DSH 侧自装）
-  mkdirSync(integratePath, { recursive: true })
-  for (const input of BUILD_INPUTS) {
-    const src = join(pluginDir, input)
-    if (!existsSync(src)) continue
-    rmSync(join(integratePath, input), { recursive: true, force: true })
-    cpSync(src, join(integratePath, input), { recursive: true })
-  }
-  // 真相源若有 node_modules，链接过去（同卷 junction，零拷贝）
-  const nmDst = join(integratePath, 'node_modules')
-  if (existsSync(join(pluginDir, 'node_modules')) && !existsSync(nmDst)) {
-    try { symlinkSync(join(pluginDir, 'node_modules'), nmDst, 'junction') } catch { /* DSH 侧需自行 pnpm install */ }
-  }
-  integrationMode = 'sync'
-  console.log(`ok - DSH workspace integration: sync fallback (junction rejected) -> ${toPosix(integratePath)}`)
+/** 定位 tsc：插件本地 → 仓库 → checkout。 */
+function findTsc() {
+  const candidates = [
+    join(pluginDir, 'node_modules', 'typescript', 'bin', 'tsc'),
+    join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc'),
+    join(dshRoot, 'node_modules', 'typescript', 'bin', 'tsc'),
+  ]
+  const found = candidates.find(existsSync)
+  if (found === undefined) fail(`tsc 未找到（尝试: ${candidates.join('; ')}）`)
+  return found
 }
 
 // ---------------------------------------------------------------------------
-// pnpm --filter build（DSH checkout 内）
+// tsc（真相源目录内）
 // ---------------------------------------------------------------------------
-try {
-  execFileSync(`pnpm --filter @coderrdd/dsh-rdd-explore build`, {
-    cwd: dshRoot,
-    stdio: 'inherit',
-    shell: true,
-  })
-} catch (err) {
-  fail(`pnpm --filter @coderrdd/dsh-rdd-explore build 失败: ${err.message}（若报 filter 未命中，先在 DSH checkout 跑一次 pnpm install 收编 packages/local/rdd-explore）`)
+writeGeneratedTsconfig()
+{
+  const result = spawnSync(process.execPath, [findTsc(), '-p', 'tsconfig.gen.json'], { cwd: pluginDir, stdio: 'inherit' })
+  if (result.status !== 0) fail(`tsc -p tsconfig.gen.json 失败 (exit ${result.status})`)
 }
 const libIndex = join(pluginDir, 'lib', 'index.js')
-if (integrationMode === 'sync') {
-  // 构建产物落在 DSH 侧拷贝里，拷回真相源
-  rmSync(join(pluginDir, 'lib'), { recursive: true, force: true })
-  cpSync(join(integratePath, 'lib'), join(pluginDir, 'lib'), { recursive: true })
-}
 if (!existsSync(libIndex)) fail(`build output missing: ${toPosix(libIndex)}`)
 console.log('ok - plugin built (lib/ fresh)')
 
@@ -252,24 +237,29 @@ try {
     }
   }
   for (const line of members) {
-    if (!line.startsWith('package/')) fail(`包内出现非 package/ 前缀条目: ${line}`)
+    if (!line.startsWith('package/') || line.endsWith('/')) fail(`tarball 条目越界或为目录: ${line}`)
   }
-  const files = members.map(l => l.replace(/^package\//, '')).filter(l => l !== '' && !l.endsWith('/'))
+  // 只看文件成员（目录条目已排除）
+  const files = members.filter(l => l !== '' && !l.endsWith('/'))
   for (const required of [
-    'package.json', 'cordis.patch.yml', 'lib/index.js',
-    'assets/rdd-engine/references/exploration-guide.md',
+    'package/package.json', 'package/cordis.patch.yml', 'package/lib/index.js',
+    'package/assets/rdd-engine/references/exploration-guide.md',
+    'package/lib/_vendor/preset-models.js',
   ]) {
     if (!files.includes(required)) fail(`tarball 缺少分发契约成员: ${required}`)
   }
   for (const libMember of ['lib/cache.js', 'lib/dispatch.js', 'lib/recallers/lexical.js']) {
-    if (!files.includes(libMember)) fail(`tarball 缺少 lib 构建产物: ${libMember}——files 清单或构建输出不完整`)
+    if (!files.includes(`package/${libMember}`)) fail(`tarball 缺少 lib 构建产物: ${libMember}——files 清单或构建输出不完整`)
+  }
+  for (const stray of files.filter(f => f.endsWith('.gen.json'))) {
+    fail(`tarball 混入生成文件: ${stray}（files 清单应为 lib/ + cordis.patch.yml + assets/）`)
   }
 
   mkdirSync(outDir, { recursive: true })
   copyFileSync(tarPath, join(outDir, 'dsh-rdd-explore.tgz'))
   copyFileSync(tarPath, join(outDir, `dsh-rdd-explore-${pkg.version}.tgz`))
   const kb = Math.round(statSync(tarPath).size / 1024)
-  console.log(`built: dist/plugin/dsh-rdd-explore.tgz + dsh-rdd-explore-${pkg.version}.tgz (${kb} kB, integration: ${integrationMode})`)
+  console.log(`built: dist/plugin/dsh-rdd-explore.tgz + dsh-rdd-explore-${pkg.version}.tgz (${kb} kB, checkout: ${dshRootPosix})`)
 }
 finally {
   rmSync(tmp, { recursive: true, force: true })

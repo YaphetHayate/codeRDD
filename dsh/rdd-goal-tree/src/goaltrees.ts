@@ -124,6 +124,21 @@ export interface GoalTreeNodeView {
   /** Current duty segment label (e.g. 'cto' / 'design-review'); null when unset. */
   duty: string | null
   depth: number
+  /**
+   * Node-detail-float fields (read-only projection of the engine's own node
+   * record): the settled verdict TEXT in full (never truncated — it is the
+   * judgement the detail float exists to show), the prune reason, the free-form
+   * note, and the lifecycle timestamps. Every one is additive and null on
+   * legacy/absent records, so an old payload renders empty states, never
+   * `undefined`.
+   */
+  settledNote: string | null
+  prunedReason: string | null
+  note: string | null
+  claimedAt: string | null
+  reportedAt: string | null
+  settledAt: string | null
+  prunedAt: string | null
 }
 
 /** One segment-generation row of a node's lineage (withered rendering). */
@@ -155,6 +170,140 @@ export interface GoalTreeReportDigest {
   reworkReports: GoalTreeDocLink[]
 }
 
+/**
+ * One ledger report callback projected for the node-detail float's execution
+ * timeline (node-detail-float): the strip digest plus the fields the timeline
+ * needs — the row kind, the worker's next suggestion, the report timestamp, and
+ * the callback's own validation grade. `verification` carries the FULL text
+ * here (the strip digest caps it at one line); citations go up to 64 (the
+ * strip shows 8) — the detail float is the read surface for the whole trail.
+ */
+export interface GoalTreeReportRow extends GoalTreeReportDigest {
+  kind: 'report'
+  nextSuggestion: string | null
+  reportedAt: string | null
+  validation: 'valid' | 'downgraded' | 'invalid' | null
+}
+
+/**
+ * One planner-side audit row (type=redo / reset / rotate / sweep, unknown
+ * types passed through verbatim) from the same ledger, kept in true ledger
+ * order with the report rows — the rework trail must read as it happened.
+ */
+export interface GoalTreeAuditRow {
+  kind: 'audit'
+  entryId: string
+  action: string
+  worker: string | null
+  at: string | null
+  reason: string | null
+  from: string | null
+  fromSegment: number | null
+  toSegment: number | null
+}
+
+/**
+ * One node's complete read-only execution record as the detail float renders
+ * it (node-detail-float): identity + census passthrough, the full settled
+ * verdict text, prune reason, ledger timeline (`history`, true order; `latest`
+ * is the last report row), claim-session identity, and the resolved task docs.
+ * Built ONLY from the engine's on-disk state — no write ever flows back.
+ */
+export interface GoalNodeDetailView {
+  id: string
+  parent: string | null
+  title: string
+  type: string | null
+  status: string
+  duty: string | null
+  depth: number
+  claimedBy: string | null
+  claimSessionId: string | null
+  claimedAt: string | null
+  reportedAt: string | null
+  settledAt: string | null
+  prunedAt: string | null
+  verdict: string | null
+  confidence: number | null
+  settledNote: string | null
+  prunedReason: string | null
+  note: string | null
+  docs: GoalTreeNodeDocs | null
+  latest: GoalTreeReportRow | null
+  history: Array<GoalTreeReportRow | GoalTreeAuditRow>
+}
+
+/**
+ * One task card projected from the bridge's `bridge.json` (read-only join).
+ * Rounds, task-level prerequisites, stage slots and gate records are derived
+ * here — never written back. A non-bridge run carries no such view at all
+ * (`run.bridge === undefined`), which is the degradation path: the client
+ * keeps the parent-driven outline and fabricates neither rounds nor stages.
+ */
+export interface GoalTreeBridgeTaskView {
+  taskId: number
+  title: string
+  /** Archive task phase (DESIGN / IMPL / VERIFY); null on legacy archives. */
+  phase: string | null
+  depTaskIds: number[]
+  /** dep_task_ids that are still open (task not completed) — the wait reason. */
+  unmetDepTaskIds: number[]
+  containerId: string | null
+  /** Stage column → node ids. UNKNOWN is the honest bucket (never role-guessed). */
+  stageNodeIds: {
+    DESIGN: string[]
+    IMPL: string[]
+    VERIFY: string[]
+    UNKNOWN: string[]
+  }
+  /** Every role node recorded for this task (current + historical slots). */
+  workNodeIds: string[]
+  doneCount: number
+  prunedCount: number
+  /** Work nodes whose engine depends_on is still unsatisfied. */
+  blockedNodeIds: string[]
+}
+
+/** One round-level / whole-tree acceptance entry (read-only record pointer). */
+export interface GoalTreeBridgeGateView {
+  key: string
+  scope: 'round' | 'tree'
+  kind: 'integrate' | 'accept'
+  /** Node id backing the record, null when the engine recorded none. */
+  nodeId: string | null
+  /** Node status when available; otherwise planned / unknown (never invented). */
+  status: string
+  verdict: string | null
+  settledNote: string | null
+  ledgerRefs: string[]
+  /** Open task ids the gate waits on (empty on settled gates). */
+  waitingOnTaskIds: number[]
+  /** Honest explanation for planned/unknown records. */
+  note: string | null
+}
+
+/** One dependency round (topological level of task-level dep_task_ids). */
+export interface GoalTreeBridgeRoundView {
+  /** 1-based topological level — explicitly NOT an engine round number. */
+  round: number
+  stageId: string | null
+  taskIds: number[]
+  tasks: GoalTreeBridgeTaskView[]
+  /** [集成联调, 集成验收] — unknown entries stay visible, never fabricated. */
+  gates: GoalTreeBridgeGateView[]
+}
+
+/** The bridge half of the strip payload; absent on every non-bridge run. */
+export interface GoalTreeBridgeView {
+  rounds: GoalTreeBridgeRoundView[]
+  /** Direct-goal nodes outside any task card (e.g. a PM derivation head). */
+  orphanNodeIds: string[]
+  /** Whole-tree gate records: [全树集成联调, 整体验收]. */
+  gates: GoalTreeBridgeGateView[]
+  /** The `type=accept` container holding the whole-tree gates (null when none). */
+  treeContainerId: string | null
+}
+
 /** One run's whole status as the bar consumes it. */
 export interface GoalTreeRunView {
   runId: string
@@ -179,6 +328,8 @@ export interface GoalTreeRunView {
    * worker-report callback target.
    */
   plannerSessionId: string | null
+  /** Read-only bridge aggregation (rounds / task cards / gate records). */
+  bridge?: GoalTreeBridgeView
 }
 
 /** One ledger report entry (the callback payload's source facts). */
@@ -450,7 +601,622 @@ export function orderOutlineNodes<T extends { id: string; parent: string | null 
   return out
 }
 
-// --- Structured node-task decomposition (node-doc-links) -----------------------
+// --- Bridge read-only aggregation (rounds / task cards / gate records) --------
+//
+// `bridge.json` is the engine's delivery-orchestration state (task topology +
+// role→node stage map). The strip may READ it to group the flat tree into the
+// D11 mockup's shape — rounds by task-level prerequisites, task cards with a
+// fixed design/implement/verify rail, and read-only acceptance records. It is
+// never written: every field below is derived in memory, and a run without
+// bridge.json yields `undefined` (the client then keeps the parent-driven
+// outline and fabricates neither rounds nor stages).
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string' && entry !== '')
+    : []
+}
+
+function numberArray(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value
+      .map(entry => (typeof entry === 'number' && Number.isFinite(entry) ? entry : Number.NaN))
+      .filter(entry => Number.isFinite(entry))
+    : []
+}
+
+function numericNodeId(id: string): number {
+  return /^n\d+$/.test(id) ? Number.parseInt(id.slice(1), 10) : Number.MAX_SAFE_INTEGER
+}
+
+interface BridgeTaskMeta {
+  taskId: number
+  title: string
+  depTaskIds: number[]
+  containerId: string | null
+  phase: string | null
+  lifecycle: string | null
+  stages: Record<string, string>
+}
+
+/** One archive task's flow phase/lifecycle (read from `task.json`, if present). */
+export interface GoalTreeTaskPhase {
+  phase: string | null
+  lifecycle: string | null
+}
+
+/**
+ * Resolve the design/implement/verify column of one role node from facts, never
+ * from the role name alone:
+ *  - CTO / UX are DESIGN-phase roles (phase-model whitelist);
+ *  - DEV is IMPL;
+ *  - QA sits in BOTH DESIGN (test-first) and VERIFY, so its column comes from
+ *    (a) the task's current phase while the node is the task's CURRENT QA slot,
+ *        else (b) the node's own ledger/settled evidence ("时机一/二",
+ *        "测试先行", "验证轮", phase=DESIGN/VERIFY);
+ *  - anything unresolved is UNKNOWN — the client renders it in a labeled
+ *    "阶段未知" bucket instead of guessing.
+ */
+function resolveBridgeStage(
+  nodeId: string,
+  role: string | null,
+  task: BridgeTaskMeta,
+  currentQaNode: string | null,
+  evidence: (nodeId: string) => 'DESIGN' | 'VERIFY' | null,
+): 'DESIGN' | 'IMPL' | 'VERIFY' | 'UNKNOWN' {
+  const upper = role === null ? '' : role.toUpperCase()
+  if (upper === 'CTO' || upper === 'UX') return 'DESIGN'
+  if (upper === 'DEV') return 'IMPL'
+  if (upper === 'QA') {
+    if (nodeId === currentQaNode) {
+      if (task.phase === 'DESIGN' || task.phase === 'IMPL') return 'DESIGN'
+      if (task.phase === 'VERIFY') return 'VERIFY'
+    }
+    return evidence(nodeId) ?? 'UNKNOWN'
+  }
+  return 'UNKNOWN'
+}
+
+/**
+ * The already-loaded inputs the bridge projection's steps share. Every map is
+ * a read-only join of `bridge.json` + tree nodes + archive task phases + the
+ * ledger index; `stageEvidence` resolves one node's own accepted ledger tail.
+ */
+interface BridgeTaskScope {
+  rawNodes: readonly Record<string, unknown>[]
+  rawById: Map<string, Record<string, unknown>>
+  parentOf: ReadonlyMap<string, string | null>
+  tasks: BridgeTaskMeta[]
+  taskById: Map<number, BridgeTaskMeta>
+  containerIds: Set<string>
+  nodeTask: Map<string, number>
+  nodeRole: Map<string, string>
+  stageEvidence: (nodeId: string) => 'DESIGN' | 'VERIFY' | null
+}
+
+/** `bridge.tasks` when the payload is bridge-shaped; undefined otherwise. */
+function bridgeShapedTasks(bridge: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (bridge === undefined) return undefined
+  const tasksRaw = bridge.tasks
+  if (tasksRaw === null || typeof tasksRaw !== 'object') return undefined
+  return tasksRaw as Record<string, unknown>
+}
+
+/** Node id → first raw node record (duplicate ids keep the first spelling). */
+function indexRawNodes(rawNodes: readonly Record<string, unknown>[]): Map<string, Record<string, unknown>> {
+  const rawById = new Map<string, Record<string, unknown>>()
+  for (const node of rawNodes) {
+    const id = str(node.id)
+    if (id !== null && !rawById.has(id)) rawById.set(id, node)
+  }
+  return rawById
+}
+
+/** `bridge.goal_root`, falling back to the single parentless node's id. */
+function resolveGoalRootId(bridge: Record<string, unknown>, rawNodes: readonly Record<string, unknown>[]): string | null {
+  const goalRoot = str(bridge.goal_root) ?? rawNodes.find(node => (node.parent ?? null) === null)?.id
+  return typeof goalRoot === 'string' ? goalRoot : null
+}
+
+/** One archive task's bridge record: title, dependencies, container, stages. */
+function readBridgeTaskMeta(
+  taskId: number,
+  entry: Record<string, unknown>,
+  taskPhases: ReadonlyMap<number, GoalTreeTaskPhase>,
+): BridgeTaskMeta {
+  const stagesRaw = entry.stages
+  const stages: Record<string, string> = {}
+  if (stagesRaw !== null && typeof stagesRaw === 'object') {
+    for (const [role, nodeId] of Object.entries(stagesRaw as Record<string, unknown>)) {
+      const id = str(nodeId)
+      if (id !== null) stages[role.toUpperCase()] = id
+    }
+  }
+  const phaseInfo = taskPhases.get(taskId)
+  return {
+    taskId,
+    title: str(entry.title) ?? `task ${taskId}`,
+    depTaskIds: numberArray(entry.dep_task_ids),
+    containerId: str(entry.container),
+    phase: phaseInfo?.phase ?? null,
+    lifecycle: phaseInfo?.lifecycle ?? null,
+    stages,
+  }
+}
+
+/** Project `bridge.tasks` (keyed by task id) into sorted task metadata. */
+function readBridgeTasks(
+  tasksRaw: Record<string, unknown>,
+  taskPhases: ReadonlyMap<number, GoalTreeTaskPhase>,
+): BridgeTaskMeta[] {
+  const tasks: BridgeTaskMeta[] = []
+  for (const [key, value] of Object.entries(tasksRaw)) {
+    if (value === null || typeof value !== 'object') continue
+    const taskId = Number.parseInt(key, 10)
+    if (!Number.isFinite(taskId)) continue
+    tasks.push(readBridgeTaskMeta(taskId, value as Record<string, unknown>, taskPhases))
+  }
+  return tasks.sort((a, b) => a.taskId - b.taskId)
+}
+
+/**
+ * Node → task / role: `bridge.nodes` is authoritative; a legacy bridge without
+ * it falls back to the container's direct children (the stage-slot layer).
+ */
+function mapBridgeNodes(
+  rawNodes: readonly Record<string, unknown>[],
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  tasks: readonly BridgeTaskMeta[],
+  bridge: Record<string, unknown>,
+): { nodeTask: Map<string, number>; nodeRole: Map<string, string> } {
+  const nodeTask = new Map<string, number>()
+  const nodeRole = new Map<string, string>()
+  const bridgeNodes = bridge.nodes
+  if (bridgeNodes !== null && typeof bridgeNodes === 'object') {
+    for (const [nodeId, value] of Object.entries(bridgeNodes as Record<string, unknown>)) {
+      if (value === null || typeof value !== 'object' || !rawById.has(nodeId)) continue
+      const entry = value as Record<string, unknown>
+      const taskId = num(entry.task_id, Number.NaN)
+      if (!Number.isFinite(taskId)) continue
+      nodeTask.set(nodeId, taskId)
+      const role = str(entry.stage)
+      if (role !== null) nodeRole.set(nodeId, role.toUpperCase())
+    }
+  }
+  for (const task of tasks) {
+    if (task.containerId === null) continue
+    for (const node of rawNodes) {
+      const id = str(node.id)
+      if (id === null || nodeTask.has(id)) continue
+      if ((str(node.parent) ?? null) !== task.containerId) continue
+      nodeTask.set(id, task.taskId)
+      const role = str(node.role)
+      if (role !== null) nodeRole.set(id, role.toUpperCase())
+    }
+  }
+  return { nodeTask, nodeRole }
+}
+
+/** Stage evidence from the node's own accepted ledger tail / settled note. */
+function makeStageEvidence(
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  reportByRef: ReadonlyMap<string, Record<string, unknown>>,
+): (nodeId: string) => 'DESIGN' | 'VERIFY' | null {
+  return (nodeId) => {
+    const node = rawById.get(nodeId)
+    const refs = stringArray(node?.ledger_refs)
+    for (let index = refs.length - 1; index >= 0; index -= 1) {
+      const entry = reportByRef.get(refs[index] ?? '')
+      const callback = (entry?.callback ?? {}) as Record<string, unknown>
+      const extras = (callback.extras ?? {}) as Record<string, unknown>
+      const blob = `${str(extras.qa_phase) ?? ''} ${str(callback.summary) ?? ''}`
+      if (blob.trim() === '') continue
+      if (/(VERIFY|验证轮|验收轮|时机二|phase=VERIFY)/i.test(blob)) return 'VERIFY'
+      if (/(DESIGN|测试先行|时机一|phase=DESIGN)/i.test(blob)) return 'DESIGN'
+    }
+    const note = str(node?.settled_note) ?? ''
+    if (/(VERIFY|验证轮|验收轮|时机二)/i.test(note)) return 'VERIFY'
+    if (/(DESIGN|测试先行|时机一|设计用例)/i.test(note)) return 'DESIGN'
+    return null
+  }
+}
+
+function statusOfNode(scope: BridgeTaskScope, id: string): string {
+  return str(scope.rawById.get(id)?.status) ?? 'pending'
+}
+
+function isTerminalNode(scope: BridgeTaskScope, id: string): boolean {
+  return ['done', 'pruned'].includes(statusOfNode(scope, id))
+}
+
+/** Every role node recorded for one task (current + historical slots). */
+function collectTaskWorkNodeIds(scope: BridgeTaskScope, task: BridgeTaskMeta): string[] {
+  const ids = new Set<string>()
+  for (const [nodeId, taskId] of scope.nodeTask) if (taskId === task.taskId) ids.add(nodeId)
+  for (const [role, nodeId] of Object.entries(task.stages)) {
+    if (!scope.rawById.has(nodeId)) continue
+    ids.add(nodeId)
+    if (!scope.nodeRole.has(nodeId)) scope.nodeRole.set(nodeId, role.toUpperCase())
+    if (!scope.nodeTask.has(nodeId)) scope.nodeTask.set(nodeId, task.taskId)
+  }
+  return [...ids].sort((a, b) => numericNodeId(a) - numericNodeId(b))
+}
+
+function isBridgeTaskComplete(scope: BridgeTaskScope, taskId: number): boolean {
+  const task = scope.taskById.get(taskId)
+  if (task === undefined) return false
+  if (task.lifecycle === 'completed') return true
+  const work = collectTaskWorkNodeIds(scope, task)
+  return work.length > 0 && work.every(id => isTerminalNode(scope, id))
+}
+
+// Dependency rounds: topological level of task-level dep_task_ids. This is a
+// prerequisite grouping — explicitly NOT the engine's round counter.
+function resolveDependencyRounds(tasks: readonly BridgeTaskMeta[], taskById: ReadonlyMap<number, BridgeTaskMeta>): Map<number, number> {
+  const roundByTask = new Map<number, number>()
+  const resolveRound = (taskId: number, visiting: Set<number>): number => {
+    const cached = roundByTask.get(taskId)
+    if (cached !== undefined) return cached
+    const task = taskById.get(taskId)
+    if (task === undefined) return 1
+    if (visiting.has(taskId)) return 1
+    visiting.add(taskId)
+    const deps = task.depTaskIds.filter(dep => taskById.has(dep))
+    const round = deps.length === 0 ? 1 : 1 + Math.max(...deps.map(dep => resolveRound(dep, visiting)))
+    visiting.delete(taskId)
+    roundByTask.set(taskId, round)
+    return round
+  }
+  for (const task of tasks) resolveRound(task.taskId, new Set<number>())
+  return roundByTask
+}
+
+/** The plan's stage acceptance points and the round each stage ends in. */
+interface BridgeStagePlan {
+  stageRawById: Map<string, Record<string, unknown>>
+  stageEndRound: Map<string, number>
+}
+
+// Plan stage acceptance points (`bridge.plan.stages`); a stage's gate belongs
+// to the LAST dependency round of its tasks (acceptance happens after all
+// stage work), so earlier rounds honestly carry no stage gate.
+function readBridgeStagePlan(bridge: Record<string, unknown>, roundByTask: ReadonlyMap<number, number>): BridgeStagePlan {
+  const planRaw = bridge.plan
+  const planStages = planRaw !== null && typeof planRaw === 'object' && Array.isArray((planRaw as Record<string, unknown>).stages)
+    ? ((planRaw as Record<string, unknown>).stages as unknown[]).filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object')
+    : []
+  const stageRawById = new Map<string, Record<string, unknown>>()
+  const stageEndRound = new Map<string, number>()
+  for (const stage of planStages) {
+    const stageId = str(stage.id)
+    if (stageId === null) continue
+    stageRawById.set(stageId, stage)
+    const stageTaskIds = numberArray(stage.task_ids)
+    const rounds = stageTaskIds.map(id => roundByTask.get(id)).filter((r): r is number => r !== undefined)
+    if (rounds.length > 0) stageEndRound.set(stageId, Math.max(...rounds))
+  }
+  return { stageRawById, stageEndRound }
+}
+
+function groupTasksByRound(tasks: readonly BridgeTaskMeta[], roundByTask: ReadonlyMap<number, number>): Map<number, BridgeTaskMeta[]> {
+  const rounds = new Map<number, BridgeTaskMeta[]>()
+  for (const task of tasks) {
+    const round = roundByTask.get(task.taskId) ?? 1
+    const bucket = rounds.get(round)
+    if (bucket === undefined) rounds.set(round, [task])
+    else bucket.push(task)
+  }
+  return rounds
+}
+
+/** First raw node whose title matches a gate's title signature. */
+function findGateNodeByTitle(rawNodes: readonly Record<string, unknown>[], pattern: RegExp): string | null {
+  for (const node of rawNodes) {
+    const id = str(node.id)
+    const title = str(node.title)
+    if (id !== null && title !== null && pattern.test(title)) return id
+  }
+  return null
+}
+
+/** One read-only gate record: node-backed when recorded, honest default when not. */
+function makeBridgeGate(
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  key: string,
+  scope: 'round' | 'tree',
+  kind: 'integrate' | 'accept',
+  nodeId: string | null,
+  fallbackStatus: string | null,
+  waitingOnTaskIds: number[],
+  note: string | null,
+): GoalTreeBridgeGateView {
+  const node = nodeId === null ? undefined : rawById.get(nodeId)
+  if (node === undefined) {
+    return {
+      key,
+      scope,
+      kind,
+      nodeId,
+      status: fallbackStatus ?? 'unknown',
+      verdict: null,
+      settledNote: null,
+      ledgerRefs: [],
+      waitingOnTaskIds,
+      note,
+    }
+  }
+  return {
+    key,
+    scope,
+    kind,
+    nodeId,
+    status: str(node.status) ?? fallbackStatus ?? 'unknown',
+    verdict: str(node.last_verdict),
+    settledNote: str(node.settled_note),
+    ledgerRefs: stringArray(node.ledger_refs),
+    waitingOnTaskIds,
+    note,
+  }
+}
+
+/** The round's two gate entries: integration rehearsal + stage acceptance. */
+function buildRoundGateViews(
+  round: number,
+  waiting: number[],
+  integrateNode: string | null,
+  acceptNode: string | null,
+  stage: Record<string, unknown> | undefined,
+  acceptStatus: string | null,
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+): GoalTreeBridgeGateView[] {
+  return [
+    makeBridgeGate(
+      rawById,
+      `round-${round}-integrate`, 'round', 'integrate', integrateNode,
+      null, waiting,
+      '引擎未记录本轮集成联调凭据（不以等待或完成替代未知）',
+    ),
+    makeBridgeGate(
+      rawById,
+      `round-${round}-accept`, 'round', 'accept', acceptNode,
+      acceptStatus ?? 'unknown', waiting,
+      stage === undefined
+        ? '该轮没有可读的阶段验收点记录（不以等待或完成替代未知）'
+        : acceptNode === null
+          ? '阶段验收点尚未开始（计划中）'
+          : null,
+    ),
+  ]
+}
+
+/** One task card's projected view (stage buckets, counts, blocked slots). */
+function buildBridgeTaskView(task: BridgeTaskMeta, scope: BridgeTaskScope): GoalTreeBridgeTaskView {
+  const workNodeIds = collectTaskWorkNodeIds(scope, task)
+  const currentQaNode = task.stages.QA ?? null
+  const stageNodeIds: GoalTreeBridgeTaskView['stageNodeIds'] = { DESIGN: [], IMPL: [], VERIFY: [], UNKNOWN: [] }
+  for (const nodeId of workNodeIds) {
+    const role = scope.nodeRole.get(nodeId) ?? null
+    stageNodeIds[resolveBridgeStage(nodeId, role, task, currentQaNode, scope.stageEvidence)].push(nodeId)
+  }
+  const doneCount = workNodeIds.filter(id => statusOfNode(scope, id) === 'done').length
+  const prunedCount = workNodeIds.filter(id => statusOfNode(scope, id) === 'pruned').length
+  const blockedNodeIds = workNodeIds.filter(id =>
+    stringArray(scope.rawById.get(id)?.depends_on).some(dep => scope.rawById.has(dep) && !isTerminalNode(scope, dep)),
+  )
+  return {
+    taskId: task.taskId,
+    title: task.title,
+    phase: task.phase,
+    depTaskIds: task.depTaskIds,
+    unmetDepTaskIds: task.depTaskIds.filter(dep => !scope.taskById.has(dep) || !isBridgeTaskComplete(scope, dep)),
+    containerId: task.containerId,
+    stageNodeIds,
+    workNodeIds,
+    doneCount,
+    prunedCount,
+    blockedNodeIds,
+  }
+}
+
+/** One dependency round: its tasks plus the integration/acceptance gates. */
+function buildBridgeRoundView(
+  round: number,
+  roundTasks: readonly BridgeTaskMeta[],
+  stagePlan: BridgeStagePlan,
+  scope: BridgeTaskScope,
+): GoalTreeBridgeRoundView {
+  const stageEntry = [...stagePlan.stageEndRound.entries()].find(([, endRound]) => endRound === round)
+  const stageId = stageEntry === undefined ? null : stageEntry[0]
+  const stage = stageId === null ? undefined : stagePlan.stageRawById.get(stageId)
+  const acceptance = stage !== undefined && stage.acceptance_point !== null && typeof stage.acceptance_point === 'object'
+    ? stage.acceptance_point as Record<string, unknown>
+    : undefined
+  const acceptNode = (acceptance === undefined ? null : str(acceptance.node))
+    ?? (stageId === null ? null : findGateNodeByTitle(scope.rawNodes, new RegExp(`^\\[集成验收·${stageId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]$`)))
+  const integrateNode = stageId === null
+    ? null
+    : findGateNodeByTitle(scope.rawNodes, new RegExp(`^\\[(?:集成联调|集成/联调)·${stageId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]$`))
+  const waiting = roundTasks.filter(task => !isBridgeTaskComplete(scope, task.taskId)).map(task => task.taskId)
+  const acceptStatus = stage === undefined ? null : (str(acceptance?.status) ?? null)
+  const taskViews = roundTasks.map(task => buildBridgeTaskView(task, scope))
+  return {
+    round,
+    stageId,
+    taskIds: taskViews.map(task => task.taskId),
+    tasks: taskViews,
+    gates: buildRoundGateViews(round, waiting, integrateNode, acceptNode, stage, acceptStatus, scope.rawById),
+  }
+}
+
+function buildBridgeRoundViews(
+  tasks: readonly BridgeTaskMeta[],
+  roundByTask: ReadonlyMap<number, number>,
+  stagePlan: BridgeStagePlan,
+  scope: BridgeTaskScope,
+): GoalTreeBridgeRoundView[] {
+  const rounds = groupTasksByRound(tasks, roundByTask)
+  const views: GoalTreeBridgeRoundView[] = []
+  for (const round of [...rounds.keys()].sort((a, b) => a - b)) {
+    const roundTasks = (rounds.get(round) ?? []).slice().sort((a, b) => a.taskId - b.taskId)
+    views.push(buildBridgeRoundView(round, roundTasks, stagePlan, scope))
+  }
+  return views
+}
+
+/** `bridge.acceptance`, or undefined on bridges that never recorded one. */
+function readBridgeAcceptance(bridge: Record<string, unknown>): Record<string, unknown> | undefined {
+  const acceptanceRaw = bridge.acceptance
+  return acceptanceRaw !== null && typeof acceptanceRaw === 'object'
+    ? acceptanceRaw as Record<string, unknown>
+    : undefined
+}
+
+// Whole-tree gates: bridge.acceptance is the engine's recorded pointer set;
+// the title scan covers older bridges whose acceptance block is absent.
+function buildBridgeTreeGates(acceptance: Record<string, unknown> | undefined, scope: BridgeTaskScope): GoalTreeBridgeGateView[] {
+  const integrateNode = (acceptance === undefined ? null : str(acceptance.integrate_node))
+    ?? findGateNodeByTitle(scope.rawNodes, /^\[集成\/联调\]$/)
+  const acceptNode = (acceptance === undefined ? null : str(acceptance.accept_node))
+    ?? findGateNodeByTitle(scope.rawNodes, /^\[整体验收\]$/)
+  const acceptanceStatus = acceptance === undefined ? null : str(acceptance.status)
+  const conclusion = acceptance === undefined ? null : str(acceptance.conclusion)
+  const allWaiting = scope.tasks.filter(task => !isBridgeTaskComplete(scope, task.taskId)).map(task => task.taskId)
+  return [
+    makeBridgeGate(
+      scope.rawById,
+      'tree-integrate', 'tree', 'integrate', integrateNode, null, allWaiting,
+      integrateNode === null ? '该 run 尚无全树集成联调记录（不以等待或完成替代未知）' : null,
+    ),
+    makeBridgeGate(
+      scope.rawById,
+      'tree-accept', 'tree', 'accept', acceptNode,
+      acceptanceStatus ?? 'unknown', allWaiting,
+      acceptNode === null
+        ? (acceptanceStatus === 'planned' ? '全树整体验收尚未开始（计划中）' : '该 run 尚无整体验收记录（不以等待或完成替代未知）')
+        : conclusion === null ? null : `结论：${conclusion}`,
+    ),
+  ]
+}
+
+/** True when any ancestor of `id` is in `ids` (cycle-guarded). */
+function hasAncestorIn(id: string, ids: ReadonlySet<string>, parentOf: ReadonlyMap<string, string | null>): boolean {
+  let cursor = id
+  const seen = new Set<string>()
+  while (true) {
+    const parent = parentOf.get(cursor) ?? null
+    if (parent === null || seen.has(parent)) return false
+    seen.add(parent)
+    if (ids.has(parent)) return true
+    cursor = parent
+  }
+}
+
+/**
+ * Gate node ids: `type=accept` containers, the bridge's title-signature gates,
+ * and every node seated under one of them (the subtrees the cards must not
+ * absorb).
+ */
+function collectBridgeGateNodes(
+  rawNodes: readonly Record<string, unknown>[],
+  parentOf: ReadonlyMap<string, string | null>,
+): Set<string> {
+  const gateNodes = new Set<string>()
+  for (const node of rawNodes) {
+    const id = str(node.id)
+    const title = str(node.title)
+    if (id === null) continue
+    if ((str(node.type) ?? '') === 'accept') gateNodes.add(id)
+    else if (title !== null && (/^\[集成验收·S\d+\]$/.test(title) || /^\[集成\/联调\]$/.test(title) || /^\[整体验收\]$/.test(title) || /^\[集成联调·S\d+\]$/.test(title))) gateNodes.add(id)
+  }
+  for (const node of rawNodes) {
+    const id = str(node.id)
+    if (id === null || gateNodes.has(id)) continue
+    if (hasAncestorIn(id, gateNodes, parentOf)) gateNodes.add(id)
+  }
+  return gateNodes
+}
+
+/** True when the node sits below a task container (cycle-guarded). */
+function isUnderTaskContainer(
+  id: string,
+  parentOf: ReadonlyMap<string, string | null>,
+  containerIds: ReadonlySet<string>,
+): boolean {
+  return hasAncestorIn(id, containerIds, parentOf)
+}
+
+// Direct-goal nodes outside every task card / gate container (e.g. a PM
+// derivation head) stay visible in their own section.
+function collectBridgeOrphanNodeIds(
+  rawNodes: readonly Record<string, unknown>[],
+  goalRootId: string | null,
+  scope: BridgeTaskScope,
+  gateNodes: ReadonlySet<string>,
+): string[] {
+  return rawNodes
+    .map(node => str(node.id))
+    .filter((id): id is string => id !== null && id !== goalRootId)
+    .filter(id => !scope.containerIds.has(id) && !scope.nodeTask.has(id) && !gateNodes.has(id) && !isUnderTaskContainer(id, scope.parentOf, scope.containerIds))
+    .sort((a, b) => numericNodeId(a) - numericNodeId(b))
+}
+
+/** The `type=accept` container holding the whole-tree gates, if any. */
+function resolveBridgeTreeContainerId(
+  rawById: ReadonlyMap<string, Record<string, unknown>>,
+  acceptance: Record<string, unknown> | undefined,
+  gateNode: string | null,
+): string | null {
+  const chainContainer = acceptance === undefined ? null : str(acceptance.chain_container)
+  const gateParent = gateNode === null ? null : (str(rawById.get(gateNode)?.parent) ?? null)
+  const gateParentNode = gateParent === null ? undefined : rawById.get(gateParent)
+  return chainContainer
+    ?? (gateParent !== null && gateParentNode !== undefined && str(gateParentNode.type) === 'accept' ? gateParent : null)
+}
+
+/**
+ * Project the bridge half of one run. Reads only already-loaded state
+ * (`bridge.json` + raw tree nodes + the archive task phases + the ledger
+ * index); never mutates and never writes.
+ * @param bridge - parsed bridge.json, undefined when the run is not a bridge run.
+ * @param rawNodes - tree.json's raw node array.
+ * @param parentOf - node id → parent id.
+ * @param taskPhases - archive task.json id → phase/lifecycle.
+ * @param reportByRef - ledger entry id → parsed entry (stage evidence join).
+ */
+function buildBridgeView(
+  bridge: Record<string, unknown> | undefined,
+  rawNodes: readonly Record<string, unknown>[],
+  parentOf: ReadonlyMap<string, string | null>,
+  taskPhases: ReadonlyMap<number, GoalTreeTaskPhase>,
+  reportByRef: ReadonlyMap<string, Record<string, unknown>>,
+): GoalTreeBridgeView | undefined {
+  const tasksRaw = bridgeShapedTasks(bridge)
+  if (bridge === undefined || tasksRaw === undefined) return undefined
+  const rawById = indexRawNodes(rawNodes)
+  const goalRootId = resolveGoalRootId(bridge, rawNodes)
+  const tasks = readBridgeTasks(tasksRaw, taskPhases)
+  const { nodeTask, nodeRole } = mapBridgeNodes(rawNodes, rawById, tasks, bridge)
+  const scope: BridgeTaskScope = {
+    rawNodes,
+    rawById,
+    parentOf,
+    tasks,
+    taskById: new Map(tasks.map(task => [task.taskId, task])),
+    containerIds: new Set(tasks.map(task => task.containerId).filter((id): id is string => id !== null)),
+    nodeTask,
+    nodeRole,
+    stageEvidence: makeStageEvidence(rawById, reportByRef),
+  }
+  const roundByTask = resolveDependencyRounds(tasks, scope.taskById)
+  const rounds = buildBridgeRoundViews(tasks, roundByTask, readBridgeStagePlan(bridge, roundByTask), scope)
+  const acceptance = readBridgeAcceptance(bridge)
+  const treeGates = buildBridgeTreeGates(acceptance, scope)
+  const gateNodes = collectBridgeGateNodes(rawNodes, parentOf)
+  const orphanNodeIds = collectBridgeOrphanNodeIds(rawNodes, goalRootId, scope, gateNodes)
+  const gateNode = treeGates[0]?.nodeId ?? treeGates[1]?.nodeId ?? null
+  const treeContainerId = resolveBridgeTreeContainerId(rawById, acceptance, gateNode)
+  return { rounds, orphanNodeIds, gates: treeGates, treeContainerId }
+}
 //
 // The bridge synthesizes a bridge node's task text through the frozen template
 // in delivery-bridge.ps1's New-NodeTaskText (sole authoritative producer):
@@ -643,9 +1409,580 @@ async function fingerprintRun(runDir: string): Promise<string> {
     stampOf(join(runDir, 'state', 'tree.json')),
     stampOf(join(runDir, 'state', 'round-log.jsonl')),
     stampOf(join(runDir, 'state', 'planner.json')),
+    // bridge.json feeds the round/task-card aggregation (read-only): a graft or
+    // settle write must invalidate the cached view, same as tree.json.
+    stampOf(join(runDir, 'bridge.json')),
     ...claimNames.map(name => stampOf(join(claimsDir, name))),
   ])
   return parts.join('|')
+}
+
+/** The one-shot concurrent reads of one run directory. */
+async function readRunInputs(runDir: string, stateDir: string) {
+  const [manifest, tree, roundText, planner, claimDirents, ledgerText, bridge] = await Promise.all([
+    readJson(join(runDir, 'manifest.json')),
+    readJson(join(stateDir, 'tree.json')),
+    readFile(join(stateDir, 'round-log.jsonl'), 'utf8').catch(() => ''), // no rounds started yet
+    readJson(join(stateDir, 'planner.json')),
+    readdir(join(stateDir, 'claims'), { withFileTypes: true }).catch(() => null),
+    readFile(join(stateDir, 'ledger.jsonl'), 'utf8').catch(() => null), // report digest + lineage join
+    readJson(join(runDir, 'bridge.json')), // read-only rounds/task cards/gate records (optional)
+  ])
+  return { manifest, tree, roundText, planner, claimDirents, ledgerText, bridge }
+}
+
+/** The subset of a dirent the claim-sidecar scan needs. */
+interface ClaimDirentLike {
+  name: string
+  isFile: () => boolean
+}
+
+/** Session-binding sidecars: node id → claiming DSH session (legacy runs: empty). */
+async function readClaimSessions(
+  stateDir: string,
+  claimDirents: readonly ClaimDirentLike[] | null,
+): Promise<Map<string, string>> {
+  const claimFiles = claimDirents === null ? [] : claimDirents.filter(d => d.isFile() && d.name.endsWith('.json'))
+  const claimReads = await Promise.all(claimFiles.map(d => readJson(join(stateDir, 'claims', d.name))))
+  const claimSession = new Map<string, string>()
+  for (const claim of claimReads) {
+    const nodeId = str(claim?.node_id)
+    const sessionId = str(claim?.dsh_session_id)
+    if (nodeId !== null && sessionId !== null) claimSession.set(nodeId, sessionId)
+  }
+  return claimSession
+}
+
+/** Node id → parent id plus the known-id set (first spelling wins). */
+function indexTreeNodes(rawNodes: readonly Record<string, unknown>[]): {
+  parentOf: Map<string, string | null>
+  known: Set<string>
+} {
+  const parentOf = new Map<string, string | null>()
+  const known = new Set<string>()
+  for (const node of rawNodes) {
+    const id = typeof node.id === 'string' ? node.id : null
+    if (id === null) continue
+    known.add(id)
+    parentOf.set(id, typeof node.parent === 'string' ? node.parent : null)
+  }
+  return { parentOf, known }
+}
+
+/** One `type=rotate` ledger row projected into a withered-segment note. */
+function readRotateNote(entry: Record<string, unknown>): { nodeId: string; fromSegment: number; reason: string } | null {
+  if (str(entry.type) !== 'rotate') return null
+  const nodeId = str(entry.node_id)
+  const fromSegment = entry.from_segment
+  const reason = str(entry.reason)
+  if (nodeId === null || typeof fromSegment !== 'number' || reason === null) return null
+  return { nodeId, fromSegment, reason }
+}
+
+interface LedgerJoins {
+  /** node → from_segment → rotate reason (the honest withered rendering). */
+  ledgerRotateNote: Map<string, Map<number, string>>
+  /** entry_id → parsed ledger entry (report digests + stage evidence joins). */
+  reportByRef: Map<string, Record<string, unknown>>
+}
+
+/**
+ * Parse one ledger line; null on blank/corrupt lines (corruption is the
+ * engine's quarantine domain — tolerated here exactly like the round-log fold).
+ * Shared by every ledger join so the parse discipline cannot drift.
+ */
+function parseLedgerLine(line: string): Record<string, unknown> | null {
+  const trimmed = line.trim()
+  if (trimmed === '') return null
+  try {
+    return JSON.parse(trimmed) as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+// One pass over the run's ledger builds two joins: per-node rotate reasons and
+// per-node latest REPORT callbacks. Both degrade to empty on a missing/legacy
+// ledger — the rendering then shows no lineage rows and no report block.
+function readLedgerJoins(ledgerText: string | null): LedgerJoins {
+  const ledgerRotateNote = new Map<string, Map<number, string>>()
+  const reportByRef = new Map<string, Record<string, unknown>>()
+  if (ledgerText === null) return { ledgerRotateNote, reportByRef }
+  for (const line of ledgerText.split('\n')) {
+    const entry = parseLedgerLine(line)
+    if (entry === null) continue
+    const entryId = str(entry.entry_id)
+    if (entryId !== null) reportByRef.set(entryId, entry)
+    const rotate = readRotateNote(entry)
+    if (rotate === null) continue
+    let bySeg = ledgerRotateNote.get(rotate.nodeId)
+    if (bySeg === undefined) {
+      bySeg = new Map<number, string>()
+      ledgerRotateNote.set(rotate.nodeId, bySeg)
+    }
+    bySeg.set(rotate.fromSegment, rotate.reason)
+  }
+  return { ledgerRotateNote, reportByRef }
+}
+
+// Archive task phases (DESIGN/IMPL/VERIFY) date the QA column and the wait
+// reasons; a missing/unparsable task.json degrades to phase=null (the client
+// then falls back to the node's own ledger evidence, else 阶段未知).
+async function readArchiveTaskPhases(
+  bridge: Record<string, unknown> | undefined,
+  repoRoot: string,
+): Promise<Map<number, GoalTreeTaskPhase>> {
+  const phases = new Map<number, GoalTreeTaskPhase>()
+  const archivePath = str(bridge?.archive)
+  if (archivePath === null) return phases
+  const archiveAbs = isAbsolute(archivePath) ? archivePath : join(repoRoot, archivePath)
+  const flowTasks = await readJson(join(archiveAbs, 'task.json'))
+  if (flowTasks === undefined || !Array.isArray(flowTasks.tasks)) return phases
+  for (const entry of flowTasks.tasks as unknown[]) {
+    if (entry === null || typeof entry !== 'object') continue
+    const task = entry as Record<string, unknown>
+    const taskId = num(task.id, Number.NaN)
+    if (!Number.isFinite(taskId)) continue
+    phases.set(taskId, { phase: str(task.phase), lifecycle: str(task.lifecycle) })
+  }
+  return phases
+}
+
+/** Resolve one report artifact pointer (absolute / .rdd-rooted / archive-relative). */
+async function resolveReportDoc(repoRoot: string, archiveRoot: string, rel: string): Promise<GoalTreeDocLink> {
+  const abs = isAbsolute(rel)
+    ? rel
+    : rel.startsWith('.rdd/') || rel.startsWith('.rdd\\')
+      ? join(repoRoot, ...rel.split(/[\\/]+/))
+      : join(archiveRoot, ...rel.split(/[\\/]+/))
+  const exists = await stat(abs).then(() => true, () => false)
+  return { rel, abs, exists }
+}
+
+/** The node's latest accepted-entry ref (the engine's ledger tail pointer). */
+function lastLedgerRefOf(node: Record<string, unknown>): string | null {
+  const ledgerRefs = Array.isArray(node.ledger_refs)
+    ? (node.ledger_refs as unknown[]).filter((r): r is string => typeof r === 'string' && r !== '')
+    : []
+  return ledgerRefs.length > 0 ? ledgerRefs[ledgerRefs.length - 1] ?? null : null
+}
+
+/** One report digest budget: verification chars (null = complete) + citation count. */
+export interface ReportDigestCaps {
+  /** Max verification characters; null keeps the complete text. */
+  verification: number | null
+  /** Citation chips to resolve (the ledger stays authoritative above it). */
+  citations: number
+}
+
+/** Strip digest caps (the 成果 click-expand): one verification line + 8 chips. */
+const STRIP_DIGEST_CAPS: ReportDigestCaps = { verification: MESSAGE_LINE_CAP, citations: 8 }
+
+/** Detail-float caps (node-detail-float): full verification text + 64 citations. */
+export const DETAIL_DIGEST_CAPS: ReportDigestCaps = { verification: null, citations: 64 }
+
+/** Normalize one callback's validation grade (unknown shapes read as null). */
+function validationOf(value: unknown): GoalTreeReportRow['validation'] {
+  return value === 'valid' || value === 'downgraded' || value === 'invalid' ? value : null
+}
+
+/**
+ * Project one ledger REPORT entry into a timeline row (node-detail-float):
+ * the single extraction behind both the strip digest (caps 160/8) and the
+ * detail float (full verification, 64 citations). `null` for audit rows and
+ * every malformed shape — a report row never fabricates a callback.
+ */
+export async function digestOfEntry(
+  repoRoot: string,
+  archiveRoot: string,
+  entry: Record<string, unknown>,
+  refId: string,
+  caps: ReportDigestCaps = STRIP_DIGEST_CAPS,
+): Promise<GoalTreeReportRow | null> {
+  if (str(entry.type) !== null) return null // audit rows carry no callback
+  const callback = (entry.callback ?? {}) as Record<string, unknown>
+  const citations = Array.isArray(callback.citations)
+    ? (callback.citations as Record<string, unknown>[])
+    : []
+  const citationRels = citations
+    .map(c => (typeof c?.ref === 'string' && c.ref !== '' ? c.ref : null))
+    .filter((r): r is string => r !== null)
+    .slice(0, caps.citations)
+  const extras = (callback.extras ?? {}) as Record<string, unknown>
+  const reworkRels: { round: number; rel: string }[] = []
+  for (const [key, value] of Object.entries(extras)) {
+    const m = /^rework_round(\d+)_report$/.exec(key)
+    if (m === null) continue
+    const rel = typeof value === 'string' && value !== '' ? value : null
+    if (rel !== null) reworkRels.push({ round: Number.parseInt(m[1] ?? '0', 10), rel })
+  }
+  reworkRels.sort((a, b) => a.round - b.round)
+  const fullReportRel = str(callback.full_report)
+  const [fullReport, citationLinks, reworkLinks] = await Promise.all([
+    fullReportRel === null ? Promise.resolve(null) : resolveReportDoc(repoRoot, archiveRoot, fullReportRel),
+    Promise.all(citationRels.map(rel => resolveReportDoc(repoRoot, archiveRoot, rel))),
+    Promise.all(reworkRels.map(r => resolveReportDoc(repoRoot, archiveRoot, r.rel))),
+  ])
+  const rawVerification = typeof extras.verification === 'string' ? extras.verification.replace(/\s+/g, ' ').trim() : ''
+  const verification = rawVerification === ''
+    ? null
+    : caps.verification === null ? rawVerification : rawVerification.slice(0, caps.verification)
+  return {
+    kind: 'report',
+    entryId: refId,
+    worker: str(entry.worker),
+    verdict: str(callback.verdict),
+    confidence: typeof callback.confidence === 'number' && Number.isFinite(callback.confidence) ? callback.confidence : null,
+    summary: str(callback.summary),
+    verification,
+    nextSuggestion: str(callback.next_suggestion),
+    reportedAt: str(entry.reported_at),
+    validation: validationOf(callback.validation),
+    fullReport,
+    citations: citationLinks,
+    reworkReports: reworkLinks,
+  }
+}
+
+/**
+ * One report digest (click-expandable 成果) joined from the ledger tail ref.
+ * Thin wrapper over {@link digestOfEntry} with the strip's original budget, so
+ * the strip's wire shape and behavior stay byte-identical.
+ */
+async function buildReportDigest(
+  repoRoot: string,
+  reportByRef: ReadonlyMap<string, Record<string, unknown>>,
+  archiveRoot: string,
+  refId: string | null,
+): Promise<GoalTreeReportDigest | null> {
+  if (refId === null) return null
+  const entry = reportByRef.get(refId)
+  if (entry === undefined) return null
+  const row = await digestOfEntry(repoRoot, archiveRoot, entry, refId, STRIP_DIGEST_CAPS)
+  if (row === null) return null
+  return {
+    entryId: row.entryId,
+    worker: row.worker,
+    verdict: row.verdict,
+    confidence: row.confidence,
+    summary: row.summary,
+    verification: row.verification,
+    fullReport: row.fullReport,
+    citations: row.citations,
+    reworkReports: row.reworkReports,
+  }
+}
+
+/** One audit row (planner-side ledger entry) projected for the timeline. */
+function auditRowOf(entry: Record<string, unknown>, entryId: string): GoalTreeAuditRow {
+  const fromSegment = entry.from_segment
+  const toSegment = entry.to_segment
+  return {
+    kind: 'audit',
+    entryId,
+    action: str(entry.type) ?? 'unknown',
+    worker: str(entry.worker),
+    at: str(entry.at),
+    reason: str(entry.reason) ?? str(entry.failure_ref) ?? str(entry.trigger),
+    from: str(entry.from),
+    fromSegment: typeof fromSegment === 'number' && Number.isFinite(fromSegment) ? fromSegment : null,
+    toSegment: typeof toSegment === 'number' && Number.isFinite(toSegment) ? toSegment : null,
+  }
+}
+
+/**
+ * One node's ledger trail in TRUE ledger order (node-detail-float): report
+ * callbacks and planner audit rows (redo / reset / rotate / unknown types)
+ * interleaved exactly as written — the rework story must not be re-sorted.
+ * Entry ids are mandatory (a row without one cannot be inspected), and a
+ * missing/corrupt ledger degrades to an empty trail.
+ */
+export function readNodeHistory(ledgerText: string | null, nodeId: string): NodeHistoryRow[] {
+  if (ledgerText === null) return []
+  const rows: NodeHistoryRow[] = []
+  for (const line of ledgerText.split('\n')) {
+    const entry = parseLedgerLine(line)
+    if (entry === null || str(entry.node_id) !== nodeId) continue
+    const entryId = str(entry.entry_id)
+    if (entryId === null) continue
+    rows.push({ kind: str(entry.type) === null ? 'report' : 'audit', entryId, entry })
+  }
+  return rows
+}
+
+/** One raw history row: the kind marker plus the parsed ledger record. */
+export interface NodeHistoryRow {
+  kind: 'report' | 'audit'
+  entryId: string
+  entry: Record<string, unknown>
+}
+
+/** Resolve one node's raw trail into displayable rows (order preserved). */
+async function buildNodeHistory(
+  repoRoot: string,
+  archiveRoot: string,
+  rows: readonly NodeHistoryRow[],
+): Promise<Array<GoalTreeReportRow | GoalTreeAuditRow>> {
+  const resolved = await Promise.all(rows.map(row => row.kind === 'report'
+    ? digestOfEntry(repoRoot, archiveRoot, row.entry, row.entryId, DETAIL_DIGEST_CAPS)
+    : Promise.resolve(auditRowOf(row.entry, row.entryId))))
+  return resolved.filter((row): row is GoalTreeReportRow | GoalTreeAuditRow => row !== null)
+}
+
+/**
+ * Build one node's complete detail view (node-detail-float) from the engine's
+ * own on-disk state — the read-only projection the float renders. The node and
+ * its already-resolved doc chips come from the cached aggregation; the ledger
+ * trail and the archive root are read directly (bridge archive_rel first, then
+ * the task template's archive / the run-id convention). A missing run or node
+ * answers null (the float's "node vanished" empty state) and an unreadable
+ * ledger degrades to an empty trail — never an error.
+ * @param repoRoot - absolute repository root.
+ * @param runId - goal-tree run id.
+ * @param nodeId - node id within the run.
+ */
+export async function buildNodeDetailView(
+  repoRoot: string,
+  runId: string,
+  nodeId: string,
+): Promise<GoalNodeDetailView | null> {
+  const rootDir = join(repoRoot, '.rdd', 'goal-trees')
+  const { runs } = await aggregateGoalTrees(rootDir, repoRoot)
+  const run = runs.find(candidate => candidate.runId === runId)
+  const node = run === undefined ? undefined : run.nodes.find(candidate => candidate.id === nodeId)
+  if (node === undefined) return null
+  const [ledgerText, bridgeArchive] = await Promise.all([
+    readLedgerText(rootDir, runId),
+    readBridgeArchiveDir(rootDir, runId),
+  ])
+  const parsed = parseNodeTask(node.task)
+  const archiveRoot = bridgeArchive
+    ?? join(repoRoot, '.rdd', 'changes', 'archive', parsed?.archiveName ?? runId.replace(/^deliver-/, ''))
+  const history = await buildNodeHistory(repoRoot, archiveRoot, readNodeHistory(ledgerText, nodeId))
+  const reports = history.filter((row): row is GoalTreeReportRow => row.kind === 'report')
+  return {
+    id: node.id,
+    parent: node.parent,
+    title: node.title,
+    type: node.type,
+    status: node.status,
+    duty: node.duty,
+    depth: node.depth,
+    claimedBy: node.claimedBy,
+    claimSessionId: node.claimSessionId,
+    claimedAt: node.claimedAt,
+    reportedAt: node.reportedAt,
+    settledAt: node.settledAt,
+    prunedAt: node.prunedAt,
+    verdict: node.verdict,
+    confidence: node.confidence,
+    settledNote: node.settledNote,
+    prunedReason: node.prunedReason,
+    note: node.note,
+    docs: node.docs,
+    latest: reports.length > 0 ? reports[reports.length - 1] ?? null : null,
+    history,
+  }
+}
+
+/** Wake-rotation lineage rows (segment 1 = the active generation). */
+function buildLineageRows(
+  ledgerRotateNote: ReadonlyMap<string, Map<number, string>>,
+  nodeId: string,
+  segment: number,
+): GoalTreeSegmentRow[] {
+  if (segment <= 1) return []
+  const bySeg = ledgerRotateNote.get(nodeId)
+  const rows: GoalTreeSegmentRow[] = []
+  for (let i = 1; i <= segment; i++) {
+    rows.push({ segment: i, active: i === segment, note: i === segment ? null : bySeg?.get(i) ?? null })
+  }
+  return rows
+}
+
+/** One mockup enumeration per archive per aggregate call (promise-cached). */
+function mockupLinksFor(
+  cache: Map<string, Promise<GoalTreeDocLink[]>>,
+  archiveRoot: string,
+): Promise<GoalTreeDocLink[]> {
+  let pending = cache.get(archiveRoot)
+  if (pending === undefined) {
+    pending = listMockupLinks(archiveRoot)
+    cache.set(archiveRoot, pending)
+  }
+  return pending
+}
+
+/**
+ * node-doc-links resolutions for one node: decompose a bridge-shaped task into
+ * structured slots (goal sentence + doc pointers). Archive root resolution
+ * prefers the template's own 归档 segment, falling back to the frozen
+ * deliver-<archive> run-id convention.
+ */
+async function resolveNodeDocs(
+  parsed: ParsedNodeTask,
+  archiveRoot: string,
+  mockupCache: Map<string, Promise<GoalTreeDocLink[]>>,
+): Promise<GoalTreeNodeDocs> {
+  const requirement = parsed.reqRel !== null ? toDocLink(archiveRoot, parsed.reqRel) : Promise.resolve(null)
+  const designs = Promise.all(parsed.designRels.map(rel => toDocLink(archiveRoot, rel)))
+  const mockups = mockupLinksFor(mockupCache, archiveRoot)
+  const [requirementLink, designLinks, mockupLinks] = await Promise.all([requirement, designs, mockups])
+  return {
+    goal: parsed.goal,
+    stage: parsed.stage,
+    duty: parsed.duty,
+    requirement: requirementLink,
+    designs: designLinks,
+    mockups: mockupLinks,
+  }
+}
+
+/** Per-node projection inputs shared by the aggregate's node jobs. */
+interface RunNodeContext {
+  runId: string
+  repoRoot: string
+  known: ReadonlySet<string>
+  parentOf: ReadonlyMap<string, string | null>
+  claimSession: ReadonlyMap<string, string>
+  ledgerRotateNote: ReadonlyMap<string, Map<number, string>>
+  reportByRef: ReadonlyMap<string, Record<string, unknown>>
+  counts: GoalTreeRunView['counts']
+  mockupCache: Map<string, Promise<GoalTreeDocLink[]>>
+  nodes: GoalTreeNodeView[]
+  docJobs: Promise<void>[]
+  reportJobs: Promise<void>[]
+}
+
+/** Build one wire node from its raw tree.json record (every field coalesced). */
+function buildNodeView(node: Record<string, unknown>, id: string, ctx: RunNodeContext): GoalTreeNodeView {
+  const dependsOn = Array.isArray(node.depends_on)
+    ? (node.depends_on as unknown[]).filter((d): d is string => typeof d === 'string' && ctx.known.has(d) && d !== id)
+    : []
+  const confidenceRaw = node.last_confidence
+  const wakeCountRaw = node.wake_count
+  const wakeMaxRaw = node.wake_max
+  const segmentRaw = node.segment
+  const wakeTotalRaw = node.wake_total
+  return {
+    id,
+    parent: ctx.parentOf.get(id) ?? null,
+    title: typeof node.title === 'string' ? node.title : id,
+    task: str(node.task),
+    docs: null,
+    type: str(node.type),
+    status: typeof node.status === 'string' ? node.status : 'pending',
+    claimedBy: str(node.claimed_by),
+    verdict: str(node.last_verdict),
+    confidence: typeof confidenceRaw === 'number' && Number.isFinite(confidenceRaw) ? confidenceRaw : null,
+    claimSessionId: ctx.claimSession.get(id) ?? null,
+    blockedBy: dependsOn,
+    wakeCount: typeof wakeCountRaw === 'number' && Number.isFinite(wakeCountRaw) ? wakeCountRaw : 0,
+    wakeMax: typeof wakeMaxRaw === 'number' && Number.isFinite(wakeMaxRaw) ? wakeMaxRaw : null,
+    segment: typeof segmentRaw === 'number' && Number.isFinite(segmentRaw) && segmentRaw > 0 ? segmentRaw : 1,
+    wakeTotal: typeof wakeTotalRaw === 'number' && Number.isFinite(wakeTotalRaw) ? wakeTotalRaw : null,
+    lineage: [],
+    report: null,
+    duty: str(node.duty),
+    depth: depthOf(id, ctx.parentOf),
+    settledNote: str(node.settled_note),
+    prunedReason: str(node.pruned_reason),
+    note: str(node.note),
+    claimedAt: str(node.claimed_at),
+    reportedAt: str(node.reported_at),
+    settledAt: str(node.settled_at),
+    prunedAt: str(node.pruned_at),
+  }
+}
+
+/** The five-state census counts WORK nodes only (goal/sub/accept are structure). */
+function countNodeStatus(counts: GoalTreeRunView['counts'], status: string): void {
+  if (status === 'pending') counts.pending += 1
+  else if (status === 'claimed') counts.claimed += 1
+  else if (status === 'reported') counts.reported += 1
+  else if (status === 'done') counts.done += 1
+  else if (status === 'pruned') counts.pruned += 1
+}
+
+/** Queue the node's report digest join (resolved against the archive root). */
+function queueReportJob(nodeView: GoalTreeNodeView, node: Record<string, unknown>, ctx: RunNodeContext): void {
+  const parsed = parseNodeTask(nodeView.task)
+  const archiveName = parsed?.archiveName ?? ctx.runId.replace(/^deliver-/, '')
+  const archiveRoot = join(ctx.repoRoot, '.rdd', 'changes', 'archive', archiveName)
+  ctx.reportJobs.push(buildReportDigest(ctx.repoRoot, ctx.reportByRef, archiveRoot, lastLedgerRefOf(node)).then(digest => {
+    nodeView.report = digest
+    return undefined
+  }))
+}
+
+/** Queue the node's doc-link resolution (non-bridge tasks parse to null: no rows). */
+function queueDocJob(nodeView: GoalTreeNodeView, ctx: RunNodeContext): void {
+  const parsed = parseNodeTask(nodeView.task)
+  if (parsed === null) return
+  const archiveName = parsed.archiveName ?? ctx.runId.replace(/^deliver-/, '')
+  const archiveRoot = join(ctx.repoRoot, '.rdd', 'changes', 'archive', archiveName)
+  ctx.docJobs.push(resolveNodeDocs(parsed, archiveRoot, ctx.mockupCache).then(docs => {
+    nodeView.docs = docs
+  }))
+}
+
+/** Project one raw tree node into the view list and queue its async joins. */
+function queueRunNode(node: Record<string, unknown>, ctx: RunNodeContext): void {
+  const id = typeof node.id === 'string' ? node.id : null
+  if (id === null) return
+  const status = typeof node.status === 'string' ? node.status : 'pending'
+  const type = str(node.type)
+  if (type !== 'goal' && type !== 'sub' && type !== 'accept') countNodeStatus(ctx.counts, status)
+  const nodeView = buildNodeView(node, id, ctx)
+  ctx.nodes.push(nodeView)
+  nodeView.lineage = buildLineageRows(ctx.ledgerRotateNote, id, nodeView.segment)
+  queueReportJob(nodeView, node, ctx)
+  queueDocJob(nodeView, ctx)
+}
+
+/** Tree mtime fallback when tree.json carries no updated_at. */
+async function readUpdatedAt(tree: Record<string, unknown> | undefined, stateDir: string): Promise<string | null> {
+  const updatedAt = str(tree?.updated_at)
+  if (updatedAt !== null) return updatedAt
+  try {
+    return new Date((await stat(join(stateDir, 'tree.json'))).mtimeMs).toISOString()
+  } catch {
+    return null
+  }
+}
+
+/** Everything {@link buildRunView} needs beyond the manifest itself. */
+interface RunViewParts {
+  runId: string
+  roundsUsed: number
+  openRound: number | null
+  updatedAt: string | null
+  nodes: GoalTreeNodeView[]
+  counts: GoalTreeRunView['counts']
+  planner: Record<string, unknown> | undefined
+  bridge: GoalTreeBridgeView | undefined
+}
+
+function buildRunView(manifest: Record<string, unknown>, parts: RunViewParts): GoalTreeRunView {
+  const budget = (manifest.budget ?? {}) as Record<string, unknown>
+  const concluded = (manifest.concluded ?? null) as Record<string, unknown> | null
+  return {
+    runId: parts.runId,
+    state: str(manifest.state) ?? 'running',
+    goal: str(manifest.goal) ?? '',
+    outcome: concluded === null ? null : str(concluded.outcome),
+    createdBy: str(manifest.created_by),
+    createdAt: str(manifest.created_at),
+    updatedAt: parts.updatedAt,
+    maxRounds: num(budget.max_rounds, 0),
+    maxNodes: num(budget.max_nodes, 0),
+    roundsUsed: parts.roundsUsed,
+    openRound: parts.openRound,
+    counts: parts.counts,
+    nodes: orderOutlineNodes(parts.nodes),
+    plannerSessionId: str(parts.planner?.dsh_session_id),
+    bridge: parts.bridge,
+  }
 }
 
 /**
@@ -660,280 +1997,44 @@ async function fingerprintRun(runDir: string): Promise<string> {
 async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: string): Promise<GoalTreeRunView | null> {
   const runDir = join(rootDir, dirName)
   const stateDir = join(runDir, 'state')
-  const [manifest, tree, roundText, planner, claimDirents, ledgerText] = await Promise.all([
-    readJson(join(runDir, 'manifest.json')),
-    readJson(join(stateDir, 'tree.json')),
-    readFile(join(stateDir, 'round-log.jsonl'), 'utf8').catch(() => ''), // no rounds started yet
-    readJson(join(stateDir, 'planner.json')),
-    readdir(join(stateDir, 'claims'), { withFileTypes: true }).catch(() => null),
-    readFile(join(stateDir, 'ledger.jsonl'), 'utf8').catch(() => null), // report digest + lineage join
-  ])
-  if (manifest === undefined) return null // not a run directory
-  const runId = str(manifest.run_id) ?? dirName
-
-  const rawNodes = Array.isArray(tree?.nodes) ? (tree?.nodes as Record<string, unknown>[]) : []
-  const { roundsUsed, openRound } = foldRoundLog(roundText.split('\n'))
-
-  // Session-binding sidecars (engine additive; both may be missing on legacy runs).
-  const claimFiles = claimDirents === null ? [] : claimDirents.filter(d => d.isFile() && d.name.endsWith('.json'))
-  const claimReads = await Promise.all(claimFiles.map(d => readJson(join(stateDir, 'claims', d.name))))
-  const claimSession = new Map<string, string>()
-  for (const claim of claimReads) {
-    const nodeId = str(claim?.node_id)
-    const sessionId = str(claim?.dsh_session_id)
-    if (nodeId !== null && sessionId !== null) claimSession.set(nodeId, sessionId)
-  }
-
-  const parentOf = new Map<string, string | null>()
-  const known = new Set<string>()
-  const counts = { pending: 0, claimed: 0, reported: 0, done: 0, pruned: 0 }
-  for (const node of rawNodes) {
-    const id = typeof node.id === 'string' ? node.id : null
-    if (id === null) continue
-    known.add(id)
-    parentOf.set(id, typeof node.parent === 'string' ? node.parent : null)
-  }
-
-  // --- ledger joins (wake-rotation lineage + report digests) -----------------
-  // One pass over the run's ledger builds two joins: per-node rotate reasons
-  // (the honest withered rendering) and per-node latest REPORT callbacks (the
-  // click-expandable 成果 digest). Both degrade to empty on a missing/legacy
-  // ledger — the rendering then shows no lineage rows and no report block.
-  const ledgerRotateNote = new Map<string, Map<number, string>>() // node -> from_segment -> reason
-  const reportByRef = new Map<string, Record<string, unknown>>() // entry_id -> entry
-  if (ledgerText !== null) {
-    for (const line of ledgerText.split('\n')) {
-      const trimmed = line.trim()
-      if (trimmed === '') continue
-      let entry: Record<string, unknown>
-      try {
-        entry = JSON.parse(trimmed) as Record<string, unknown>
-      } catch {
-        continue // quarantined-shaped line: the engine isolates corruption
-      }
-      const entryId = str(entry.entry_id)
-      if (entryId !== null) reportByRef.set(entryId, entry)
-      if (str(entry.type) === 'rotate') {
-        const nodeId = str(entry.node_id)
-        const fromSeg = entry.from_segment
-        const reason = str(entry.reason)
-        if (nodeId !== null && typeof fromSeg === 'number' && reason !== null) {
-          let bySeg = ledgerRotateNote.get(nodeId)
-          if (bySeg === undefined) {
-            bySeg = new Map<number, string>()
-            ledgerRotateNote.set(nodeId, bySeg)
-          }
-          bySeg.set(fromSeg, reason)
-        }
-      }
-    }
-  }
-  /** Resolve one report artifact pointer (absolute / .rdd-rooted / archive-relative). */
-  const resolveReportDoc = async (archiveRoot: string, rel: string): Promise<GoalTreeDocLink> => {
-    const abs = isAbsolute(rel)
-      ? rel
-      : rel.startsWith('.rdd/') || rel.startsWith('.rdd\\')
-        ? join(repoRoot, ...rel.split(/[\\/]+/))
-        : join(archiveRoot, ...rel.split(/[\\/]+/))
-    const exists = await stat(abs).then(() => true, () => false)
-    return { rel, abs, exists }
-  }
-  const buildReportDigest = async (
-    archiveRoot: string, refId: string | null,
-  ): Promise<GoalTreeReportDigest | null> => {
-    if (refId === null) return null
-    const entry = reportByRef.get(refId)
-    if (entry === undefined || str(entry.type) !== null) return null // audit rows carry no callback
-    const callback = (entry.callback ?? {}) as Record<string, unknown>
-    const citations = Array.isArray(callback.citations)
-      ? (callback.citations as Record<string, unknown>[])
-      : []
-    const citationRels = citations
-      .map(c => (typeof c?.ref === 'string' && c.ref !== '' ? c.ref : null))
-      .filter((r): r is string => r !== null)
-      .slice(0, 8) // chip budget: the ledger is authoritative, the UI shows the head
-    const extras = (callback.extras ?? {}) as Record<string, unknown>
-    const reworkRels: { round: number; rel: string }[] = []
-    for (const [key, value] of Object.entries(extras)) {
-      const m = /^rework_round(\d+)_report$/.exec(key)
-      if (m === null) continue
-      const rel = typeof value === 'string' && value !== '' ? value : null
-      if (rel !== null) reworkRels.push({ round: Number.parseInt(m[1] ?? '0', 10), rel })
-    }
-    reworkRels.sort((a, b) => a.round - b.round)
-    const fullReportRel = str(callback.full_report)
-    const [fullReport, citationLinks, reworkLinks] = await Promise.all([
-      fullReportRel === null ? Promise.resolve(null) : resolveReportDoc(archiveRoot, fullReportRel),
-      Promise.all(citationRels.map(rel => resolveReportDoc(archiveRoot, rel))),
-      Promise.all(reworkRels.map(r => resolveReportDoc(archiveRoot, r.rel))),
-    ])
-    const verificationRaw = typeof extras.verification === 'string' ? extras.verification.replace(/\s+/g, ' ').trim() : ''
-    return {
-      entryId: refId,
-      worker: str(entry.worker),
-      verdict: str(callback.verdict),
-      confidence: typeof callback.confidence === 'number' && Number.isFinite(callback.confidence) ? callback.confidence : null,
-      summary: str(callback.summary),
-      verification: verificationRaw === '' ? null : verificationRaw.slice(0, MESSAGE_LINE_CAP),
-      fullReport,
-      citations: citationLinks,
-      reworkReports: reworkLinks,
-    }
-  }
-  const buildLineage = (nodeId: string, segment: number): GoalTreeSegmentRow[] => {
-    if (segment <= 1) return []
-    const bySeg = ledgerRotateNote.get(nodeId)
-    const rows: GoalTreeSegmentRow[] = []
-    for (let i = 1; i <= segment; i++) {
-      rows.push({ segment: i, active: i === segment, note: i === segment ? null : bySeg?.get(i) ?? null })
-    }
-    return rows
-  }
-
-  const nodes: GoalTreeNodeView[] = []
-  // ux-mockup-links: one enumeration per archive per aggregate call — a
-  // task's whole stage chain (UX→DEV→QA nodes) shares one archiveRoot, so
-  // the directory walk happens once and every sibling node reuses the links.
-  // The map caches the in-flight PROMISE (not the value) so concurrent
-  // sibling resolutions share one walk too.
-  const mockupsByArchive = new Map<string, Promise<GoalTreeDocLink[]>>()
-  const mockupsFor = (archiveRoot: string): Promise<GoalTreeDocLink[]> => {
-    let pending = mockupsByArchive.get(archiveRoot)
-    if (pending === undefined) {
-      pending = listMockupLinks(archiveRoot)
-      mockupsByArchive.set(archiveRoot, pending)
-    }
-    return pending
-  }
-  // node-doc-links resolutions run concurrently across ALL nodes (plugin-perf
-  // L1); each job fills its node view's docs slot before the barrier below
-  // returns — the node view must be created first so the job has a stable
-  // slot to write into.
-  const docJobs: Promise<void>[] = []
-  // report-digest resolutions run alongside the doc jobs (same L1 discipline)
-  const reportJobs: Promise<void>[] = []
-  for (const node of rawNodes) {
-    const id = typeof node.id === 'string' ? node.id : null
-    if (id === null) continue
-    const status = typeof node.status === 'string' ? node.status : 'pending'
-    const type = str(node.type)
-    // The five-state census counts WORK nodes only: the type=goal root is the
-    // original requirement's conclude anchor and type=sub/accept containers are
-    // the WBS layer (goal-tree-wake-model §3.1) — pending forever by design and
-    // never delivery units, so they stay out of every status count.
-    if (type !== 'goal' && type !== 'sub' && type !== 'accept') {
-      if (status === 'pending') counts.pending += 1
-      else if (status === 'claimed') counts.claimed += 1
-      else if (status === 'reported') counts.reported += 1
-      else if (status === 'done') counts.done += 1
-      else if (status === 'pruned') counts.pruned += 1
-    }
-    const dependsOn = Array.isArray(node.depends_on)
-      ? (node.depends_on as unknown[]).filter((d): d is string => typeof d === 'string' && known.has(d) && d !== id)
-      : []
-    const confidenceRaw = node.last_confidence
-    const wakeCountRaw = node.wake_count
-    const wakeMaxRaw = node.wake_max
-    const segmentRaw = node.segment
-    const wakeTotalRaw = node.wake_total
-    const task = str(node.task)
-    // latest report ref = node.ledger_refs[-1] (the engine's accepted-entry
-    // pointer chain; report digests join on exactly that tail ref)
-    const ledgerRefs = Array.isArray(node.ledger_refs)
-      ? (node.ledger_refs as unknown[]).filter((r): r is string => typeof r === 'string' && r !== '')
-      : []
-    const lastReportRef = ledgerRefs.length > 0 ? ledgerRefs[ledgerRefs.length - 1] ?? null : null
-    const nodeView: GoalTreeNodeView = {
-      id,
-      parent: parentOf.get(id) ?? null,
-      title: typeof node.title === 'string' ? node.title : id,
-      task,
-      docs: null,
-      type,
-      status,
-      claimedBy: str(node.claimed_by),
-      verdict: str(node.last_verdict),
-      confidence: typeof confidenceRaw === 'number' && Number.isFinite(confidenceRaw) ? confidenceRaw : null,
-      claimSessionId: claimSession.get(id) ?? null,
-      blockedBy: dependsOn,
-      wakeCount: typeof wakeCountRaw === 'number' && Number.isFinite(wakeCountRaw) ? wakeCountRaw : 0,
-      wakeMax: typeof wakeMaxRaw === 'number' && Number.isFinite(wakeMaxRaw) ? wakeMaxRaw : null,
-      segment: typeof segmentRaw === 'number' && Number.isFinite(segmentRaw) && segmentRaw > 0 ? segmentRaw : 1,
-      wakeTotal: typeof wakeTotalRaw === 'number' && Number.isFinite(wakeTotalRaw) ? wakeTotalRaw : null,
-      lineage: [],
-      report: null,
-      duty: str(node.duty),
-      depth: depthOf(id, parentOf),
-    }
-    nodes.push(nodeView)
-    // wake-rotation lineage (honest withered rows) — pure tree/ledger join
-    nodeView.lineage = buildLineage(id, nodeView.segment)
-    // report digest join (click-expandable 成果): resolved against the same
-    // archive root the task's doc pointers use; bridge-shaped tasks name it,
-    // otherwise the deliver-<archive> run-id convention (null digest on plain
-    // runs with no matching ledger entry)
-    const parsedEarly = parseNodeTask(task)
-    const archiveNameEarly = parsedEarly?.archiveName ?? runId.replace(/^deliver-/, '')
-    const archiveRootEarly = join(repoRoot, '.rdd', 'changes', 'archive', archiveNameEarly)
-    reportJobs.push(buildReportDigest(archiveRootEarly, lastReportRef).then(digest => {
-      nodeView.report = digest
-      return undefined
-    }))
-    // node-doc-links: decompose a bridge-shaped task into structured slots
-    // (goal sentence + doc pointers). Archive root resolution prefers the
-    // template's own 归档 segment, falling back to the frozen deliver-<archive>
-    // run-id convention; every non-bridge task parses to null (no rows, no
-    // stats — the plain rendering is the zero-degradation path).
-    const parsed = parseNodeTask(task)
-    if (parsed !== null) {
-      const archiveName = parsed.archiveName ?? runId.replace(/^deliver-/, '')
-      const archiveRoot = join(repoRoot, '.rdd', 'changes', 'archive', archiveName)
-      const requirement = parsed.reqRel !== null ? toDocLink(archiveRoot, parsed.reqRel) : Promise.resolve(null)
-      const designs = Promise.all(parsed.designRels.map(rel => toDocLink(archiveRoot, rel)))
-      const mockups = mockupsFor(archiveRoot)
-      docJobs.push((async () => {
-        const [requirementLink, designLinks, mockupLinks] = await Promise.all([requirement, designs, mockups])
-        nodeView.docs = {
-          goal: parsed.goal,
-          stage: parsed.stage,
-          duty: parsed.duty,
-          requirement: requirementLink,
-          designs: designLinks,
-          mockups: mockupLinks,
-        }
-      })())
-    }
-  }
-  if (docJobs.length > 0) await Promise.all(docJobs)
-  if (reportJobs.length > 0) await Promise.all(reportJobs)
-
-  let updatedAt = str(tree?.updated_at)
-  if (updatedAt === null) {
-    try {
-      updatedAt = new Date((await stat(join(stateDir, 'tree.json'))).mtimeMs).toISOString()
-    } catch {
-      updatedAt = null
-    }
-  }
-
-  const budget = (manifest.budget ?? {}) as Record<string, unknown>
-  const concluded = (manifest.concluded ?? null) as Record<string, unknown> | null
-  return {
+  const inputs = await readRunInputs(runDir, stateDir)
+  if (inputs.manifest === undefined) return null // not a run directory
+  const runId = str(inputs.manifest.run_id) ?? dirName
+  const rawNodes = Array.isArray(inputs.tree?.nodes) ? (inputs.tree?.nodes as Record<string, unknown>[]) : []
+  const { roundsUsed, openRound } = foldRoundLog(inputs.roundText.split('\n'))
+  const { parentOf, known } = indexTreeNodes(rawNodes)
+  const { ledgerRotateNote, reportByRef } = readLedgerJoins(inputs.ledgerText)
+  const claimSession = await readClaimSessions(stateDir, inputs.claimDirents)
+  const taskPhases = await readArchiveTaskPhases(inputs.bridge, repoRoot)
+  const bridgeView = buildBridgeView(inputs.bridge, rawNodes, parentOf, taskPhases, reportByRef)
+  const ctx: RunNodeContext = {
     runId,
-    state: str(manifest.state) ?? 'running',
-    goal: str(manifest.goal) ?? '',
-    outcome: concluded === null ? null : str(concluded.outcome),
-    createdBy: str(manifest.created_by),
-    createdAt: str(manifest.created_at),
-    updatedAt,
-    maxRounds: num(budget.max_rounds, 0),
-    maxNodes: num(budget.max_nodes, 0),
+    repoRoot,
+    known,
+    parentOf,
+    claimSession,
+    ledgerRotateNote,
+    reportByRef,
+    counts: { pending: 0, claimed: 0, reported: 0, done: 0, pruned: 0 },
+    mockupCache: new Map<string, Promise<GoalTreeDocLink[]>>(),
+    nodes: [],
+    docJobs: [],
+    reportJobs: [],
+  }
+  for (const node of rawNodes) queueRunNode(node, ctx)
+  if (ctx.docJobs.length > 0) await Promise.all(ctx.docJobs)
+  if (ctx.reportJobs.length > 0) await Promise.all(ctx.reportJobs)
+  const updatedAt = await readUpdatedAt(inputs.tree, stateDir)
+  return buildRunView(inputs.manifest, {
+    runId,
     roundsUsed,
     openRound,
-    counts,
-    nodes: orderOutlineNodes(nodes),
-    plannerSessionId: str(planner?.dsh_session_id),
-  }
+    updatedAt,
+    nodes: ctx.nodes,
+    counts: ctx.counts,
+    planner: inputs.planner,
+    bridge: bridgeView,
+  })
 }
 
 /**
@@ -1026,8 +2127,18 @@ export async function readClaimSession(rootDir: string, runId: string, nodeId: s
 // slim run they expand.
 
 /** The wire node shape: every heavy field optional (absent on slim runs). */
-export type GoalTreeWireNode = Omit<GoalTreeNodeView, 'task' | 'docs' | 'verdict' | 'confidence' | 'report'> &
-  Partial<Pick<GoalTreeNodeView, 'task' | 'docs' | 'verdict' | 'confidence' | 'report'>>
+export type GoalTreeWireNode = Omit<
+  GoalTreeNodeView,
+  | 'task' | 'docs' | 'verdict' | 'confidence' | 'report'
+  | 'settledNote' | 'prunedReason' | 'note'
+  | 'claimedAt' | 'reportedAt' | 'settledAt' | 'prunedAt'
+> &
+  Partial<Pick<
+    GoalTreeNodeView,
+    'task' | 'docs' | 'verdict' | 'confidence' | 'report'
+    | 'settledNote' | 'prunedReason' | 'note'
+    | 'claimedAt' | 'reportedAt' | 'settledAt' | 'prunedAt'
+  >>
 
 /** The wire run shape: same run-level scalars, nodes possibly slim, detail marker. */
 export interface GoalTreeWireRun extends Omit<GoalTreeRunView, 'nodes'> {
@@ -1079,9 +2190,11 @@ export function projectRunView(run: GoalTreeRunView, detail?: boolean): GoalTree
 
 /**
  * Read one run's ledger text; null when the ledger is absent (a missing
- * ledger yields no entries — the run is skipped, never an error).
+ * ledger yields no entries — the run is skipped, never an error). Exported for
+ * the node-detail route (a single node's trail without re-aggregating reads).
+ * @param rootDir - absolute path of `<repoRoot>/.rdd/goal-trees`.
  */
-async function readLedgerText(rootDir: string, runId: string): Promise<string | null> {
+export async function readLedgerText(rootDir: string, runId: string): Promise<string | null> {
   try {
     return await readFile(join(rootDir, runId, 'state', 'ledger.jsonl'), 'utf8')
   } catch {
@@ -1190,7 +2303,7 @@ export function artifactLine(entry: GoalTreeReportEntry): string {
  * run-dir location).
  * @param rootDir - absolute path of `<repoRoot>/.rdd/goal-trees`.
  */
-async function readBridgeArchiveDir(rootDir: string, runId: string): Promise<string | null> {
+export async function readBridgeArchiveDir(rootDir: string, runId: string): Promise<string | null> {
   const bridge = await readJson(join(rootDir, runId, 'bridge.json'))
   const archiveRel = bridge === undefined ? null : str(bridge.archive_rel)
   if (archiveRel === null) return null

@@ -37,13 +37,16 @@ dsh plugin --profile web add .\dsh-rdd-explore.tgz
       config:
         provider: spawn
         registerMode: plugin
-        toolFilter:
-          allow: [read, read_image, glob, grep]
+        agentPreset: rdd-explore-worker
 ```
 
-`toolFilter.allow` 四读工具是刻意收紧的 worker 最小权限（`registerMode: plugin` 下落盘与注册由插件可信代码完成，worker 无需写工具）。**无论经哪条路径装载（bundle patch / 手写 profile patch / preset 派遣），都请携带同样的 `toolFilter.allow`**——用户 profile patch 可按 id `rdd-explore` 覆盖整行配置。
+worker 的最小权限由内置只读 Agent Preset `rdd-explore-worker` 承载：`@deepseek-ai/dsh-persona`（worker 角色）+ `@deepseek-ai/dsh-tool-fs`（`write`/`edit`/`applyPatch` 关闭，只剩 `read`/`read_image`）+ `@deepseek-ai/dsh-tool-fs-search`（`glob`/`grep`）。插件装载时注册该 preset（部署若已声明同 id 则以部署定义为准），`registerMode: plugin` 下落盘与注册由插件可信代码完成，worker 无需写工具。dsh 0.2.x 起子 agent 的 persona 与工具只能来自 preset（`tool-subagent` 的 `persona`/`toolFilter` 已移除），所以 0.1.x 的 `toolFilter.allow` 键不再存在；要改 worker 组合请把自己的 preset id 填进 `agentPreset`。用户 profile patch 可按 id `rdd-explore` 覆盖整行配置。
 
-注意：Web profile 中工具行属于 agent preset 层——preset 侧的挂载见 codeRDD `dsh/presets/rdd-*/`；本 bundle patch 插入的是宿主层工具行，两种形态语义一致。
+**worker 不会递归派遣**：preset 的 `plugins` 是叠加在宿主层之上的，所以 worker 也能看到宿主挂载的 `rdd_explore` 本身；而派遣 prompt 内嵌的协议里写着调用方侧的"第一步始终是 search 检索"，worker 照做就会再派遣一个 worker（缓存此时必然未命中），形成层层等待的嵌套链。插件用两层约束封死：① 无条件注册的 `tools/pre-execute` 钩子拒绝「调用方 preset == `agentPreset` 且工具名 == `toolName`」的调用（装配层保证，拒绝消息告诉 worker 直接用 read/glob/grep 探索）；② 派遣 prompt 开头的 Scope rule 点名缓存工具，并声明调用方侧步骤不适用于 worker。
+
+**在 Web GUI 里看 worker 的工作情况**：worker 与 `subagent` 工具创建的子代理走同一条路径——spawn 本地子代理无论 `delivery` 是 `caller` 还是 `parent` 都写入父会话的 `subagent/catalog`。因此 dsh Web 的会话面板（标题栏开关打开的悬浮面板）「子智能体」分栏会实时列出它：行标签即派遣 label（`rdd-explore: <query 前 60 字>`），运行中有状态点与用时/token，悬停出详情卡片；点行打开 worker 会话，行尾按钮在右侧栏打开它的实时对话；面板隐藏且 worker 运行时，开关上显示蓝色圆点。
+
+注意：Web profile 中 `rdd_explore` 工具行属于 agent preset 层——preset 侧的挂载见 codeRDD `dsh/presets/rdd-*/`；本 bundle patch 插入的是宿主层工具行，两种形态语义一致。
 
 ## engine 协议文本如何解析（六级候选链）
 
@@ -78,8 +81,8 @@ rdd 项目零行为变化（②③④ 仍胜出）；标准环境靠 ⑤ 兜底�
 | `src/cache.ts` | 双层索引读写（hot.json/index.json）、SHA-256 时效校验、sweep/转正原语、注册入热区、合并读、`maintainCache` 周期维护（先清后转）、复合入口模块级锁、产物落盘（`slugifyKey`/`writeArtifacts`）、检索精度管线（config 读取 / recallers 协议 / RRF 融合 / Top-K 截断）与向量 sidecar 读写 |
 | `src/recallers/lexical.ts` | 词法召回器：F3 分词 + BM25 评分（F4） |
 | `src/recallers/vector.ts` | 向量召回器：F6 有效性过滤 + embedding API + 余弦门限 |
-| `src/dispatch.ts` | worker 派遣 prompt 构造（内嵌 exploration-guide 协议） |
-| `src/index.ts` | 插件主体：`name`/`inject`/`Config`/`apply` + `defineTool`（两分支调用协议）+ `resolveEngineRoot` 六级候选链 + 会话权限守卫 + 周期维护装配（`setInterval` + `ctx.effect` + `unref`，repoRoot 首次调用 pin 冻结） |
+| `src/dispatch.ts` | worker 派遣 prompt 构造（开头 Scope rule：worker 不得调用缓存工具/派遣；内嵌 exploration-guide 协议） |
+| `src/index.ts` | 插件主体：`name`/`inject`/`Config`/`apply` + `defineTool`（两分支调用协议）+ `resolveEngineRoot` 六级候选链 + 会话权限守卫 + worker 自调用守卫（`workerSelfCallReason`，`tools/pre-execute` 无条件拦截）+ 周期维护装配（`setInterval` + `ctx.effect` + `unref`，repoRoot 首次调用 pin 冻结） |
 | `cordis.patch.yml` | bundle patch 层：insert `rdd-explore` 插件行（含 toolFilter.allow 最小权限基线） |
 | `assets/rdd-engine/references/exploration-guide.md` | vendored 协议文本（构建时从 rdd-engine 同步，git 追踪可审计；候选 ⑤ 数据源） |
 | `assets/troubleshooting.md` | vendored 失败恢复 playbook（二级 reference）：调用前不进上下文，错误消息在失败时携带单行下一步 + 本文件指针；改错误分类时同步更新 |
@@ -88,6 +91,7 @@ rdd 项目零行为变化（②③④ 仍胜出）；标准环境靠 ⑤ 兜底�
 | `tests/search-ranking.mjs` | 检索精度回归：冻结公式 F1–F8 逐项断言 + PS/TS 双侧一致性（发现 `rdd-engine` 经 `RDD_ENGINE_ROOT` 时自动启用） |
 | `tests/engine-root.mjs` | engineRoot 候选链回归：①配置覆盖 ②③④项目布局 ⑤包内 vendored 兜底的次序与判据 |
 | `tests/policy-smoke.mjs` | 写白名单判定与 slug 派生的纯函数烟测 |
+| `tests/worker-guard.mjs` | worker 自调用守卫回归：`workerSelfCallReason` 的判定矩阵（worker/角色/无 preset 调用方 × 缓存工具/读工具/改名/外部 preset）+ 派遣 prompt 的 Scope rule 位置与措辞 |
 
 ## 索引格式契约（冻结，跨客户端共享）
 
@@ -122,8 +126,8 @@ rdd 项目零行为变化（②③④ 仍胜出）；标准环境靠 ⑤ 兜底�
 | `engineRoot` | 六级候选链 | 见上文「engine 协议文本如何解析」 |
 | `repoRoot` | 会话工作区向上最近 `.git` 祖先（非 git 回退 cwd） | `.rdd/` 属主；每次调用从会话 cwd 解析，不是宿主进程启动目录 |
 | `registerMode` | `plugin` | 见上文「registerMode 选择」 |
-| `persona` | — | per-child persona |
-| `toolFilter` | bundle 默认四读工具 | worker 工具裁剪；worker 模式需另加 `write` + shell |
+| `agentPreset` | `rdd-explore-worker` | worker 运行所用的 Agent Preset id（dsh 0.2.x：子 agent 的 persona/工具由 preset 组合）；指向自有 preset 即可改 worker 组合；`registerMode: worker` 必须指向带 `write` + shell 的 preset（内置 preset 只读，装载时拒绝该组合） |
+| `workerPersona` | 内置角色文本 | 内置 preset 的 `@deepseek-ai/dsh-persona` 前缀；`agentPreset` 指向外部 preset 时忽略 |
 | `forbiddenSkills` | — | 硬拒绝经 `skill` 工具加载的名字列表（`tools/pre-execute` 拦截） |
 | `writePrefixes` | — | 写白名单：`write`/`edit` 的 `file_path` 须命中其一前缀，否则硬拒绝 |
 | `sessionReadOnly` | — | 首次工具调用前种 `sandbox/mode: read-only` 事件；注意 base 的 permission-presets 在会话创建时即钉住模式的组合中不生效 |
@@ -135,13 +139,14 @@ rdd 项目零行为变化（②③④ 仍胜出）；标准环境靠 ⑤ 兜底�
 真相源在 codeRDD `dsh/dsh-rdd-explore/`（git 追踪）。构建管线：
 
 ```powershell
-node scripts\build-dsh-plugin.mjs           # 同步 vendored guide → DSH workspace 集成 → pnpm --filter build → npm pack → dist/plugin/ 双产物
+node scripts\build-dsh-plugin.mjs           # 同步 vendored guide → 生成 tsconfig.gen.json（paths 重定根到 DSH checkout）→ tsc → npm pack → dist/plugin/ 双产物
 node scripts\build-dsh-plugin.mjs --check   # CI：vendored 同步 + manifest/文件清单一致性校验
+$env:RDD_DSH_CHECKOUT = '<dsh checkout 根>'  # 可选：默认 ../dsh/deepseek-harness-master（0.2.x 目标树）；零 checkout 改动
 node tests\engine-root.mjs                  # （先 build）候选链回归
 ```
 
 - DSH checkout 的 `packages/local/rdd-explore` 是指向本目录的 junction（构建/联调镜像；dogfood 通道——`apps/cli` 的 `workspace:*` 依赖行不动）。junction 被 pnpm 拒收时构建脚本自动退化为目录同步。
-- 测试在 build 后运行：`node tests/maintenance.mjs`、`node tests/search-ranking.mjs`、`node tests/policy-smoke.mjs`、`node tests/engine-root.mjs`、`node tests/models.mjs`。
+- 测试在 build 后运行：`node tests/maintenance.mjs`、`node tests/search-ranking.mjs`、`node tests/policy-smoke.mjs`、`node tests/worker-guard.mjs`、`node tests/engine-root.mjs`、`node tests/models.mjs`。
 
 ## 已知限制
 

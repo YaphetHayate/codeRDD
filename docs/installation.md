@@ -39,10 +39,11 @@ powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Remove           # 卸
 ```
 
 - **插件装完需重启 profile**（重开 `dsh web` / 新会话），bundle 层在启动时组合；skills / presets 热生效无需重启
+- **首次安装会生成预设模型推荐映射**（`install-dsh-plugin.ps1` 组件安装器）：`~/.rdd/preset-models.json` **不存在时**写入一份——PM / CTO / PLANNER / AUDITOR → `deepseek/deepseek-v4-pro`（强），UX / DEV / QA / EVAL / PSE + 探索 worker → `deepseek/deepseek-v4-flash`（快）；**已存在绝不覆盖**（手改过的映射在升级 / 降级 / 重装中原样保留），安装输出会打印路径。该推荐值假定第一方 DeepSeek 路由：若本机部署不服务这些路由，自动拉起会按配置语义**明确报错而非静默跑默认**——按报错提示改文件即可（格式、项目级覆盖、`"default"` 回落、`fallback` 降级与排障见 [DSH 适配 · 预设默认模型](./dsh-integration.md#预设默认模型强快场景)）
 - **升级 / 卸载只动用户级落点**（`~\.rdd\engine`、`$DSH_HOME\skills` 与 `.agent-presets`、profile 依赖行），项目内 `.rdd/` 数据零触碰
 - **项目内旧数据兼容**：`task.json` v1、探索缓存（`.rdd/exploration/` 只读格式）、`goal-trees` 状态文件均向后兼容——用户级安装与其并存，互不改动
 - 组件级细节见各组件文档与 [dsh/dsh-rdd-explore/README.md](../dsh/dsh-rdd-explore/README.md)、[DSH 适配](./dsh-integration.md)
-- **可选：goal-tree 状态条插件**——仓库内还有第二个 DSH 插件 [dsh/rdd-goal-tree](../dsh/rdd-goal-tree/)（`@coderrdd/dsh-rdd-goal-tree`），把 goal-tree 运行状态渲染为 dsh 输入框上方的只读状态条。**独立构建与分发，不在一体化 release 三组件内**：`node scripts/build-dsh-goal-tree.mjs` 产出 `dist/plugin/dsh-rdd-goal-tree.tgz`，`dsh plugin --profile web add dsh-rdd-goal-tree.tgz` 安装，功能详见 [DSH 适配](./dsh-integration.md)
+- **可选：goal-tree 状态条插件**——仓库内还有第二个 DSH 插件 [dsh/rdd-goal-tree](../dsh/rdd-goal-tree/)（`@coderrdd/dsh-rdd-goal-tree`），把 goal-tree 运行状态渲染为 dsh 输入框上方的只读状态条，同时承载引擎交接的 `/rdd-api` 载体（`start-role` 的会话创建 / 徽章 / 投递；**预设默认模型的钉住只在该载体生效**，未安装时拉起输出会带"回显缺失"告警）。**独立构建与分发，不在一体化 release 三组件内**：`node scripts/build-dsh-goal-tree.mjs` 产出 `dist/plugin/dsh-rdd-goal-tree.tgz`，`dsh plugin --profile web add dsh-rdd-goal-tree.tgz` 安装，功能详见 [DSH 适配](./dsh-integration.md)
 
 ## 方式一：源码安装（推荐）
 

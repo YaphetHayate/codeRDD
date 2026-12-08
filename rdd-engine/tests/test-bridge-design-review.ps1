@@ -26,6 +26,13 @@
 #       derivation lands — in the review_mode chain it gets a fresh planned slot
 #       (mandatory review, no off value) and runs the SAME contract chain; a 缺键 run
 #       stays slot-less (byte-identical).
+#   DRW1-DRW3 wake-shape narrowing regression (alignment dimension-name defect): the
+#       production-default combo (shape=wake + review_mode new chain). alignment /
+#       internal_consistency blocking -> engine-derived fail + blocking (rework
+#       injection); change_map / completeness blocking -> deferred debt only (never
+#       fail). Pins $script:DebtBlockingDimensions to the contract enum names — the
+#       requirement_alignment typo made -notcontains miss every alignment finding and
+#       silently deferred it (the most important design-vs-requirement gap class).
 #   SG1-SG5 design-scope-gate (2026-10-25): default UX exclusion lands in bridge.json;
 #       single in-scope doc -> exempt count-based fast lane (basis in plan-log); kept>=2
 #       -> ready with the -ux doc OFF the authoritative docs face (submit contract only
@@ -211,6 +218,48 @@ function Write-ReviewFile { param([string]$ArchiveRel, [string]$StageId, [string
     Write-Utf8NoBom $abs ($file | ConvertTo-Json -Depth 6)
     Write-Utf8NoBom ($abs -replace '\.json$', '.md') "# 设计汇聚审查 — $ArchiveRel·$StageId`n`n镜像。`n"
     return $rel
+}
+
+# G5 判定域夹具（SG6b）：一个归档一条 UX 任务，交付物固定形状 + 可控 sidecar 组合，
+# 每个归档只消费一次 settle（settle 成功后节点终态，不可重复 settle）。
+function Start-UxRun { param([string]$Archive, [string]$RunId)
+    $arch = New-Archive $Archive '[{"title":"SG6b","requirement":"requirements/t1.md","currentOwners":["UX"],"designDocs":[{"path":"design/f-ux.md","status":"ready"}]}]'
+    $pf = Write-TestPlan (Join-Path $Work ($Archive + '-plan.json')) @(@{ id = 'S1'; tasks = @(1) })
+    $r = Invoke-Bridge @('-Command', 'promulgate', '-TaskJson', ($arch + '/task.json'), '-PlanFile', $pf, '-ReviewMode', 'subagent', '-NoPush')
+    if ($r.json.success -ne $true) { throw "promulgate failed ($Archive): $($r.raw)" }
+    return [string](Read-BridgeJson $RunId).tasks.'1'.stages.UX
+}
+
+function Write-UxDeliverables { param([string]$Archive, [string]$SidecarJson = '', [string]$OtherSidecarJson = '')
+    $archAbs = Join-Path $Work ('.rdd/changes/archive/' + $Archive)
+    Write-Utf8NoBom (Join-Path $archAbs 'design/f-ux.md') (@(
+        '# 设计附件 — SG6b', '',
+        '## 需求覆盖映射', '', '| 需求 ID | 定稿稿 |', '|---|---|', '| R1 | final.html |', '',
+        '## 1. 定稿产物索引与基底声明', '', '**基底声明**：真实截图（QA 渲染链）', '',
+        '## 7. 设计决策记录', '', '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+    ) -join "`n")
+    $mockups = Join-Path $archAbs 'design/mockups'
+    New-Item -ItemType Directory -Path $mockups -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $mockups 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
+    $fi = @{ archive = $Archive; note = 'test'; mockups = @(
+        @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' }
+    ) }
+    Write-Utf8NoBom (Join-Path $mockups 'final-index.json') ($fi | ConvertTo-Json -Depth 5)
+    if ($SidecarJson -ne '') { Write-Utf8NoBom (Join-Path $mockups 'final.html.gate.json') $SidecarJson }
+    if ($OtherSidecarJson -ne '') { Write-Utf8NoBom (Join-Path $mockups 'other.html.gate.json') $OtherSidecarJson }
+}
+
+function New-GateSidecarJson { param([string]$State, [string]$Verdict, [string]$Resolution = '')
+    $sc = [ordered]@{
+        '$schema' = 'ux-mockup-rule-gate-report'
+        file = 'design/mockups/final.html'
+        policy = @{ state = $State }
+        verdict = $Verdict
+        rounds = @(@{ round = 1; trigger = 'initial'; verdict = $Verdict })
+        rules = @(@{ id = 'gate/H-01'; verdict = $Verdict })
+        final = @{ verdict = $Verdict; resolution = $(if ($Resolution -eq '') { $null } else { $Resolution }) }
+    }
+    return ($sc | ConvertTo-Json -Depth 6)
 }
 
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
@@ -805,6 +854,175 @@ try {
     Write-Utf8NoBom $logPathSG5 (($newLinesSG5 -join "`n") + "`n")
     $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-sg-l5')
     Assert-True ($r.json.success -eq $true -and ($r.raw -match '疑弃置') -and ($r.raw -match '30 h without submit')) 'SG5 ready 僵滞 30h → status 警示（launcher 弃置先例的可见性修复）' ($r.raw)
+
+    # ================= SG6: design-map-ux-exempt + ux-deliverable-gate（1.5.0） =================
+    # UX settle：变更地图缺失不再拒（豁免，拒因不含 design_map gate）；v2 交付完备门接管——
+    # G1 附件必备段 / G2 定稿索引自洽（含死链）拒收级，G3 基底声明警示落 design_maps。
+    # CTO F1 拒收语义不变由 SG3 回归覆盖。
+    $archSG6 = New-Archive 'sg-l6' '[{"title":"SG6","requirement":"requirements/t1.md","currentOwners":["UX"],"designDocs":[{"path":"design/f-ux.md","status":"ready"}]}]'
+    # New-Archive 通用 fixture 无变更地图段也无 v2 必备段——豁免 + G1/G2 场景本体
+    $pfSG6 = Write-TestPlan (Join-Path $Work 'sg-l6-plan.json') @(@{ id = 'S1'; tasks = @(1) })
+    $r = Invoke-Bridge @('-Command', 'promulgate', '-TaskJson', ($archSG6 + '/task.json'), '-PlanFile', $pfSG6, '-ReviewMode', 'subagent', '-NoPush')
+    Assert-True ($r.json.success -eq $true) 'SG6 promulgate ok (UX task)' ($r.raw)
+    $b = Read-BridgeJson 'deliver-sg-l6'
+    $mapWarnSG6 = @($b.design_maps.'design/f-ux.md'.warnings) -join ' '
+    Assert-True ($mapWarnSG6 -notmatch '无「## 变更地图」段') 'SG6 豁免：-ux 文档无段不再触发 DESIGN_MAP_INVALID 契约警示' ($b | ConvertTo-Json -Depth 6)
+    Assert-True ($mapWarnSG6 -match 'UX_DELIVERABLE_WARN' -and $mapWarnSG6 -match '基底声明') 'SG6 G3 警示落 design_maps（附件无基底声明）' ($b | ConvertTo-Json -Depth 6)
+    $uxSG6 = [string]$b.tasks.'1'.stages.UX
+    Do-Deliver 'deliver-sg-l6' $uxSG6 'UX' @('.rdd/changes/archive/sg-l6/design/f-ux.md') | Out-Null
+    $r = Do-Settle 'deliver-sg-l6' $uxSG6
+    Assert-True ($r.json.success -eq $false -and [string]$r.json.error.code -eq 'SETTLE_EVIDENCE_REJECTED' -and ($r.raw -match 'ux_deliverable gate:') -and ($r.raw -match '缺附件必备段') -and ($r.raw -match 'final-index.json 缺失')) 'SG6 settle 拒：G1 缺必备段 + G2 缺定稿索引' ($r.raw)
+    Assert-True ($r.raw -notmatch 'design_map gate:') 'SG6 豁免生效：UX settle 拒因不含 design_map gate' ($r.raw)
+    # 修复第一步：写 v2 附件（必备段 + 基底声明）+ final-index 含死链条目 → G2 拦死链
+    $uxDocSG6 = Join-Path $Work '.rdd/changes/archive/sg-l6/design/f-ux.md'
+    Write-Utf8NoBom $uxDocSG6 (@(
+        '# 设计附件 — SG6', '',
+        '## 需求覆盖映射', '',
+        '| 需求 ID | 范围 | 定稿稿 |', '|---|---|---|', '| R1 | 全部 | final.html |', '',
+        '## 1. 定稿产物索引与基底声明', '',
+        '**基底声明**：真实截图（QA 渲染链）', '',
+        '## 7. 设计决策记录', '',
+        '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+    ) -join "`n")
+    $mockupsSG6 = Join-Path $Work '.rdd/changes/archive/sg-l6/design/mockups'
+    New-Item -ItemType Directory -Path $mockupsSG6 -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $mockupsSG6 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
+    $fiDeadSG6 = @{ archive = 'sg-l6'; note = 'test'; mockups = @(
+        @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' },
+        @{ file = 'design/mockups/DEADLINK.html'; requirement = '#2'; title = 'dead'; spec = 'design/f-ux.md'; status = '定稿' }
+    ) }
+    Write-Utf8NoBom (Join-Path $mockupsSG6 'final-index.json') ($fiDeadSG6 | ConvertTo-Json -Depth 5)
+    $r = Do-Settle 'deliver-sg-l6' $uxSG6
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '不在盘：design/mockups/DEADLINK\.html')) 'SG6 settle 拒：G2 死链条目被拦（交付即链接的机器保证）' ($r.raw)
+    # 修复第二步：去掉死链 → 通过（变更地图全程缺席）
+    $fiOkSG6 = @{ archive = 'sg-l6'; note = 'test'; mockups = @(
+        @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' }
+    ) }
+    Write-Utf8NoBom (Join-Path $mockupsSG6 'final-index.json') ($fiOkSG6 | ConvertTo-Json -Depth 5)
+    $r = Do-Settle 'deliver-sg-l6' $uxSG6
+    Assert-True ($r.json.success -eq $true) 'SG6 修复 final-index 后重 settle 通过（变更地图全程缺席）' ($r.raw)
+
+    # ===== SG6b: G5 规则门 sidecar 单向引用（只读结论，不复判规则） =====
+    # b1: on 态 sidecar 未裁决拒收 → settle 拒；用户接受（accepted）后 → settle 通过。
+    # 拒收不终结节点（仍 reported），故同一归档可连续两次 settle。
+    $nodeB1 = Start-UxRun 'sg-l6b' 'deliver-sg-l6b'
+    Write-UxDeliverables -Archive 'sg-l6b' -SidecarJson (New-GateSidecarJson -State 'on' -Verdict 'reject')
+    Do-Deliver 'deliver-sg-l6b' $nodeB1 'UX' @('.rdd/changes/archive/sg-l6b/design/f-ux.md') | Out-Null
+    $r = Do-Settle 'deliver-sg-l6b' $nodeB1
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '未裁决的规则门拒收') -and ($r.raw -match 'gate/H-01')) 'SG6b G5 拒：定稿带未裁决的规则门拒收（附规则 ID）' ($r.raw)
+    Write-UxDeliverables -Archive 'sg-l6b' -SidecarJson (New-GateSidecarJson -State 'on' -Verdict 'reject' -Resolution 'accepted')
+    $r = Do-Settle 'deliver-sg-l6b' $nodeB1
+    Assert-True ($r.json.success -eq $true) 'SG6b G5 放行：拒收已被用户接受（resolution=accepted）' ($r.raw)
+    # b2: off 态 sidecar → G5 静默（off / 未初始化零残留，判据 1）
+    $nodeB2 = Start-UxRun 'sg-l6c' 'deliver-sg-l6c'
+    Write-UxDeliverables -Archive 'sg-l6c' -SidecarJson (New-GateSidecarJson -State 'off' -Verdict 'reject')
+    Do-Deliver 'deliver-sg-l6c' $nodeB2 'UX' @('.rdd/changes/archive/sg-l6c/design/f-ux.md') | Out-Null
+    $r = Do-Settle 'deliver-sg-l6c' $nodeB2
+    Assert-True ($r.json.success -eq $true) 'SG6b G5 静默：off 态 sidecar 不触发（零残留判据 1）' ($r.raw)
+    # b3: 同目录存在 on 态 sidecar 而定稿条目无 sidecar → 拒（定稿稿未经规则门）
+    $nodeB3 = Start-UxRun 'sg-l6d' 'deliver-sg-l6d'
+    Write-UxDeliverables -Archive 'sg-l6d' -OtherSidecarJson (New-GateSidecarJson -State 'on' -Verdict 'pass')
+    Do-Deliver 'deliver-sg-l6d' $nodeB3 'UX' @('.rdd/changes/archive/sg-l6d/design/f-ux.md') | Out-Null
+    $r = Do-Settle 'deliver-sg-l6d' $nodeB3
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '未经规则门')) 'SG6b G5 拒：同目录有 on 态 sidecar 而定稿条目无 sidecar（定稿稿未经规则门）' ($r.raw)
+
+    # ================= DRW1..DRW3: wake 形态四判据收窄回归（alignment 错名缺陷） =================
+    # 缺陷：$script:DebtBlockingDimensions 曾把 alignment 写成 goal-tree-wake-model §5.2
+    # 的判据名 requirement_alignment——不是契约枚举 DesignReviewDims 的值，-notcontains
+    # 永不命中：审计员标 blocking 的 alignment（设计未对上需求）被系统性降级 deferred、
+    # 不翻 fail、不注入返工，直到 VERIFY 才暴露。本组用生产默认组合（shape=wake +
+    # review_mode 新链）端到端钉死收窄语义——既有套件对 promulgate 强制 legacy，wake
+    # 分支此前零覆盖。
+
+    # ---- DRW 夹具：wake 形状 + 新链单任务归档（CTO 交付 -> settle -> design_review ready） ----
+    function Start-DrwRun { param([string]$Archive, [string]$RunId, [string]$DesignDocs = '[{"path":"design/d1.md","status":"ready"}]', [string[]]$Refs = @())
+        $arch = New-Archive $Archive ('[{"title":"' + $Archive + '","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":' + $DesignDocs + '}]')
+        $pf = Write-TestPlan (Join-Path $Work ($Archive + '-plan.json')) @(@{ id = 'S1'; tasks = @(1) })
+        $r = Invoke-Bridge @('-Command', 'promulgate', '-TaskJson', ($arch + '/task.json'), '-PlanFile', $pf, '-NoPush', '-Shape', 'wake', '-ReviewMode', 'subagent', '-ReviewExcludeRoles', 'NONE')
+        if ($r.json.success -ne $true) { throw "DRW promulgate failed ($Archive): $($r.raw)" }
+        $b = Read-BridgeJson $RunId
+        $cto = [string]$b.tasks.'1'.stages.CTO
+        if (@($Refs).Count -eq 0) { $Refs = @(".rdd/changes/archive/$Archive/design/d1.md") }
+        Do-Deliver $RunId $cto 'CTO' $Refs | Out-Null
+        $r = Do-Settle $RunId $cto
+        if ($r.json.success -ne $true) { throw "DRW CTO settle failed ($Archive): $($r.raw)" }
+        $b = Read-BridgeJson $RunId
+        if ([string]$b.plan.stages[0].design_review.status -ne 'ready') { throw "DRW design_review not ready ($Archive): $($b.plan.stages[0].design_review | ConvertTo-Json -Depth 5 -Compress)" }
+        return @{ bridge = $b; cto = $cto }
+    }
+
+    function Write-DrwReview { param([string]$Archive, [string]$Verdict, [string[]]$Dims = @('alignment'), [string[]]$Docs = @('design/d1.md'))
+        $docEntries = @()
+        $i = 0
+        foreach ($rel in @($Docs)) {
+            $findings = @()
+            if ($Verdict -eq 'fail') {
+                $dim = 'alignment'
+                if (@($Dims).Count -gt $i) { $dim = [string]@($Dims)[$i] }
+                $findings += @{ severity = 'blocking'; dimension = $dim; item = "blocking $dim finding on $rel"; suggestion = '重产对齐后重报' }
+            }
+            $docEntries += @{ doc = $rel; verdict = $Verdict; findings = $findings }
+            $i++
+        }
+        $file = [ordered]@{
+            reviewed_at = '2026-10-06T09:00:00Z'; reviewer = 'auditor-delegated'; stage = 'S1'
+            docs = $docEntries
+            summary = @{ cross_design = @() }
+            production = @{ mode = 'subagent'; template = 'rdd-engine/references/review-input-template.md' }
+        }
+        $abs = Join-Path $Work (((".rdd/changes/archive/$Archive/review/design-review-S1.json")) -replace '/', '\')
+        $dir = Split-Path $abs -Parent
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        Write-Utf8NoBom $abs ($file | ConvertTo-Json -Depth 8)
+        Write-Utf8NoBom ($abs -replace '\.json$', '.md') "# 设计汇聚审查镜像 — DRW`n"
+    }
+
+    function Get-DrwDebt { param([string]$RunId)
+        $p = Join-Path $Work ('.rdd/goal-trees/' + $RunId + '/state/debt.json')
+        if (-not (Test-Path $p)) { return }
+        # 逐条发射（ConvertFrom-Json 的数组返回值被 return 时不展开——直接 return 会
+        # 得到嵌套数组，下游 Where-Object 全部失配）
+        foreach ($e in @(Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json)) { $e }
+    }
+    function Get-DrwLedger { param([string]$RunId)
+        $p = Join-Path $Work '.rdd/review-ledger.jsonl'
+        if (-not (Test-Path $p)) { return }
+        foreach ($ln in (Get-Content -LiteralPath $p -Encoding UTF8)) {
+            if ([string]::IsNullOrWhiteSpace($ln)) { continue }
+            try { $e = $ln | ConvertFrom-Json } catch { continue }
+            if ([string]$e.run_id -eq $RunId) { $e }
+        }
+    }
+
+    # ---- DRW1: alignment blocking 必须翻 fail（缺陷本体） ----
+    $null = Start-DrwRun 'drw-l1' 'deliver-drw-l1'
+    Write-DrwReview 'drw-l1' 'fail' @('alignment')
+    $r = Invoke-Bridge @('-Command', 'design-review', '-Action', 'submit', '-RunId', 'deliver-drw-l1', '-Stage', 'S1')
+    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.verdict -eq 'fail') 'DRW1 wake 形态 alignment blocking -> 引擎推导 fail（requirement_alignment 错名回归）' ($r.raw)
+    Assert-True (@($r.json.data.blocking | Where-Object { [string]$_.dimension -eq 'alignment' }).Count -eq 1) 'DRW1 alignment 条目在 blocking 清单（返工注入面）' ($r.raw)
+    $rolled1 = @($r.json.data.wave.rolled)
+    Assert-True ($rolled1.Count -eq 1 -and ([int]$rolled1[0].task_id -eq 1) -and ((@($rolled1[0].problems) -join ' ') -match '\[alignment\]')) 'DRW1 alignment blocking 随 fail 波注入重做指针' ($r.raw)
+    Assert-True (@(Get-DrwDebt 'deliver-drw-l1' | Where-Object { [string]$_.dimension -eq 'alignment' }).Count -eq 0) 'DRW1 alignment 不落 deferred 债务账本' ((Get-DrwDebt 'deliver-drw-l1') | ConvertTo-Json -Depth 5)
+    $ledger1 = @(Get-DrwLedger 'deliver-drw-l1' | Where-Object { [string]$_.kind -eq 'blocking' -and [string]$_.gap_type -eq 'alignment' })
+    Assert-True ($ledger1.Count -ge 1) 'DRW1 review-ledger blocking 条目 gap_type=alignment' (((Get-DrwLedger 'deliver-drw-l1') | ConvertTo-Json -Depth 5))
+
+    # ---- DRW2: change_map / completeness blocking 降级 deferred，不翻 fail ----
+    $null = Start-DrwRun 'drw-l2' 'deliver-drw-l2' '[{"path":"design/d1.md","status":"ready"},{"path":"design/d2.md","status":"ready"}]' @('.rdd/changes/archive/drw-l2/design/d1.md', '.rdd/changes/archive/drw-l2/design/d2.md')
+    Write-DrwReview 'drw-l2' 'fail' @('change_map', 'completeness') @('design/d1.md', 'design/d2.md')
+    $r = Invoke-Bridge @('-Command', 'design-review', '-Action', 'submit', '-RunId', 'deliver-drw-l2', '-Stage', 'S1')
+    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.verdict -eq 'pass') 'DRW2 wake 形态 change_map/completeness blocking 降级 deferred（不翻 fail，规范行为保持）' ($r.raw)
+    Assert-True (@($r.json.data.blocking).Count -eq 0 -and $null -eq $r.json.data.wave) 'DRW2 零 blocking 清单 / 零重做波' ($r.raw)
+    $debt2 = @(Get-DrwDebt 'deliver-drw-l2' | Where-Object { [string]$_.status -eq 'open' })
+    Assert-True (@($debt2 | Where-Object { [string]$_.dimension -eq 'change_map' }).Count -eq 1 -and @($debt2 | Where-Object { [string]$_.dimension -eq 'completeness' }).Count -eq 1) 'DRW2 change_map 与 completeness 均入 debt（open）' ($debt2 | ConvertTo-Json -Depth 5)
+    $bW2 = Read-BridgeJson 'deliver-drw-l2'
+    Assert-True ([string]$bW2.plan.stages[0].design_review.status -eq 'passed') 'DRW2 非四判据降级后状态机 passed' ($bW2.plan.stages[0].design_review | ConvertTo-Json -Depth 5)
+
+    # ---- DRW3: internal_consistency 既有语义保持（四判据硬打回） ----
+    $null = Start-DrwRun 'drw-l3' 'deliver-drw-l3'
+    Write-DrwReview 'drw-l3' 'fail' @('internal_consistency')
+    $r = Invoke-Bridge @('-Command', 'design-review', '-Action', 'submit', '-RunId', 'deliver-drw-l3', '-Stage', 'S1')
+    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.verdict -eq 'fail' -and @($r.json.data.blocking | Where-Object { [string]$_.dimension -eq 'internal_consistency' }).Count -eq 1) 'DRW3 wake 形态 internal_consistency blocking 仍翻 fail + 入 blocking（既有行为保持）' ($r.raw)
+    Assert-True (@(Get-DrwDebt 'deliver-drw-l3').Count -eq 0) 'DRW3 四判据不落债务账本' ((Get-DrwDebt 'deliver-drw-l3') | ConvertTo-Json -Depth 5)
 }
 finally {
     Pop-Location

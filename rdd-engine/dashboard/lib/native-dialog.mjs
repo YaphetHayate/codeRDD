@@ -1,8 +1,7 @@
 // Native Windows directory picker — a PowerShell FolderBrowserDialog child
 // process (CTO decision 1). Zero npm dependencies; the script is pure ASCII
-// and answers with one line of JSON on stdout, so console-codepage quirks and
-// CJK project paths never corrupt the channel (ConvertTo-Json escapes
-// non-ASCII). One picker at a time per server (single-flight, decision 8):
+// and answers with one line of UTF-8 JSON on stdout, including for CJK paths.
+// One picker at a time per server (single-flight, decision 8):
 // concurrent callers get "busy" instead of stacking dialogs. Lock release
 // converges in finish() which every exit path (close, error, timeout) reaches.
 import { spawn } from 'node:child_process'
@@ -12,12 +11,20 @@ const PICK_TIMEOUT_MS = 300000
 
 /** Inline picker script — ASCII only, single-line JSON protocol on stdout. */
 const PICKER_SCRIPT = [
+  "$ErrorActionPreference = 'Stop';",
+  '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false);',
   'Add-Type -AssemblyName System.Windows.Forms;',
-  "$d = New-Object System.Windows.Forms.FolderBrowserDialog;",
+  '$d = New-Object System.Windows.Forms.FolderBrowserDialog;',
+  '$owner = New-Object System.Windows.Forms.Form;',
+  'try {',
+  '$owner.ShowInTaskbar = $false; $owner.TopMost = $true; $owner.Opacity = 0;',
+  '$owner.Show(); $owner.Activate();',
   "$d.Description = 'Select the RDD project directory';",
-  'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK)',
-  " { Write-Output ('{\"status\":\"picked\",\"path\":' + (ConvertTo-Json -Compress -InputObject $d.SelectedPath) + '}') }",
-  'else { Write-Output "{\\"status\\":\\"canceled\\"}" }',
+  'if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK)',
+  "{ $result = @{status='picked'; path=$d.SelectedPath} }",
+  "else { $result = @{status='canceled'} };",
+  'ConvertTo-Json -Compress -InputObject $result',
+  '} finally { $d.Dispose(); $owner.Dispose() }',
 ].join(' ')
 
 /** Module-wide single-flight state: one dialog per process at a time. */
@@ -44,7 +51,7 @@ function busyOutcome() {
  */
 function runPicker(options, report) {
   const command = options.command ?? 'powershell.exe'
-  const args = options.args ?? ['-NoProfile', '-NonInteractive', '-STA', '-Command', PICKER_SCRIPT]
+  const args = options.args ?? ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(PICKER_SCRIPT, 'utf16le').toString('base64')]
   const timeoutMs = options.timeoutMs ?? PICK_TIMEOUT_MS
   const spawner = options.spawnImpl ?? spawn
   let isSettled = false
@@ -68,6 +75,7 @@ function runPicker(options, report) {
     finish({ status: 'failed', code: 'timeout', message: `等待目录选择超时（${Math.round(timeoutMs / 1000)} 秒），已终止本次选择。` })
     child.kill()
   }, timeoutMs)
+  child.stdout.setEncoding('utf8')
   child.stdout.on('data', (chunk) => {
     stdout += chunk
   })

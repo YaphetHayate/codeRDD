@@ -329,7 +329,12 @@ await pipeline(pendingNodes, [
 # 确认整合（reported → done）
 & "$rdd\scripts\goal-tree.cmd" -Command settle -RunId <id> -NodeId <nodeId> [-Note "<整合结论>"]
 
-# 终结（三终局；achieved 需 -AnchorNodeId 且该节点 done）
+# 结案签字（conclude-signoff 硬门：conclude 前必须有用户签字，见下节）
+& "$rdd\scripts\goal-tree.cmd" -Command signoff -RunId <id> -Action prepare                 # 取 digest + 8 位短码（呈用户）
+& "$rdd\scripts\goal-tree.cmd" -Command signoff -RunId <id> -Action sign -UserVerdict "<用户原话>" -Nonce <短码>
+& "$rdd\scripts\goal-tree.cmd" -Command signoff -RunId <id> -Action status                  # 查签字是否仍与当前内容一致
+
+# 终结（三终局；achieved 需 -AnchorNodeId 且该节点 done；三种 outcome 都需有效签字）
 & "$rdd\scripts\goal-tree.cmd" -Command conclude -RunId <id> -Outcome achieved -AnchorNodeId <nodeId> -Summary "<结案摘要>"
 & "$rdd\scripts\goal-tree.cmd" -Command conclude -RunId <id> -Outcome budget_exhausted -Summary "<诚实进展>"
 & "$rdd\scripts\goal-tree.cmd" -Command conclude -RunId <id> -Outcome space_exhausted -Summary "<...>"
@@ -355,6 +360,23 @@ await pipeline(pendingNodes, [
 `0` 成功（含回调被拒收但已降级记账：`accepted=false`）；`1` 校验/前置失败（usage）；`2` 运行或节点不存在；`3` 锁超时/状态损坏（read-back 失败、tree.json 与 .bak 均不可解析）。
 
 ---
+
+## 结案签字（conclude-signoff）
+
+`conclude` 是引擎**唯一不可逆终局**：`manifest.state=concluded` 之后没有任何 reopen（`resume` 只回 "Nothing to resume"），验收结论事后被用户推翻时，剩余路径只有"新建一棵树"或删除 run 目录重建（销毁审计）。因此 `conclude` 前置一道用户签字硬门：
+
+| 步骤 | 命令 | 说明 |
+|------|------|------|
+| ① 准备 | `signoff -Action prepare` | 打印内容摘要（binding）与 8 位短码；**不落盘** |
+| ② 呈用户 | — | 规划者把摘要与短码原样呈用户，明确问"是否同意结案"；**禁止代签/代拟用户原话** |
+| ③ 落签 | `signoff -Action sign -UserVerdict "<用户原话>" -Nonce <短码>` | 用户原话逐字记录；短码必须等于**当前**内容的短码（旧短码即拒，防"签了旧内容"） |
+| ④ 结案 | `conclude ...` | 校验签字存在、未消费、digest 与当前内容一致，通过后才翻转 manifest |
+
+**签字绑定内容**（canonical v1：run_id / scope / manifest.state / goal / 每个节点的 id·type·role·status·depends_on；桥接 run 另加 archive_rel、`tests/integration-acceptance.md` 整文件 sha256、验收状态、任务 `(id, lifecycle)` 表、阶段 `(id, 验收点状态, 设计审查状态)` 表）。签署后任何一项变化 → `SIGNOFF_STALE`，必须重新呈用户。一次签字只授权一次结案（成功后落 `consumed_at`）。
+
+**产物与错误码**：tree run 落 `<run>/state/signoff-conclude.json`；bridge run 落 `<归档>/signoff/conclude-<runId>.json`，并向归档决策账本追加 `kind=signoff`（decider=user）条目。错误码：`SIGNOFF_MISSING` / `SIGNOFF_VERDICT_MISSING` / `SIGNOFF_NONCE_MISMATCH` / `SIGNOFF_STALE` / `SIGNOFF_CONSUMED`；库缺失时 `SIGNOFF_LIB_UNAVAILABLE`（fail-closed，结案不放行）。
+
+> **信任边界（明示）**：签字是**同意记录与审计工件**，不是密码学证明——规划者与用户同机同权限，理论上可代写文本。此门保证的是"结案不会顺手发生、内容不会被悄悄调包、用户看到了什么有据可查"。需要不可伪造时，得换用户自持密钥（HMAC/GPG），不在本机制范围。
 
 ## 审计与保留
 

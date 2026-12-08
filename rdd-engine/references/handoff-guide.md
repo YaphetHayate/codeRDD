@@ -113,7 +113,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 | 命令 | 用途 | 输出 | `-TaskIndex` |
 |------|------|------|-------------|
-| `next` | 汇总 task.json 中各角色待处理任务 | 可流转角色、启动命令用法、各角色任务数 | 不支持 |
+| `next` | 汇总 task.json 中各角色待处理任务 | 可流转角色、启动命令用法、各角色任务数、**各角色阶段（`roles[].phases`）与同阶段并行组（`parallelGroups[]`）** | 不支持 |
 | `start` | 为指定角色生成启动引导和 handoff packet | skill 路径、启动 prompt、最小交接包 | 支持，>=0 时只筛选单条 |
 | `handoff` | 只生成指定角色的最小交接包 | JSON / Markdown handoff | 支持，>=0 时只筛选单条 |
 | `validate` | 校验指定角色是否有可处理任务 | archive/role、task/ignored/warning 计数 + warnings 全文 | 支持，>=0 时只校验单条 |

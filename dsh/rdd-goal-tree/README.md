@@ -2,10 +2,12 @@
 
 独立的 **DSH Profile Bundle**：把 rdd-engine 的 goal-tree 运行状态做成输入框上方的**只读状态条**（`conversation.input.dock` 插槽，order 30，排在 todo/goal/queue 之后）。双半边：
 
-- **宿主半边**（exports `.`，经 `cordis.patch.yml` 插入插件行）：`inject ['webServer']`，注册 `GET /rdd-goal-tree/runs?cwd=<会话工作区>`；按 dsh 的项目根规则（向上找 `.git`）定位仓库，纯文件读取聚合 `.rdd/goal-trees/<run-id>/{manifest.json, state/tree.json, state/round-log.jsonl}`。
+- **宿主半边**（exports `.`，经 `cordis.patch.yml` 插入插件行）：`inject ['webServer']`，注册 `GET /rdd-goal-tree/runs?cwd=<会话工作区>` 与 `GET /rdd-goal-tree/node?cwd=&run=&node=`（单节点详情，v0.12.0）；按 dsh 的项目根规则（向上找 `.git`）定位仓库，纯文件读取聚合 `.rdd/goal-trees/<run-id>/{manifest.json, state/tree.json, state/round-log.jsonl}`。
 - **浏览器半边**（exports `./client`，经 package.json `dsh.client: {platform:'web'}` 进 boot graph，浏览器从 `/plugins/@coderrdd/dsh-rdd-goal-tree/client.js` 加载）：`ctx.slots.inject('conversation.input.dock')` 注册 `GoalTreeDock`；`useSessions` 取当前会话 cwd，fetch 轮询（15s + 可见性恢复），渲染运行徽章、轮次 x/y、节点预算、状态计数与可展开的节点树。
 
 **只读边界**：不触碰 goal-tree 的任何写原语（锁/账本/审计由规划者会话的 CLI 独占）；无 run、加载中、cwd 缺失一律渲染空。`@deepseek-ai/*` 导入中仅 `@deepseek-ai/dsh-llm`（`createUserMessage`）与 `@deepseek-ai/dsh-agent`（agents 注册表服务）是运行时依赖，其余 type-only——两者均为 DSH 核心包，经 profile 的 hoisted store 解析。
+
+**大树收敛（始终可达）**：条带卡片限高 `max(260px, 100vh − 200px)`，树体/桥接内容在卡内独立滚动；树工具条（census + 全部收起/展开）在滚动区 `position:sticky` 吸顶，条带头部（收起整树开关）作为卡内固定行——无论树多大、滚到哪，「收起」控制都可见可点。`全部收起` 会真正收起每个分支（此前的 cycle-leftover 兜底会把被折叠子树当成孤儿重新渲染，已修）。
 
 ## Worker 结构化文档行（v0.4.0，node-doc-links）
 
@@ -37,6 +39,31 @@ Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可�
 3. **L3 载荷瘦身**：`/runs` 默认只返回摘要——run 级标量全保留（state/census/budget/updatedAt），节点只带 census 字段（`id/title/type/status/claimedBy/claimSessionId/blockedBy/parent/depth`，视图门控与树列表所需），重字段（task 全文/docs/verdict/confidence）仅「有**活跃** claim 会话的 run」（claim 副车会话在 agents 注册表存活——worker 视图要渲染；历史 claim/死会话的 run 一律 slim）或 `?run=<runId>` 详情表单返回；响应加 `detail: true|false` 标记。**老客户端仍可用**（所读字段全在，slim 节点只是树列表 tooltip 退化到标题）；新客户端对展开的 slim run 经 `&run=` 回填详情（`useRunDetail`，按 runId 校验防串树——旧宿主应答全量列表时安全降级）。
 
 构建环境修复（挂账⑤）：包内 devDependencies 固定 `typescript@5.9.3` + `@types/node`（此前检出链回退到 DSH checkout 的 tsc 6.x，报 `baseUrl` 弃用），host tsconfig 加 `"types": ["node"]`。
+
+## 空白血统会话残留清理（v0.11.0，stale-blank-lineage）
+
+事故（2026-11-27）：DEV 会话做 "anchoring check" 探针时经 `/rdd-api session.create` 在**真实工作区**创建了一个带 `parentSessionId` 的会话，断言完头部就没再管——不发提示词、不归档。2.5 小时后用户在该工作区点「新会话」，dsh 的 `createInWorkspace` 把"工作区内第一个符合条件的空白成员"当作新草稿复用了它（Host 的 `reusable` 只查归档与成员关系，不看血统也不看标题），于是用户的新对话被写进这个探针会话：侧栏按 `header.parentSession` 把它折到那个旧 CTO 会话下面，标题沿用探针钉住的 "[DEV probe - safe to delete] …"。复用规则属于宿主，插件改不了；插件能做的是**不让工作区里留下可被收编的残留**。两件事：
+
+1. **`session.archive`**（`/rdd-api`，`{sessionId, stopActivity?}`）：复刻宿主的归档动作（`workspaceController.archiveSession`），行离开复用候选集与侧栏，仍可取消归档恢复。宿主的拒绝保留稳定错误码（`workspace/session-active`、`session/not-found`）与 details 透传，不再折叠成 `internal`；探针、引擎与运维都走这一个口子收尾。
+2. **残留清扫器**（`src/sweeper.ts`，默认开启，每 60s 一轮）：把血统存储（`rdd-lineage.json`）里记录时间超过 `staleBlankLineageMinutes`（默认 30）的会话逐个判定，**只归档从未被触碰的空白会话**——日志里没有 `turn/start`（指针从未投递），也没有任何复开标记（`session/end-seed` 是宿主首次重开存储会话时盖的章，「新会话」收编也算；`agent-preset/selected` 是收编或切换 preset 时盖的章）。用户借「新会话」有意进入的空白会话因此必然带章、永不被归档；泄漏的探针两者皆无。每个会话的日志在一个 Host 生命周期内最多读一次（判定即定案）：已提示/已打开/已归档/日志已消失的行定案不动；宿主拒绝归档（仍在跑、id 未知）定案并告警；裸失败（I/O）下一轮重试。归档一律经宿主动作，与 GUI 归档完全同义。
+
+探针纪律：在真实工作区做 `session.create` 探针，收尾必须 `session.archive`（或改用临时 cwd，像 bridge-wake-test 那批探针一样）；`start-role` 的 `prompt-failed` 路径现在会明示该会话仍是空白成员——「新会话」会直接复用它，这也正是重新打开它手动粘贴的最快方式；不打算投递就归档，否则清扫器会在阈值后归档从未被打开的它。
+
+## 节点详情浮窗（v0.12.0，node-detail-float）
+
+条带里每个节点行 / 阶段槽 / 孤儿行 / goal 根行都可点（Enter / Space 同义）→ 在 DSH **浮动面板**（sidebar-right 的 `float` destination）打开该节点的只读详情；再次点同一节点是 reveal（地址即 content id），不叠第二个窗。浮窗内容：身份带（id / 角色 / 阶段 / run / 执行会话）、吸顶判决条（verdict / confidence / 裁定时间）、执行轨迹（账本 report 行 + redo/reset/rotate/sweep 审计行，按账本真实顺序）、裁定结论**原文**（不截断；pruned 节点展示剪枝理由）、产出与引用（主报告 + 引用 + 返工报告 + 任务需求/设计/视觉稿 chip；`exists=false` 渲染为不可点的「未产出」）。面板内只有两个动作：打开文档（沿用 `dsh-resource://file/session/<sid>/<path>` 通道）与跳转到认领会话（`ctx.uiWorkspace.openSession`；会话已结束 → 显式降级文案，无认领会话 → 无入口）。纯只读、无 run 切换器（run 跟随 dock 已选 run）；15s 轮询 + 导航 `revision` 跳变立即重取 + 可见性恢复。
+
+**地址契约**：`dsh-resource://rdd-goal-tree/node/<runId>/<nodeId>?title=<encodeURIComponent(节点标题)>`（`nodeDetailAddress` / `parseNodeDetailAddress`；run 合法字符 `[A-Za-z0-9._-]+`，nodeId `^n\d+$`，查询参数不参与校验）。
+
+**浮窗几何（D18）**：默认**右上角 460×600**（right 44 / top 64），按视口用 `nodeDetailRect()` 合法化（与 dockkit `legalFloatRect` 同语义：尺寸随视口封顶、原点夹进边界）；同一地址再次点击是 reveal，保留用户拖动/缩放后的矩形。DSH 的寻址打开 API 不带矩形，因此首次打开先入 dock 再 `sidebarRight.float(tabId, rect)` 移交浮动面板（同一批同步提交，不闪 dock 列；若该次打开令侧栏由收起变展开则恢复原态）。无 tab 清单（单元装配/桩 sidebar）时退回寻址 float（载体正确、默认尺寸）。
+
+**单实例与滚动**：一个会话只有一个节点详情浮窗——点另一个节点按 `replaceTab` 就地换内容（同面板、同矩形，不叠第二窗）。面板内容在窗内滚动：身份带与刷新页脚固定，判决条/时间线/裁定全文/产出区在 `flex:1;min-height:0;overflow-y:auto` 的正文区滚动，长结论（600+ 字）不溢出 460×600 边界、无横向溢出。
+
+**端点**：`GET /rdd-goal-tree/node?cwd=<工作区>&run=<runId>&node=<nodeId>` → `{repoRoot, runId, nodeId, node: GoalNodeDetailView | null}`。与 `/runs` 同前缀、同鉴权；仅 GET/HEAD；缺参 400；run/node 不存在 → `node:null`（浮窗空态，永不业务 4xx）。载荷：身份与 census 透传 + `claimedAt/reportedAt/settledAt/prunedAt` + `verdict/confidence` + `settledNote`（全文）+ `prunedReason` + `note` + `docs` + `latest` + `history[]`（report 行含 `summary/verification` 全文/`citations`（上限 64）/`reworkReports`/`nextSuggestion`/`validation`；audit 行含 `action/reason/from/fromSegment/toSegment`）。
+
+**客户端服务**：`inject` 由 `['slots','locale','sidebarRight']` 增 `'sidebarRightTabs'`（tab 类型注册）与 `'uiWorkspace'`（会话跳转）。载体两阶段注册：`sidebarRightTabs.register({id:'@coderrdd/dsh-rdd-goal-tree/node-detail', kind:'rdd-goal-tree-node', patterns:['dsh-resource://rdd-goal-tree/**'], canOpen, title})` + keyed `sidebar.right.pane.tab`（同一 id）。样式并入同一张注入样式表（`rdgt-` 命名空间、不依赖 `.rdgt-dock` 祖先）。
+
+**边界**：旧宿主无 `/node` → 浮窗显示「当前宿主不支持节点详情，请升级宿主或插件」；节点/字段缺失一律显式空态（不出现 `undefined` / `NaN`）；宿主半边新增的 `/node` 聚合零写、零新依赖；条带既有 `report` digest 的 160 字 / 8 chip 预算逐字节不变（详情另有全文与 64 chip 预算）。
 
 ## 会话绑定与视图（v0.3.0，按会话角色收敛）
 
@@ -85,6 +112,7 @@ dsh plugin --profile web remove @coderrdd/dsh-rdd-goal-tree   # 卸载
 | `repoRoot` | 按请求从 cwd 向上找 `.git` | 仓库根覆盖（一般不需要） |
 | `notifyPlanner` | `true` | Worker report 后向规划者会话投递回调消息 |
 | `scanIntervalMs` | `5000` | ledger 扫描周期（毫秒）；`<= 0` 关闭监视器 |
+| `staleBlankLineageMinutes` | `30` | 从未被提示、从未被打开的空白血统会话超过该分钟数后自动归档（残留清理）；`<= 0` 关闭清扫器，`session.archive` 不受影响 |
 
 ## 已知边界
 
@@ -95,6 +123,7 @@ dsh plugin --profile web remove @coderrdd/dsh-rdd-goal-tree   # 卸载
 - 集群/远程工作区未经测试：本插件假设宿主与仓库同机（本机单用户 GUI 语义）。
 - 会话绑定依赖**补丁后**的引擎脚本与新的认领/发起：旧 run（sidecar 缺失）退化为普通视图、无回调；Worker/规划者会话须与本插件同属一个 `dsh web` 进程（回调经该进程的 agents 注册表投递）。
 - 引擎脚本 `goal-tree.ps1` / `goal-tree-leaf.ps1` 为 UTF-8 **带 BOM**（`powershell.exe` 5.1 按 ANSI 读无 BOM 的含中文脚本会解析失败）——改动这两个文件务必保持 BOM。
+- 清扫器的边界：候选只来自本插件的血统存储（引擎经 `/rdd-api` 创建的全部角色会话），不经插件创建的空白会话不归它管；判定的是"从未被触碰"——用户经「新会话」收编过的空白即使一直没发提示词也视为用户草稿，永不归档；被归档的空白只能经侧栏「取消归档」或 `workspaces.unarchiveSession` 找回。
 
 ## 迁移说明（Manager→PLANNER 更名）
 

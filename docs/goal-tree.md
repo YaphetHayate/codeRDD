@@ -12,7 +12,7 @@ Plan-and-Execute 范式的树形编排：**规划者**把目标拆解为节点�
 
 | 面 | CLI | 使用者 | 命令 |
 |----|-----|--------|------|
-| 管理面 | `goal-tree.cmd` | 规划者会话 | `start` / `graft` / `prune` / `redo` / `settle` / `conclude` / `round-start` / `round-end` / `deps` / `status` / `resume` / `dispatch` |
+| 管理面 | `goal-tree.cmd` | 规划者会话 | `start` / `graft` / `prune` / `redo` / `settle` / `conclude` / `signoff` / `round-start` / `round-end` / `deps` / `status` / `resume` / `dispatch` |
 | 消费面 | `goal-tree-leaf.cmd` | Worker 子代理 | `next` / `claim` / `report` / `status`（字段白名单硬编码，物理上无法改树结构） |
 
 运行数据落 `.rdd/goal-trees/<run-id>/`（gitignore）：`manifest.json`（预算/终局/RefRoots）、`state/tree.json`（权威快照，写前 .bak + 写后 read-back）、`state/ledger.jsonl`（回写账本）、`state/claims/`（认领会话边车）、`.lock`（每 run 一把互斥锁，崩溃 60s 可接管）、`report/rounds/round-NN.md` + `final-report.md`。
@@ -54,7 +54,7 @@ Plan-and-Execute 范式的树形编排：**规划者**把目标拆解为节点�
 | `settle` | 唯一 task.json 前向流转通道：三重证据检查 → tree settle → flow set-route/complete → 下一阶段链头收敛 graft → 依赖驱动 auto-push |
 | `rollback` | 跨阶段回退：prune + 兄弟重嫁接 + set-route |
 | `replan` | 滚动计划修正唯一通道 |
-| `status` / `resume` / `conclude` / `lease` / `register-session` / `decide` / `escalate` | 观测 / 续跑 / 结案（+delivery-annex.md）/ 规划者租约 / 会话登记 / 裁定 / 升级 |
+| `status` / `resume` / `conclude` / `signoff` / `lease` / `register-session` / `decide` / `escalate` | 观测 / 续跑 / 结案（+delivery-annex.md，**须先经用户签字**）/ 结案签字（prepare/sign/status，内容绑定）/ 规划者租约 / 会话登记 / 裁定 / 升级 |
 
 ## DSH 状态条插件
 

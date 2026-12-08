@@ -1,7 +1,7 @@
 ﻿# repo-root location chain acceptance tests (git-optional engine)
 # Validates the frozen Resolve-RepoRoot mirror (five-level chain: env -> git ->
 # .git ancestor -> .rdd/install.json ancestor -> cwd) in three layers:
-#   1. mirror invariants   identical function text across the 10 data-plane
+#   1. mirror invariants   identical function text across the 12 data-plane
 #                          scripts + exactly one `git rev-parse` per script
 #   2. chain semantics     extracted function under controlled cwd / env / PATH
 #   3. end-to-end          rdd-flow / explore run under Windows PowerShell 5.1
@@ -13,6 +13,12 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+# dsh-injected DSH_SESSION_ID would make rdd-flow init print one extra lineage
+# registration line (session-group-root), polluting this suite's init stdout->JSON
+# parse. Clear it for determinism (same fixture convention as test-bridge-acceptance).
+Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+
+
 $ScriptsDir = Split-Path -Parent $PSScriptRoot | Join-Path -ChildPath 'scripts'
 $FlowPs1    = Join-Path $ScriptsDir 'rdd-flow.ps1'
 $ExplorePs1 = Join-Path $ScriptsDir 'explore.ps1'
@@ -21,7 +27,8 @@ $Work       = Join-Path $env:TEMP ('repo-root-test-' + [guid]::NewGuid().ToStrin
 $MirrorFiles = @(
     'rdd-flow.ps1', 'explore.ps1', 'explore-store.ps1', 'goal-tree.ps1',
     'goal-tree-leaf.ps1', 'delivery-bridge.ps1', 'start-role.ps1', 'sync-ux-subagents.ps1',
-    'tips.ps1', 'openspec-sync.ps1'
+    'tips.ps1', 'openspec-sync.ps1', 'ux-skill-policy.ps1', 'ux-skill-install.ps1',
+    'ux-mockup-rule-gate.ps1'
 )
 
 $Results = @()

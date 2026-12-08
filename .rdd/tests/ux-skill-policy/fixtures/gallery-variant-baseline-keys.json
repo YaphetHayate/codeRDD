@@ -1,0 +1,4 @@
+{
+  "note": "冻结基线（2026-12-07，需求 #1 DESIGN 段取样自 rdd-ux/references/mockup-generation.md 的 manifest.json variants schema 与 rdd-ux/templates/mockup-gallery.html 的实际消费键）。用途：off 态零残留回归锚——variants 键集只增不减、模板仍消费基线键。",
+  "keys": ["id", "name", "desc", "type", "src", "focus", "base"]
+}

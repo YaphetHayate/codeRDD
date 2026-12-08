@@ -106,6 +106,7 @@ description: >
 
 设计归档完成 → **必须**按 `rdd-engine/references/transition-guide.md` 上游协议 4 步硬流程执行交接（set-route 路由 → next → 推荐 → start/handoff）。
 第 3 步仍须用户确认目标角色；第 4 步调用 `start-role.cmd -Role <下游角色> -TaskId <n>`——脚本按 `RDD_RUNTIME` → `DSH_WEB_URL` → CLI 判据链自选后端（agent 不判断模式），dsh 下自动创建 preset 已绑定的会话并投递 B2 指针消息，不可达时报错并回退人工指引。
+**并行感知（R16）**：`next` 输出含 `parallelGroups`（同阶段可同时开始）时，按 `rdd-engine/references/transition-guide.md`「Step 2 —」「Step 3 —」并行分支呈报「阶段 X，可同时开始：…」并给「同时交全部 / 任选子集 / 逐个交」三选项由用户选——名单照抄 `next`，不自行推导、不替用户拉起未选角色。
 
 ## 执行（委托）
 

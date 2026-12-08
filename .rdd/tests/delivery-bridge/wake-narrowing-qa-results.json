@@ -1,0 +1,155 @@
+{
+    "verifier":  "wake-narrowing-qa-verify.ps1",
+    "archive":  "2026-12-08-design-review-wake-alignment-fix",
+    "ranAt":  "2026-12-08T15:44:02Z",
+    "target":  "rdd-engine/scripts/delivery-bridge.ps1::Get-DesignReviewVerdict",
+    "total":  24,
+    "passed":  24,
+    "failed":  0,
+    "results":  [
+                    {
+                        "detail":  "internal_consistency,cross_design,alignment",
+                        "ok":  true,
+                        "name":  "DebtBlockingDimensions 含 \u0027alignment\u0027（实得: internal_consistency,cross_design,alignment）",
+                        "id":  "A1"
+                    },
+                    {
+                        "detail":  "internal_consistency,cross_design,alignment",
+                        "ok":  true,
+                        "name":  "DebtBlockingDimensions 不含 \u0027requirement_alignment\u0027（实得: internal_consistency,cross_design,alignment）",
+                        "id":  "A2"
+                    },
+                    {
+                        "detail":  "枚举外元素: ；枚举: alignment,change_map,internal_consistency,completeness,cross_design",
+                        "ok":  true,
+                        "name":  "数组元素全部是 DesignReviewDims 契约枚举的子集（同类错名再犯仍可拦住）",
+                        "id":  "A3"
+                    },
+                    {
+                        "detail":  "",
+                        "ok":  true,
+                        "name":  "数组无重复元素",
+                        "id":  "A4"
+                    },
+                    {
+                        "detail":  "实得: alignment,change_map,completeness,cross_design,internal_consistency；期望: alignment,change_map,completeness,cross_design,internal_consistency",
+                        "ok":  true,
+                        "name":  "DesignReviewDims 契约枚举未被改动（需求边界：不改枚举）",
+                        "id":  "A5"
+                    },
+                    {
+                        "detail":  "缺陷参照数组: internal_consistency,cross_design,requirement_alignment,user_ruling,feasibility",
+                        "ok":  true,
+                        "name":  "负向对照：缺陷参照数组同时触发 A1 与 A2（探针检出力自证）",
+                        "id":  "A6"
+                    },
+                    {
+                        "detail":  "实得 verdict=fail",
+                        "ok":  true,
+                        "name":  "AC2: wake 下 alignment blocking → 引擎推导 verdict=fail",
+                        "id":  "B1"
+                    },
+                    {
+                        "detail":  "blocking={\"dimension\":\"alignment\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "AC2: alignment 条目在 blocking 清单（返工注入面）且带归属文档",
+                        "id":  "B2"
+                    },
+                    {
+                        "detail":  "deferred=",
+                        "ok":  true,
+                        "name":  "AC2: alignment 不落 deferred 清单",
+                        "id":  "B3"
+                    },
+                    {
+                        "detail":  "缺陷参照 verdict=pass deferred={\"dimension\":\"alignment\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "负向对照：缺陷参照对 F1 给出 pass + alignment 落 deferred（缺陷签名，探针检出力自证）",
+                        "id":  "B4"
+                    },
+                    {
+                        "detail":  "verdict=pass blocking=0 deferred={\"dimension\":\"change_map\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "AC3: wake 下 change_map blocking → 降级 deferred、不翻 fail、不入 blocking",
+                        "id":  "B5"
+                    },
+                    {
+                        "detail":  "verdict=pass blocking=0 deferred={\"dimension\":\"completeness\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "AC3: wake 下 completeness blocking → 降级 deferred、不翻 fail（规范行为保持）",
+                        "id":  "B6"
+                    },
+                    {
+                        "detail":  "verdict=fail blocking={\"dimension\":\"internal_consistency\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "AC4: wake 下 internal_consistency blocking → 仍翻 fail + 入 blocking（既有行为保持）",
+                        "id":  "B7"
+                    },
+                    {
+                        "detail":  "verdict=fail blocking={\"dimension\":\"alignment\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"} deferred=[{\"dimension\":\"change_map\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d2.md\",\"item\":\"样例发现\"},{\"dimension\":\"completeness\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d2.md\",\"item\":\"样例发现\"}]",
+                        "ok":  true,
+                        "name":  "收窄是逐维度而非逐文档：混装夹具下 alignment 入 blocking(1)、change_map/completeness 入 deferred(2)",
+                        "id":  "B8"
+                    },
+                    {
+                        "detail":  "verdict=fail blocking=[{\"dimension\":\"cross_design\",\"suggestion\":\"两文档对齐后重产\",\"doc\":\"design/d1.md\",\"item\":\"跨文档组合洞\"},{\"dimension\":\"cross_design\",\"suggestion\":\"两文档对齐后重产\",\"doc\":\"design/d2.md\",\"item\":\"跨文档组合洞\"}]",
+                        "ok":  true,
+                        "name":  "wake 下 summary.cross_design blocking 仍翻 fail 且按 involved_docs 展开为 2 条",
+                        "id":  "B9"
+                    },
+                    {
+                        "detail":  "verdict=pass",
+                        "ok":  true,
+                        "name":  "wake 下 doc verdict=fail 但零 blocking → 不采信声明值、推导 pass（声明通道被收编）",
+                        "id":  "B10"
+                    },
+                    {
+                        "detail":  "verdict=pass",
+                        "ok":  true,
+                        "name":  "advisory 发现永不翻 fail（wake）",
+                        "id":  "B11"
+                    },
+                    {
+                        "detail":  "差异夹具: ",
+                        "ok":  true,
+                        "name":  "八组夹具 legacy 输出与修复前实现逐字节一致（数组改名不触及 legacy 路径）",
+                        "id":  "C1"
+                    },
+                    {
+                        "detail":  "verdict=fail blocking={\"dimension\":\"change_map\",\"suggestion\":\"修正后重新提交\",\"doc\":\"design/d1.md\",\"item\":\"样例发现\"}",
+                        "ok":  true,
+                        "name":  "legacy 不收窄：change_map blocking 仍翻 fail 并入 blocking（与修复前一致）",
+                        "id":  "C2"
+                    },
+                    {
+                        "detail":  "verdict=fail",
+                        "ok":  true,
+                        "name":  "legacy 采信文档 verdict 声明：doc verdict=fail 且零 blocking → fail",
+                        "id":  "C3"
+                    },
+                    {
+                        "detail":  "verdict=fail",
+                        "ok":  true,
+                        "name":  "legacy 下 alignment blocking 同样翻 fail（不受本次收窄影响）",
+                        "id":  "C4"
+                    },
+                    {
+                        "detail":  "缺 -WakeShape 的调用点: ",
+                        "ok":  true,
+                        "name":  "Get-DesignReviewVerdict 全部调用点显式传 -WakeShape（共 3 处）",
+                        "id":  "D1"
+                    },
+                    {
+                        "detail":  "",
+                        "ok":  true,
+                        "name":  "无调用点把 -WakeShape 写死为 $false（否则收窄在生产路径永不生效）",
+                        "id":  "D2"
+                    },
+                    {
+                        "detail":  "",
+                        "ok":  true,
+                        "name":  "Test-WakeShapeBridge 判定：wake→true / legacy→false / 缺键→false / null→false",
+                        "id":  "D3"
+                    }
+                ]
+}

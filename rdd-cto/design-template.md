@@ -33,6 +33,10 @@ project-root/
 - **落盘时机**：xxx
 - **向后兼容**：xxx
 - **字段命名**：xxx
+- **关键交互时序**：（可选，仅在触发条件命中时保留；未命中删除此条）
+  ```mermaid
+  sequenceDiagram
+  ```
 
 > 对方案有疑问或需了解决策理由，请查阅附带产物 `*-decisions.md`。
 

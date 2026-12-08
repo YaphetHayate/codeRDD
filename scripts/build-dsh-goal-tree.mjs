@@ -4,6 +4,9 @@
  *
  * Pipeline (zero DSH-checkout mutation — types resolve through generated
  * tsconfig `paths` and a read-only @types/react junction):
+ *   0. sync the vendored preset-models parser (preset-default-model):
+ *      dsh/shared/preset-models.ts -> src/_vendor/preset-models.ts, the
+ *      byte-identical twin of dsh-rdd-explore's copy (build-dsh-plugin.mjs)
  *   1. ensure node_modules/@types/react (junction into the DSH checkout's
  *      pnpm store — build-time only, never packed)
  *   2. write tsconfig.gen.json / tsconfig.client.gen.json with every `paths`
@@ -17,9 +20,10 @@
  *   6. npm pack → dist/plugin/coderrdd-dsh-rdd-goal-tree-<version>.tgz
  *      copied to the fixed release name dist/plugin/dsh-rdd-goal-tree.tgz
  *
- * `--check` verifies the built artifacts' shapes without rebuilding.
+ * `--check` verifies the built artifacts' shapes without rebuilding, plus the
+ * vendored preset-models parser's byte-identity with its single source.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,6 +65,29 @@ function ensureReactTypes() {
   mkdirSync(dirname(linkPath), { recursive: true })
   symlinkSync(target, linkPath, 'junction')
   process.stdout.write(`[build] @types/react junction -> ${target}\n`)
+}
+
+/**
+ * Sync the vendored preset-models parser from its single source
+ * (preset-default-model): copy in build mode, byte-compare in --check mode so
+ * an edit made to the copy instead of `dsh/shared` fails CI instead of being
+ * silently overwritten by the next build.
+ */
+function syncPresetModels() {
+  const src = join(REPO_ROOT, 'dsh', 'shared', 'preset-models.ts')
+  const dst = join(PKG_DIR, 'src', '_vendor', 'preset-models.ts')
+  if (!existsSync(src)) throw new Error(`build-dsh-goal-tree: preset-models single source missing at ${src}`)
+  if (process.argv.includes('--check')) {
+    if (!existsSync(dst)) throw new Error(`build-dsh-goal-tree: vendored preset-models missing at ${dst} (run without --check to sync)`)
+    if (!readFileSync(src).equals(readFileSync(dst))) {
+      throw new Error(`build-dsh-goal-tree: vendored preset-models drifted from dsh/shared single source: ${dst} (edit the single source, then run without --check)`)
+    }
+    process.stdout.write('[check] vendored preset-models in sync with dsh/shared\n')
+    return
+  }
+  mkdirSync(join(PKG_DIR, 'src', '_vendor'), { recursive: true })
+  copyFileSync(src, dst)
+  process.stdout.write('[build] vendored preset-models synced from dsh/shared\n')
 }
 
 /** Run one tsc project build. */
@@ -160,7 +187,7 @@ function check() {
   const client = readFileSync(join(PKG_DIR, 'lib', 'client.js'), 'utf8')
   if (!client.startsWith('window.__ModuleLoader__.load({')) throw new Error('check: lib/client.js is not a module-loader registration')
   if (!client.includes(`\tid: "${PKG_ID}",`)) throw new Error('check: lib/client.js carries the wrong package id')
-  for (const file of ['lib/index.js', 'lib/goaltrees.js', 'lib/client.js']) {
+  for (const file of ['lib/index.js', 'lib/goaltrees.js', 'lib/client.js', 'lib/_vendor/preset-models.js']) {
     if (!existsSync(join(PKG_DIR, file))) throw new Error(`check: missing build artifact ${file}`)
   }
   const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8'))
@@ -171,8 +198,10 @@ function check() {
 }
 
 if (process.argv.includes('--check')) {
+  syncPresetModels()
   check()
 } else {
+  syncPresetModels()
   ensureReactTypes()
   writeGeneratedTsconfigs()
   runTsc('tsconfig.gen.json')

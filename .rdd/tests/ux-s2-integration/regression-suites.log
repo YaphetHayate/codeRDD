@@ -1,0 +1,11 @@
+﻿=== S2 集成验收回归：任务级三套件复跑（2026-12-08T13:27:23.7901723+08:00）===
+--- ux-skill-policy/ux-skill-policy-qa-verify.ps1 (exit=0) ---
+SUMMARY total=38 passed=38 failed=0 skipped=0
+SENTINEL total=4 failed=0
+RESULT: GREEN（无失败）
+--- ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1 (exit=0) ---
+RESULT: assert pass=39 fail=0 skip=0 tc=21 sentinel_fail=0
+--- ux-mockup-gate/ux-mockup-gate-qa-verify.ps1 (exit=0) ---
+SUMMARY total=23 passed=23 failed=0 skipped=0
+SENTINEL total=4 failed=0
+RESULT: GREEN（无失败）

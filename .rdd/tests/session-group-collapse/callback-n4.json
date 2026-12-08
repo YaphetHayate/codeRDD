@@ -1,0 +1,103 @@
+{
+  "node_id": "n4",
+  "verdict": "done",
+  "confidence": 0.86,
+  "summary": "QA 时机一（测试先行）完成：本需求独立设计 15 条用例（TC-013..TC-027，P0 6/P1 6/P2 3），复用 feature session-group-collapse（12→27 active），覆盖验收 1–8 与边界（-NoLineage、PLANNER -RunId、存量根不回修、注册表损坏 fail-soft）。先行落盘两层：引擎契约表 test-session-lineage.ps1 新增 T16–T26（T3 随行为更新），宿主侧栏探针 group-root-ownership-qa-verify.mjs。干跑：契约套件 73 passed / 0 failed / 8 skipped（exit 0），探针 1 passed / 0 failed / 9 skipped（exit 0）；skip 面 = 待 DEV 交付的新行为。先行态实证三缺陷：归档根 agentPreset=standard（非 PM）、无锚直交被最新归档根兜底（实测父=sess-late）、-NoArchive 立项父=规划者。",
+  "full_report": ".rdd/tests/session-group-collapse/test-design-report.md",
+  "citations": [
+    {
+      "ref": "rdd-engine/tests/test-session-lineage.ps1",
+      "locator": "T3 随行为更新（intake 顶层）；新增 T16–T26 先行契约（创建会话为根/接管流/4步回归/直交有锚无锚/未分组两态/三态叙述/存量根/续跑），skip 守卫 + stub 的 parent 回显与 drop-parent 模式"
+    },
+    {
+      "ref": ".rdd/tests/session-group-collapse/group-root-ownership-qa-verify.mjs",
+      "locator": "真实侧栏探针：header.parentSession/agentPreset + 注册表 + 插件 store + /rdd-lineage/list；根非 rdd-pm 时 skip 待交付"
+    },
+    {
+      "ref": ".rdd/tests/session-group-collapse/cases.json",
+      "locator": "功能用例库：session-group-collapse 27 active（既有 12 条零改动 + 本次 15 条 added）"
+    },
+    {
+      "ref": ".rdd/changes/archive/2026-12-07-dsh-session-grouping-and-parallel-handoff/tests/cases.json",
+      "locator": "归档增量：15 条 added（时点快照）"
+    },
+    {
+      "ref": ".rdd/tests/index.json",
+      "locator": "session-group-collapse 条目：activeCount 27 / lastUpdated 2026-12-07 / lastChange 2026-12-07-dsh-session-grouping-and-parallel-handoff；testCode 增列探针与引擎契约表"
+    },
+    {
+      "ref": ".rdd/tests/session-group-collapse/test-design-report.md",
+      "locator": "测试设计报告：覆盖矩阵、先行三约束、干跑证据、现行缺陷实证、先行契约口径、VERIFY 执行指引"
+    },
+    {
+      "ref": ".rdd/changes/archive/2026-12-07-dsh-session-grouping-and-parallel-handoff/decisions.jsonl",
+      "locator": "D6 checkpoint：用户确认复用 feature 与 R3/R6 两条先行契约口径"
+    }
+  ],
+  "next_suggestion": "IMPL 由 DEV 按需求 R3（需求根=创建该归档的 dsh 会话）与 R6（create 回显确认父链，缺失即报「本次会话未分组：<原因>」）落地，使契约表 8 个 skip 转 PASS；随后另建 VERIFY 节点：复跑 rdd-engine/tests/test-session-lineage.ps1（预期 81 passed / 0 skipped），并在修复后新建的归档/run 上以 SGR_ARCHIVE/SGR_RUN 跑真实侧栏探针——本归档受 R10 约束是存量错分组、不得作验收对象。",
+  "extras": {
+    "qa_phase": "timing-1-test-first",
+    "feature": "session-group-collapse",
+    "suite_entry": "powershell -NoProfile -ExecutionPolicy Bypass -File rdd-engine/tests/test-session-lineage.ps1；node .rdd/tests/session-group-collapse/group-root-ownership-qa-verify.mjs",
+    "verification": "干跑 2026-12-07：引擎契约套件 73 passed / 0 failed / 8 skipped，退出码 0（skip = T3/T16/T18/T20/T21/T22/T23/T24 待 DEV 交付的面）；真实侧栏探针 1 passed / 0 failed / 9 skipped，退出码 0（现行归档根 agentPreset=standard，非 rdd-pm）；node --check 探针通过；契约表文件 UTF-8 BOM 首三字节自检通过（PS5.1 无 BOM 会按 GBK 吞引号）；未写业务代码、未读 design/、未改需求文档、未执行 git 提交（时机一不适用）",
+    "case_counts": {
+      "added": 15,
+      "total_active": 27,
+      "priorities": { "P0": 6, "P1": 6, "P2": 3 },
+      "types": { "positive": 7, "negative": 1, "boundary": 4, "exception": 3 },
+      "by_acceptance": {
+        "AC-SGR-1": 5,
+        "AC-SGR-2": 2,
+        "AC-SGR-3": 1,
+        "AC-SGR-4": 1,
+        "AC-SGR-5": 2,
+        "AC-SGR-6": 3,
+        "AC-SGR-7": 1,
+        "AC-SGR-8": 1,
+        "AC-SGR-1, AC-SGR-2": 1
+      }
+    },
+    "pending_delivery_face": [
+      "T3 -NoArchive 立项 PM 为顶层行",
+      "T16 创建归档的会话为根 + bridge worker 同层",
+      "T18 PLANNER 接管与其 worker 挂 PM",
+      "T20 直交有锚归 PM 组",
+      "T21 直交无锚挂发起会话（不被最新归档兜底）",
+      "T22 无 DSH_SESSION_ID 显式未分组",
+      "T23 载体丢 parent 显式未分组",
+      "T24 三态叙述与侧栏一致"
+    ],
+    "contract_assumptions": [
+      "R3 机械落点：rdd-flow init 在 PM 会话内执行（注入 DSH_SESSION_ID）即登记为需求根，首个锚定交接不得改根（用户已确认，D6）",
+      "R6 机械落点：session.create 回显须确认父链（字段 parentSessionId）；缺失/不符即输出「本次会话未分组：<原因>」且不阻断（用户已确认，D6）。若 CTO 采不同回显字段，验证期按需求依据修正断言形态，不得弱化"
+    ],
+    "problems": [
+      {
+        "id": "R-1",
+        "severity": "P1",
+        "kind": "现行缺陷/验收对象",
+        "title": "归档根不是 PM 会话（first-dispatcher-wins）",
+        "detail": "本归档 .rdd/lineage.json 根 = session-8a6f1320…（agentPreset=standard，recordedBy=PLANNER handoff）；R10 下不回修，故真实侧栏验收必须落在修复后新建的归档上"
+      },
+      {
+        "id": "R-2",
+        "severity": "P1",
+        "kind": "现行缺陷",
+        "title": "无锚直交被「最新归档」兜底",
+        "detail": "T21 干跑实测 parent=sess-late（上一归档 sl-t7 的根），对应 R7；修复后应挂发起会话且注册表零写入"
+      },
+      {
+        "id": "R-3",
+        "severity": "P2",
+        "kind": "现行缺陷",
+        "title": "-NoArchive 立项 PM 挂规划者下",
+        "detail": "T3 干跑实测 parent=sess-planner，PM 从未成为组头（R1）"
+      }
+    ],
+    "discipline_notes": [
+      "未读 design/ 任何内容；功能归属与两条契约口径经用户确认并留痕 decisions.jsonl（D6）",
+      "测试绑行为面（create payload 的 parentSessionId / 注册表 / 输出叙述 / 真实 header），未绑实现形态；skip 守卫保证先行态 0 failed",
+      "写盘范围：引擎测试文件 + .rdd/tests/{feature}/ 用例库与探针 + 归档 tests/cases.json + 用例总览"
+    ]
+  }
+}

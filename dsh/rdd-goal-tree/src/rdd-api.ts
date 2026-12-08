@@ -10,15 +10,31 @@
  * caller keeps one code path and only its base URL changes.
  *
  * Published methods: `agentPreset.list`, `workspace.create`, `session.create`,
- * `session.rename`, `session.prompt`, and `session.setBadges` (which now writes
- * the plugin's badge store instead of a Session event). Anything else answers
- * 404, so this stays a narrow surface rather than a second gateway.
+ * `session.rename`, `session.prompt`, `session.setBadges` (which now writes
+ * the plugin's badge store instead of a Session event), and `session.archive`
+ * (residue cleanup, see ./sweeper.ts). Anything else answers 404, so this stays
+ * a narrow surface rather than a second gateway.
  *
  * `session.create` is the one method that does more than forward: a request
  * carrying `parentSessionId` is created through the host's own composition
  * sequence WITH that requirement identity in the Session header (see
  * {@link createLineageSession}), because the 0.2.x create request cannot carry
  * it while the sidebar still nests by `header.parentSession`.
+ *
+ * Preset default models (preset-default-model): a request that carries the
+ * machine-readable marker `modelPolicy: "preset-config"` — only the engine's
+ * `start-role` sends it, the GUI's manual New Session never reaches this
+ * surface — additionally resolves the preset's configured model from the two
+ * `preset-models.json` files (see ./_vendor/preset-models.ts) BEFORE anything
+ * is created, validates it against the host's live model catalog, and pins the
+ * new Session on it through `agents.create({ agentOptions })` plus
+ * `agent.model.select()` inside setup: effective before the first request,
+ * visible in the GUI's model chip, and never touching the deployment default
+ * (`agentDefaultModel.saveSelection` is the one path this surface does NOT
+ * use). A configured-but-unavailable model fails the call with an actionable
+ * error and creates nothing; an unconfigured preset keeps the byte-identical
+ * pre-feature path. The create value echoes `modelResolution` so the engine
+ * can print the effective model and its source.
  *
  * @module @coderrdd/dsh-rdd-goal-tree/rdd-api
  */
@@ -30,6 +46,18 @@ import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { readJsonBody, validateBadges, type BadgeStore } from './badges.js'
 import type { LineageStore } from './lineage.js'
+import {
+  PresetModelsError,
+  loadPresetModels,
+  projectPresetModelsFile,
+  resolvePresetModel,
+  userPresetModelsFile,
+  type ModelRoute,
+  type ModelResolution,
+} from './_vendor/preset-models.js'
+
+/** The only `modelPolicy` value this surface honors. */
+const PRESET_CONFIG_POLICY = 'preset-config'
 
 /** The controller subset this surface republishes (structural, so no package edge). */
 interface SessionControllerLike {
@@ -54,7 +82,7 @@ interface SessionControllerLike {
   ): Promise<unknown>
 }
 
-/** The workspace controller subset: resolve-or-create by path, plus manual order. */
+/** The workspace controller subset: resolve-or-create by path, manual order, and the archive set. */
 interface WorkspaceControllerLike {
   create(request: { readonly path: string }): Promise<{
     readonly workspace: { readonly workspaceId: string; readonly sessionIds?: readonly string[] }
@@ -64,6 +92,14 @@ interface WorkspaceControllerLike {
     readonly sessionId: string
     readonly beforeSessionId?: string
   }): Promise<unknown>
+  /**
+   * Add one Session to the registry-global archive set (the GUI's Archive
+   * action). Without `stopActivity` a Session with running work is refused
+   * as `workspace/session-active`; an unknown id answers `session/not-found`.
+   */
+  archiveSession(request: { readonly sessionId: string; readonly stopActivity?: boolean }): Promise<{
+    readonly archivedSessionIds: readonly string[]
+  }>
 }
 
 /** The session store subset: one created session's header directory. */
@@ -80,11 +116,26 @@ interface PresetRegistryLike {
   mount(agentCtx: Context, id?: string): Promise<unknown>
 }
 
+/** A model selection as this surface spells it (the host brands the effort; runtime is a string). */
+interface ModelSelectionLike {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
+/** The unpublished Agent subset setup may drive: record the Session's model choice (durable, default-safe). */
+interface AgentLike {
+  readonly model: {
+    select(selection: ModelSelectionLike): void
+  }
+}
+
 /**
  * The agent registry subset the host's own creation path drives. `meta` is the
  * durable Session metadata: `cwd`/`agentPreset` as the host writes them, plus
  * `parentSession` — the 0.1.x lineage field the host still stores and the
- * sidebar still nests by.
+ * sidebar still nests by. `setup` receives the unpublished Agent (the host's
+ * `AgentSetup` contract) so a pinned model can be recorded before publication.
  */
 interface AgentRegistryLike {
   create(options: {
@@ -95,7 +146,7 @@ interface AgentRegistryLike {
       readonly parentSession?: string
       readonly agentPreset?: string
     }
-    readonly setup: (agentCtx: Context) => void | Promise<void>
+    readonly setup: (agentCtx: Context, agent: AgentLike) => void | Promise<void>
   }): Promise<{ readonly agent: unknown }>
 }
 
@@ -117,6 +168,15 @@ interface AgentDefaultModelLike {
     readonly model: string
     readonly reasoningEffort?: string
   }
+}
+
+/**
+ * The LLM service subset that validates one route against the live model
+ * catalog (unregistered provider / unknown model / unsupported effort all
+ * reject) — the only availability oracle a pinned model is checked against.
+ */
+interface LlmLike {
+  resolveCallConfig(config: ModelRoute): Promise<unknown>
 }
 
 /** The filesystem service subset that canonicalizes a project directory. */
@@ -174,12 +234,19 @@ async function clusterRequirement(
   lineage: LineageStore,
   sessionId: string,
   root: string,
+  view?: { readonly workspace: { readonly workspaceId: string; readonly sessionIds?: readonly string[] } },
 ): Promise<void> {
-  const sessions = ctx.get('sessions') as SessionStoreLike | undefined
-  const cwd = sessions?.get(sessionId)?.header.cwd
-  if (cwd === undefined || cwd === '') return
-  const view = await workspaces.create({ path: cwd })
-  const order = view.workspace.sessionIds ?? []
+  // session-group-root: the create path resolves the workspace view once (to
+  // predict whether the host will honour the parent) and hands it over here,
+  // sparing a second idempotent `workspace.create` round-trip.
+  let resolved = view
+  if (resolved === undefined) {
+    const sessions = ctx.get('sessions') as SessionStoreLike | undefined
+    const cwd = sessions?.get(sessionId)?.header.cwd
+    if (cwd === undefined || cwd === '') return
+    resolved = await workspaces.create({ path: cwd })
+  }
+  const order = resolved.workspace.sessionIds ?? []
   const siblings = order.filter(id => id !== sessionId && lineage.rootOf(id) === root)
   let before: string | undefined
   if (siblings.length > 0) before = siblings[0]
@@ -189,68 +256,130 @@ async function clusterRequirement(
   }
   if (before === undefined || before === sessionId) return
   await workspaces.insertSessionBefore({
-    workspaceId: view.workspace.workspaceId,
+    workspaceId: resolved.workspace.workspaceId,
     sessionId,
     beforeSessionId: before,
   })
 }
 
-/** One creation request the engine sends: placement plus the requirement parent. */
+/**
+ * One creation request the engine sends: placement, the requirement parent
+ * when it has one, and the pinned model when the policy resolved one.
+ */
 interface LineageCreateRequest {
   readonly workspaceId?: string
   readonly cwd?: string
   readonly agentPreset?: string
-  /** The engine's resolved requirement root (never empty when this path runs). */
-  readonly parent: string
+  /** The engine's resolved requirement root; absent for top-level dispatch / -NoLineage. */
+  readonly parent?: string
+  /** A preset-configured, catalog-validated route to pin the Session on. */
+  readonly pinned?: ModelRoute
 }
 
-/** The `session.create` value: every creation path answers this same shape. */
+/** The `modelResolution` echo: what the policy decided, for the engine to print. */
+interface ModelResolutionValue {
+  readonly policy: typeof PRESET_CONFIG_POLICY
+  readonly preset: string
+  readonly outcome: ModelResolution['kind']
+  readonly provider?: string
+  readonly model?: string
+  readonly reasoningEffort?: string
+  /** `fallback` when the primary was rejected and the fallback served. */
+  readonly via?: 'primary' | 'fallback'
+  readonly primaryProvider?: string
+  readonly primaryModel?: string
+  /** Which file decided (`unconfigured` names no file). */
+  readonly source?: 'user' | 'project'
+  readonly sourcePath?: string
+}
+
+/**
+ * The `session.create` value: every creation path answers this same shape.
+ * `modelResolution` rides only on policy-marked requests; `warnings` only when
+ * the configuration files carried ignorable content — so an unmarked request
+ * answers exactly the pre-feature `{sessionId, agentPreset?}`.
+ */
 interface SessionCreateValue {
   readonly sessionId: string
   readonly agentPreset?: string
+  /**
+   * The accepted requirement parent (session-group-root): present ONLY when the
+   * host kept the link, so the engine's grouping narration can be decided from
+   * this echo instead of guessing from the carrier's base URL.
+   */
+  readonly parentSessionId?: string
+  /**
+   * Why a REQUESTED parent did not take effect: `parent-not-in-workspace` (the
+   * host's `nestByParent` will drop it) or `degraded: <reason>` (the identity
+   * path fell back to the host create, which cannot carry the field). Absent
+   * when no parent was requested.
+   */
+  readonly parentSessionDropped?: string
+  readonly modelResolution?: ModelResolutionValue
+  readonly warnings?: readonly string[]
 }
 
 /** Host-equivalent Agent composition: the preset identity plus its pre-publication setup. */
 interface AgentComposition {
   readonly agentPreset?: string
-  readonly setup: (agentCtx: Context) => void | Promise<void>
+  /** Receives the unpublished Agent (the host's `AgentSetup` contract) so a pinned model can be recorded. */
+  readonly setup: (agentCtx: Context, agent: AgentLike) => void | Promise<void>
 }
 
 /**
  * Compose one Agent the way the host creation path does: model selection
  * always, plus the resolved preset mount when a roster is mounted. Without a
  * roster the setup carries model selection only and names no preset — the same
- * branch the host takes.
+ * branch the host takes. With a pinned route the setup additionally records
+ * the choice on the unpublished Agent (`agent.model.select` — a Session
+ * `model/selection` event, never `agentDefaultModel.saveSelection`), so the
+ * first request resolves it and the GUI chip shows it.
  * @param ctx - host context carrying the preset roster.
  * @param presetId - requested preset, or undefined for the configured default.
+ * @param pinned - the route to pin, when the policy resolved one.
  * @returns the resolved preset identity and its setup callback.
  */
-async function composeAgent(ctx: Context, presetId: string | undefined): Promise<AgentComposition> {
+async function composeAgent(ctx: Context, presetId: string | undefined, pinned: ModelRoute | undefined): Promise<AgentComposition> {
+  const pin = (agent: AgentLike): void => {
+    if (pinned !== undefined) agent.model.select(pinned)
+  }
   const presets = ctx.get('agentPresets') as PresetRegistryLike | undefined
   if (presets === undefined) {
     return {
-      setup: (agentCtx) => {
+      setup: async (agentCtx, agent) => {
         installModelSelection(agentCtx)
+        pin(agent)
       },
     }
   }
   const resolvedId = (await presets.resolve(presetId)).id
   return {
     agentPreset: resolvedId,
-    setup: async (agentCtx) => {
+    setup: async (agentCtx, agent) => {
       installModelSelection(agentCtx)
       await presets.mount(agentCtx, resolvedId)
+      pin(agent)
     },
   }
 }
 
 /**
- * The default model selection as live getters, so a Session that records no
- * selection follows default changes (the host's own `agentOptions` contract).
+ * The Agent's route options. Unpinned: the default model selection as live
+ * getters, so a Session that records no selection follows default changes (the
+ * host's own `agentOptions` contract). Pinned: the validated route as plain
+ * values — the Session owns its model and no longer follows the default.
  * @param defaults - the default-model service, when this deployment mounts one.
+ * @param pinned - the route to pin, when the policy resolved one.
  * @returns the option object, or undefined to let the Agent keep its own.
  */
-function agentOptionsOf(defaults: AgentDefaultModelLike | undefined): unknown {
+function agentOptionsOf(defaults: AgentDefaultModelLike | undefined, pinned: ModelRoute | undefined): unknown {
+  if (pinned !== undefined) {
+    return {
+      provider: pinned.provider,
+      model: pinned.model,
+      ...pinned.reasoningEffort === undefined ? {} : { reasoningEffort: pinned.reasoningEffort },
+    }
+  }
   if (defaults === undefined) return undefined
   return {
     get provider() { return defaults.currentSelection().provider },
@@ -292,6 +421,7 @@ async function createHostSession(
   lineage: LineageStore,
   request: LineageCreateRequest,
   sessionId?: string,
+  droppedReason?: string,
 ): Promise<SessionCreateValue> {
   const created = await sessions.create({
     ...sessionId === undefined ? {} : { sessionId },
@@ -301,29 +431,64 @@ async function createHostSession(
   })
   // Display-layer only: the session exists and is usable whether or not the
   // requirement link lands (the policy this surface has always used).
-  try {
-    const root = lineage.record(created.sessionId, request.parent)
-    await clusterRequirement(ctx, workspaces, lineage, created.sessionId, root)
-  } catch {
-    // Cosmetic: losing the link costs the hover tag and the cluster, nothing else.
+  if (request.parent !== undefined) {
+    try {
+      const root = lineage.record(created.sessionId, request.parent)
+      await clusterRequirement(ctx, workspaces, lineage, created.sessionId, root)
+    } catch {
+      // Cosmetic: losing the link costs the hover tag and the cluster, nothing else.
+    }
   }
   return {
     sessionId: created.sessionId,
     ...created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset },
+    // session-group-root: a REQUESTED parent the host create cannot carry is
+    // echoed as dropped, so the engine reports "未分组" instead of claiming a
+    // group it did not get (R6/R8). No parent requested → no field at all.
+    ...request.parent === undefined || droppedReason === undefined ? {} : { parentSessionDropped: droppedReason },
   }
 }
 
 /**
- * Create one Session that CARRIES its requirement identity.
+ * The failure a pinned create answers instead of degrading: the host fallback
+ * cannot carry a model, so "created but on the deployment default" — exactly
+ * what R5 forbids — is the one outcome this path must never produce.
+ */
+function pinFailed(reason: string, request: LineageCreateRequest, cause?: unknown): PresetModelsError {
+  const pinned = request.pinned
+  return new PresetModelsError(
+    'preset-model-pin-failed',
+    `A model was pinned for preset "${request.agentPreset ?? '(default)'}" `
+      + `(provider "${pinned?.provider}" model "${pinned?.model}") but the session could not be created through the plugin path `
+      + `(${reason}${cause === undefined ? '' : `: ${cause instanceof Error ? cause.message : String(cause)}`}). `
+      + 'The host fallback would have dropped the pinned model, so NO session was created. '
+      + 'Fix the cause above and re-run the handoff, or set the preset\'s entry to "default" in preset-models.json.',
+    {
+      preset: request.agentPreset,
+      provider: pinned?.provider,
+      model: pinned?.model,
+      reason,
+    },
+  )
+}
+
+/**
+ * Create one Session THROUGH the plugin's own composition path: the host's
+ * creation sequence reproduced (workspace resolution, preset composition,
+ * canonical cwd, `ctx.agents.create`, workspace attach) with the additions the
+ * host's create request cannot carry — `meta.parentSession` for a requirement
+ * identity (the sidebar nests by exactly that field: `nestByParent` reads
+ * `parentId ?? parentSessionId`) and the pinned model for a policy-marked
+ * request.
  *
- * The 0.2.x host `session.create` accepts no parent field and its create path
- * never writes `header.parentSession`, while the sidebar still nests by exactly
- * that field (`nestByParent` reads `parentId ?? parentSessionId`). So this
- * path reproduces the host's own creation sequence — workspace resolution,
- * preset composition, canonical cwd, `ctx.agents.create`, workspace attach —
- * with the single addition of `meta.parentSession`; the host then renders the
- * chevron, the indent, the collapse memory and the ordering-independence with
- * no client change.
+ * Two entry shapes share this one path:
+ *   - a requirement parent (lineage): recorded verbatim in the header and the
+ *     lineage store; a failure before the Session exists DEGRADES to the host
+ *     create under the same identity (the row lands ungrouped, never lost);
+ *   - no parent but a pinned model: the host create has no model parameter, so
+ *     the plugin path is the only way to pin — and with a model at stake NO
+ *     degradation is allowed (it would silently run the default, R5), so every
+ *     degraded branch throws {@link pinFailed} instead.
  *
  * The copy is deliberately narrow: the fallback on `agents.create` failure and
  * the equivalence nail in the smoke suite are what keep it from drifting away
@@ -333,7 +498,7 @@ async function createHostSession(
  * @param sessions - the host session controller (fallback path).
  * @param workspaces - the host workspace controller (fallback/cluster path).
  * @param lineage - the requirement-link store.
- * @param request - the engine's creation request plus its resolved parent.
+ * @param request - the engine's creation request: placement, optional parent, optional pinned route.
  * @returns the response value, always shaped like the host's own.
  */
 async function createLineageSession(
@@ -343,11 +508,13 @@ async function createLineageSession(
   lineage: LineageStore,
   request: LineageCreateRequest,
 ): Promise<SessionCreateValue> {
-  const degrade = (reason: string, mintedSessionId?: string): Promise<SessionCreateValue> => {
+  const pinned = request.pinned
+  const degrade = (reason: string, mintedSessionId?: string, cause?: unknown): Promise<SessionCreateValue> => {
+    if (pinned !== undefined) throw pinFailed(reason, request, cause)
     // One line, never silent: "the handoff ran but the row is not grouped" has
     // to be diagnosable from the host log (design D5).
     ctx.logger.warn(`rdd-goal-tree: lineage session.create degraded (${reason}) — the handoff proceeds without the sidebar group`)
-    return createHostSession(ctx, sessions, workspaces, lineage, request, mintedSessionId)
+    return createHostSession(ctx, sessions, workspaces, lineage, request, mintedSessionId, `degraded: ${reason}`)
   }
 
   // `workspaceId ⊕ cwd`: the host rejects both and resolves the rest itself.
@@ -370,38 +537,60 @@ async function createLineageSession(
   const agents = ctx.get('agents') as AgentRegistryLike | undefined
   if (agents === undefined) return degrade('no agent registry mounted')
 
+  // Requirement grouping evidence (session-group-root, the third R6 cause): the
+  // host's `nestByParent` only nests a row under a parent that is a member of
+  // the SAME workspace. Predict that with ONE workspace view before anything is
+  // created (the same view the cluster hint below reuses), so a parent the host
+  // will drop is echoed as `parentSessionDropped` instead of silently reading as
+  // grouped. A view the host cannot answer leaves the prediction optimistic —
+  // exactly the pre-change behaviour, so nothing regresses.
+  let parentDropped: string | undefined
+  let workspaceView: { readonly workspace: { readonly workspaceId: string; readonly sessionIds?: readonly string[] } } | undefined
+  if (request.parent !== undefined) {
+    try {
+      workspaceView = await workspaces.create({ path: cwd })
+      const members = workspaceView.workspace.sessionIds
+      if (members !== undefined && !members.includes(request.parent)) parentDropped = 'parent-not-in-workspace'
+    } catch {
+      // No member set to read: keep the optimistic answer.
+    }
+  }
+
   // Preset errors stay errors (the host create fails on them too), so compose
   // before touching the store or the filesystem.
-  const composition = await composeAgent(ctx, request.agentPreset)
-  // Mint first: the parent is baked into the header at creation time, so the
-  // folded root has to be known before anything is written.
+  const composition = await composeAgent(ctx, request.agentPreset, pinned)
   const sessionId = `session-${randomUUID()}`
-  let root: string
-  try {
-    // The engine's requirement parent is stored verbatim and is exactly what the
-    // header records below, so the hover tag and the group head name one session.
-    // No folding: an archive's root session is often created from the previous
-    // requirement's session, and folding it would merge two requirements into a
-    // single sidebar group (2026-11-27 ruling on design D4).
-    root = lineage.record(sessionId, request.parent)
-  } catch (error) {
-    return degrade(`lineage store unavailable: ${error instanceof Error ? error.message : String(error)}`)
+  // Mint first: the parent is baked into the header at creation time, so the
+  // recorded root has to be known before anything is written.
+  let root: string | undefined
+  if (request.parent !== undefined) {
+    try {
+      // The engine's requirement parent is stored verbatim and is exactly what the
+      // header records below, so the hover tag and the group head name one session.
+      // No folding: an archive's root session is often created from the previous
+      // requirement's session, and folding it would merge two requirements into a
+      // single sidebar group (2026-11-27 ruling on design D4).
+      root = lineage.record(sessionId, request.parent)
+    } catch (error) {
+      return degrade(`lineage store unavailable: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
   try {
     await mkdir(cwd, { recursive: true })
   } catch (error) {
+    if (pinned !== undefined) throw pinFailed(`failed to ensure project directory "${cwd}"`, request, error)
     throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
   }
   const canonical = await canonicalCwd(ctx, cwd)
   try {
     await agents.create({
       sessionId,
-      agentOptions: agentOptionsOf(ctx.get('agentDefaultModel') as AgentDefaultModelLike | undefined),
-      // The ONE difference from the host path: the requirement identity.
+      agentOptions: agentOptionsOf(ctx.get('agentDefaultModel') as AgentDefaultModelLike | undefined, pinned),
       meta: {
         cwd: canonical,
         ...composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset },
-        parentSession: root,
+        // The ONE difference from the host path: the requirement identity.
+        ...root === undefined ? {} : { parentSession: root },
       },
       setup: composition.setup,
     })
@@ -410,21 +599,107 @@ async function createLineageSession(
     // path under the SAME identity is a clean retry. The attach below is not in
     // this envelope: there the Session already exists and a retry would create
     // a second one (the host's own semantics).
-    return degrade(`agents.create failed: ${error instanceof Error ? error.message : String(error)}`, sessionId)
+    return degrade(`agents.create failed: ${error instanceof Error ? error.message : String(error)}`, sessionId, error)
   }
   if (workspace !== undefined) {
     // Same action, same semantics, no fallback: the host reports
     // `session/workspace-attach-failed` here too.
     await workspace.attachSession(sessionId)
   }
-  try {
-    await clusterRequirement(ctx, workspaces, lineage, sessionId, root)
-  } catch {
-    // Cosmetic, exactly as on the host path.
+  if (root !== undefined) {
+    try {
+      await clusterRequirement(ctx, workspaces, lineage, sessionId, root, workspaceView)
+    } catch {
+      // Cosmetic, exactly as on the host path.
+    }
   }
   return {
     sessionId,
     ...composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset },
+    // The echo the engine decides its narration from: an accepted parent, or
+    // the reason the host will not nest it (never both).
+    ...parentDropped === undefined ? {} : { parentSessionDropped: parentDropped },
+    ...root === undefined || parentDropped !== undefined ? {} : { parentSessionId: root },
+  }
+}
+
+/** Deployment overrides for the RPC surface. */
+export interface RddApiOptions {
+  /** Absolute user-level preset-models file path (default `~/.rdd/preset-models.json`). */
+  readonly presetModelsFile?: string
+}
+
+/**
+ * The repository root a policy-marked create reads its project-level
+ * `preset-models.json` from: the workspace's directory when the request names
+ * one, else the requested cwd — the same two placements the create itself
+ * resolves. Undefined when the request names neither (the host would supply
+ * its own default directory; this surface has none to read).
+ */
+function projectRootOf(ctx: Context, workspaceId: string | undefined, cwd: string | undefined): string | undefined {
+  if (workspaceId !== undefined) {
+    const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+    const path = registry?.get(workspaceId)?.path
+    if (path !== undefined && path !== '') return path
+  }
+  return cwd !== undefined && cwd !== '' ? cwd : undefined
+}
+
+/** The policy half of a `session.create` request, resolved or failed — never half-applied. */
+interface ModelPolicyOutcome {
+  readonly presetId: string | undefined
+  readonly resolution: ModelResolution
+  readonly pinned: ModelRoute | undefined
+  readonly warnings: readonly string[]
+}
+
+/**
+ * Resolve `modelPolicy: "preset-config"` for one create: read both
+ * configuration files fresh, overlay them, and validate the preset's route
+ * against the live catalog (primary, then explicit fallback). Everything that
+ * can fail fails HERE, before any Session exists; the caller then either pins
+ * the resolved route or — unconfigured / explicit default — changes nothing.
+ */
+async function resolveModelPolicy(
+  ctx: Context,
+  presetId: string | undefined,
+  workspaceId: string | undefined,
+  cwd: string | undefined,
+  options: RddApiOptions,
+): Promise<ModelPolicyOutcome> {
+  const projectRoot = projectRootOf(ctx, workspaceId, cwd)
+  const config = loadPresetModels({
+    userFile: options.presetModelsFile ?? userPresetModelsFile(),
+    ...projectRoot === undefined ? {} : { projectFile: projectPresetModelsFile(projectRoot) },
+  })
+  const resolution = await resolvePresetModel(config, presetId, ctx.get('llm') as LlmLike | undefined)
+  return {
+    presetId,
+    resolution,
+    pinned: resolution.kind === 'pinned' ? resolution.selection : undefined,
+    warnings: config.warnings,
+  }
+}
+
+/** Project a resolution onto the wire echo the engine prints from. */
+function modelResolutionOf(outcome: ModelPolicyOutcome): ModelResolutionValue {
+  const { resolution, presetId } = outcome
+  const base: ModelResolutionValue = {
+    policy: PRESET_CONFIG_POLICY,
+    preset: presetId ?? '',
+    outcome: resolution.kind,
+  }
+  if (resolution.kind === 'unconfigured') return base
+  const sourced = { ...base, source: resolution.source.layer, sourcePath: resolution.source.path }
+  if (resolution.kind === 'default') return sourced
+  const primary = resolution.primary
+  return {
+    ...sourced,
+    provider: resolution.selection.provider,
+    model: resolution.selection.model,
+    ...resolution.selection.reasoningEffort === undefined ? {} : { reasoningEffort: resolution.selection.reasoningEffort },
+    via: resolution.via,
+    ...primary === undefined ? {} : { primaryProvider: primary.provider, primaryModel: primary.model },
   }
 }
 
@@ -435,6 +710,9 @@ async function createLineageSession(
  * @param ctx - host context carrying the controllers.
  * @param store - badge store for `session.setBadges`.
  * @param pathname - decoded request path.
+ * @param options - deployment overrides: `presetModelsFile` replaces the
+ *   user-level `~/.rdd/preset-models.json` (the smoke suite points it at a
+ *   fixture so the operator's real file never leaks into a test).
  * @returns after the response is written.
  */
 export async function serveRddApi(
@@ -444,6 +722,7 @@ export async function serveRddApi(
   store: BadgeStore,
   lineage: LineageStore,
   pathname: string,
+  options: RddApiOptions = {},
 ): Promise<void> {
   if (req.method !== 'POST') {
     send(res, 405, { error: 'method not allowed' })
@@ -501,30 +780,57 @@ export async function serveRddApi(
         const workspaceId = optionalString(payload, 'workspaceId')
         const cwd = optionalString(payload, 'cwd')
         const parent = optionalString(payload, 'parentSessionId')
-        // Requirement grouping: a parent-bearing request is created WITH that
-        // identity in the Session header, so the host's own sidebar nests and
-        // collapses the row (the 0.2.x create request cannot carry it, but
-        // `header.parentSession` is still stored and still read).
-        if (parent !== undefined && parent.trim() !== '') {
-          ok(res, await createLineageSession(ctx, sessions, workspaces, lineage, {
-            ...workspaceId === undefined ? {} : { workspaceId },
-            ...cwd === undefined ? {} : { cwd },
-            ...agentPreset === undefined ? {} : { agentPreset },
-            parent: parent.trim(),
-          }))
-          return
+        // Preset default models: ONLY the engine's marker turns the policy on
+        // (the GUI's manual New Session never reaches /rdd-api, and an
+        // unmarked request keeps the pre-feature path byte for byte). The
+        // resolution completes — or fails — before anything is created.
+        const modelPolicy = optionalString(payload, 'modelPolicy')
+        if (modelPolicy !== undefined && modelPolicy !== PRESET_CONFIG_POLICY) {
+          throw new Error(`session.create does not know modelPolicy ${JSON.stringify(modelPolicy)}`)
         }
-        // No requirement parent (top-level dispatch, -NoLineage, unanchored):
-        // the host create is byte-identical to the pre-change path.
-        const created = await sessions.create({
+        const policy = modelPolicy === undefined
+          ? undefined
+          : await resolveModelPolicy(ctx, agentPreset, workspaceId, cwd, options)
+        const trimmedParent = parent?.trim()
+        const pinned = policy?.pinned
+        const request: LineageCreateRequest = {
           ...workspaceId === undefined ? {} : { workspaceId },
           ...cwd === undefined ? {} : { cwd },
           ...agentPreset === undefined ? {} : { agentPreset },
-        })
-        ok(res, {
-          sessionId: created.sessionId,
-          ...created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset },
-        })
+          ...trimmedParent === undefined || trimmedParent === '' ? {} : { parent: trimmedParent },
+          ...pinned === undefined ? {} : { pinned },
+        }
+        // Requirement grouping: a parent-bearing request is created WITH that
+        // identity in the Session header, so the host's own sidebar nests and
+        // collapses the row (the 0.2.x create request cannot carry it, but
+        // `header.parentSession` is still stored and still read). A pinned
+        // model takes the same plugin path even without a parent: the host
+        // create has no model parameter, so this is the only way to pin.
+        let value: SessionCreateValue
+        if (request.parent !== undefined || pinned !== undefined) {
+          value = await createLineageSession(ctx, sessions, workspaces, lineage, request)
+        } else {
+          // No requirement parent, no pinned model (top-level dispatch,
+          // -NoLineage, unanchored, unconfigured): the host create is
+          // byte-identical to the pre-change path.
+          const created = await sessions.create({
+            ...workspaceId === undefined ? {} : { workspaceId },
+            ...cwd === undefined ? {} : { cwd },
+            ...agentPreset === undefined ? {} : { agentPreset },
+          })
+          value = {
+            sessionId: created.sessionId,
+            ...created.agentPreset === undefined ? {} : { agentPreset: created.agentPreset },
+          }
+        }
+        if (policy !== undefined) {
+          value = {
+            ...value,
+            modelResolution: modelResolutionOf(policy),
+            ...policy.warnings.length === 0 ? {} : { warnings: policy.warnings },
+          }
+        }
+        ok(res, value)
         return
       }
       case 'session.rename': {
@@ -556,16 +862,58 @@ export async function serveRddApi(
         ok(res, { badges, seq: 0 })
         return
       }
+      case 'session.archive': {
+        // Residue cleanup (./sweeper.ts): archive one Session the way the
+        // GUI's Archive action does, so a probe or an abandoned dispatch never
+        // stays behind as an adoptable blank workspace member. `stopActivity`
+        // is the same opt-in the GUI's "stop and archive" dialog makes.
+        const sessionId = requiredString(payload, 'sessionId')
+        const value = await workspaces.archiveSession({
+          sessionId,
+          ...payload.stopActivity === true ? { stopActivity: true } : {},
+        })
+        ok(res, { sessionId, archived: true, archivedSessionIds: value.archivedSessionIds })
+        return
+      }
       default:
         send(res, 404, { error: `rdd-api does not publish ${JSON.stringify(method)}` })
         return
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (error instanceof PresetModelsError) {
+      // Configuration / availability / pin failures answer under their own
+      // code with the structured details; nothing was created at this point.
+      fail(res, error.code, message, { ...error.details })
+      return
+    }
+    // A host RemoteError keeps its stable code and details (the gateway would
+    // answer the same): `workspace/session-active`, `session/not-found`, …
+    // instead of collapsing into `internal`, so a caller can tell a refusal
+    // ("still running") from a fault.
+    const remote = remoteErrorShape(error)
+    if (remote !== undefined) {
+      fail(res, remote.code, message, remote.details)
+      return
+    }
     if (method === 'session.setBadges') {
       fail(res, 'badges-invalid', message, { sessionId: payload.sessionId })
       return
     }
     fail(res, 'internal', message)
   }
+}
+
+/**
+ * The `{code, details}` pair of a host RemoteError, recognized structurally
+ * (this plugin declares no runtime edge on the protocol package): a string
+ * `code` next to an object `details`. Plain errors carry neither.
+ */
+function remoteErrorShape(error: unknown): { readonly code: string; readonly details: unknown } | undefined {
+  if (typeof error !== 'object' || error === null) return undefined
+  const code = (error as { code?: unknown }).code
+  const details = (error as { details?: unknown }).details
+  if (typeof code !== 'string' || code === '') return undefined
+  if (typeof details !== 'object' || details === null) return undefined
+  return { code, details }
 }

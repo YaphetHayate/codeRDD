@@ -44,6 +44,8 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 将输出的可流转角色列表展示给用户。
 
+**阶段与"可同时开始"分组（上游交接并行感知）**：`next` 的输出已把这两件事机械派生好——`roles[].phases` 给出每个角色所处的阶段，`parallelGroups[]` 给出**同阶段可同时开始**的角色集（markdown 里是 `**同阶段并行组…**` 段，每行形如 `- 阶段 DESIGN，可同时开始：CTO、UX —— 任务 #1`）。展示可流转角色时**必须明确标出阶段与"可同时开始"的分组**（例："阶段 DESIGN，可同时开始：CTO、UX、QA"），**不要**把三个角色当成互不关联、按字典序排列的角色块。名单与顺序**照抄 `next` 输出**，不增删、不凭记忆改写——并行组由 task.json 的 `currentOwners` + `phase` 每次现算，agent 不自行推导名单、不白名单先验；单角色路由 / IMPL 阶段没有并行组，就按单角色展示（对"谁能并行"的陈述必须与 `next` 输出一致）。
+
 ### Step 3 — 推荐角色 + 请求用户确认
 
 根据 `next` 输出的 roles 和当前流程状态，推荐目标角色并请求确认：
@@ -52,6 +54,16 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 建议进入 <角色>，有 N 个待处理任务。
 是否确认进入？
 ```
+
+**并行分支（`next` 输出 `parallelGroups` 时优先）**：同阶段可同时开始的角色集已在 `parallelGroups` 里（典型：DESIGN 阶段 CTO / UX / QA）。推荐时按组呈报并给三选项，由用户决定：
+
+```
+<roles> 都在 <phase> 阶段，可同时开始——同时交全部（N 个）、任选子集、还是逐个交？由你定。
+```
+
+**不默认并行（R15）**：用户答"同时交全部"才在 Step 4 对所选角色**循环**调用 `start-role.cmd -Role <角色> -TaskId <n>`（各角色独立会话，共享同一 task.json 指针）；答"任选子集"只交所选的那几个；答"只交 X"/"逐个交"就只启动 X 或按顺序逐个启动——**绝不替用户拉起其余角色**。无并行组时按上面的单角色话术原文推荐，行为不变。
+
+> 与下方重入分支并存：先按并行组呈报可同时开始的角色集；本角色在集内时，本角色的入口是 `/new` 重入新会话（不经 `start-role`——避免 single-point-session-reuse 把指针投回本会话），其余角色照常交。
 
 **单条深耕模式下的重入分支**：CTO/UX/DEV 一次会话只深耕一条需求。归档单条后若 `next` 显示**本角色**仍有 `taskCount > 0`（其余待处理需求），优先推荐**重入本角色**（新会话）处理下一条，而非直接交下游：
 
@@ -87,7 +99,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 #### dsh 后端（`DSH_WEB_URL` 非空）
 
-脚本 **不开外部窗口，也不需要 `-EmployeeId`**，而是复用 dsh 现有 `/api` 载波四连发：`agentPreset.list` 预检 preset 存在性 → `workspace.create {path}` resolve-or-create 项目 workspace（realpath 规范化，幂等）→ `session.create {workspaceId, agentPreset: rdd-<角色>, parentSessionId?}` 创建会话并入账 workspace（session-lineage-requirement-root：**按需求嵌套**——归档锚定的交接以 `.rdd/lineage.json` 登记的**需求根会话**为血统父，首次交接把发起会话（`DSH_SESSION_ID`）登记为根，此后同需求的全部角色会话在侧栏折叠为**一个**打包组，交接链再长也只有一层；未锚定形态（NoArchive 立项 / 通用树 worker / PLANNER 续跑 / 无归档可解析）沿用旧语义以发起会话为父；`-NoLineage` 显式建为顶层行；注册表读写失败降级旧语义 + 警告，不阻断交接）→ `session.prompt` 发送指针消息（B2 语义）。preset 按命名约定 `rdd-<角色小写>` 绑定，miss 时报错并列出可用 preset。新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不进任何 workspace 账，只会落入侧栏底部的 Ungrouped 区）；指针消息被接受即自动驱动目标角色跑完整个 turn——全程无手动建会话/选 preset 操作。
+脚本 **不开外部窗口，也不需要 `-EmployeeId`**，而是复用 dsh 现有 `/api` 载波四连发：`agentPreset.list` 预检 preset 存在性 → `workspace.create {path}` resolve-or-create 项目 workspace（realpath 规范化，幂等）→ `session.create {workspaceId, agentPreset: rdd-<角色>, parentSessionId?}` 创建会话并入账 workspace（session-group-root：**按需求嵌套，每个需求只有一个组头 = 创建该归档的 PM 会话**——`rdd-flow init` 在 PM 会话内执行时登记 `.rdd/lineage.json` 的需求根，`start-role` 只读、**首个锚定交接不改根**；PLANNER / 桥接 worker / 4 步角色 / 有锚直交全部**一层平铺**在该 PM 下，规划者自身保持顶层、不在组内。直交只有显式 `-TaskJson` / `-TaskId` 才算锚定——无锚直交挂发起会话，**绝不落「最新归档」兜底**；`-NoArchive` 立项 PM 建为顶层组头（自身即未来需求根）；`-NoLineage` 显式顶层逃生阀。**分组结果以 `session.create` 回显为准**（回执确认），交接叙述三态如实报告：已归入需求组 `<归档名>` / 挂在发起会话下 / 本次会话未分组：`<原因>`；注册表读写失败只警告、不阻断交接）→ `session.prompt` 发送指针消息（B2 语义）。preset 按命名约定 `rdd-<角色小写>` 绑定，miss 时报错并列出可用 preset。新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不进任何 workspace 账，只会落入侧栏底部的 Ungrouped 区）；指针消息被接受即自动驱动目标角色跑完整个 turn——全程无手动建会话/选 preset 操作。
 
 失败回退：业务错误 → 报错退出（含服务端错误码）；dsh 不可达（服务未启动/超时/403）→ 报错 + 打印人工指引（侧栏手动建会话选 preset + 指针消息全文）；create 成功但 prompt 失败 → 报错 + 打印指针消息，可点开侧栏已有会话手动粘贴。**不降级 CLI 开窗**（Web GUI 用户面前开本地终端窗无意义）。
 
@@ -138,7 +150,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 脚本行为按后端分支：
 - **CLI 后端**（判据链均未命中）：开新 Windows Terminal 窗口（检测不到 `wt.exe` 时降级为 PowerShell 窗口），`opencode --prompt` 预填 `/rdd-<角色> ...` 入口消息，用户在新窗口按回车发送即进入角色
 - **Plus 后端**（`RDD_RUNTIME=app`）：不开窗口，POST 到 Plus `/api/rdd/handoff`，Plus 创建对话并自动发送指针消息驱动目标角色（见入口 B2）；目标员工忙碌时服务端排队
-- **dsh 后端**（`DSH_WEB_URL` 非空）：不开窗口，经 dsh `/api` 载波 `workspace.create` + `session.create {workspaceId, parentSessionId?}`（绑定 `rdd-<角色>` preset 并入账；归档锚定交接带**需求根会话**血统父并入侧栏按需求打包组，未锚定形态以发起会话为父，`-NoLineage` 建顶层行）+ `session.prompt`（指针消息，见入口 B2）自动创建会话并开工；新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内
+- **dsh 后端**（`DSH_WEB_URL` 非空）：不开窗口，经 dsh `/api` 载波 `workspace.create` + `session.create {workspaceId, parentSessionId?}`（绑定 `rdd-<角色>` preset 并入账；**组头 = 创建该归档的 PM 会话**——归档创建时由 `rdd-flow init` 登记需求根，首个锚定交接不改根，同需求全部角色会话一层平铺其下；有锚直交归该需求组、无锚直交挂发起会话，`-NoLineage` 建顶层行；分组叙述以 create 回显为准三态如实报告）+ `session.prompt`（指针消息，见入口 B2）自动创建会话并开工；新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内
 
 脚本参数模式（各后端共用）：
 - **TaskId 模式**（推荐）：`-TaskId <n>`，CLI 后端预填 `/rdd-<角色> TaskId=<n> task=<task.json绝对路径>`；Plus/dsh 后端据此定位归档生成指针消息
@@ -147,7 +159,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 **TaskId 由执行者校验**：脚本不校验 TaskId 有效性。目标角色拉 handoff 时若发现 TaskId 不存在（已被他人完成 / 被废弃），自行判断并告知用户。
 
-**并行交接**：同一归档需要同时交多个角色时（如 PM 同时交 CTO+QA），上游 agent 循环调用脚本，每次指定不同 `-Role`，各自开独立窗口 / 各自建独立对话。TaskId 相同时多角色共享同一 task.json 指针。
+**并行交接**：同一归档需要同时交多个角色时（如 PM 同时交 CTO+QA），上游 agent 循环调用脚本，每次指定不同 `-Role`，各自开独立窗口 / 各自建独立对话。TaskId 相同时多角色共享同一 task.json 指针。**"可同时开始"的角色集以 `next` 的 `parallelGroups` 为准**（同阶段白名单内由 task.json `currentOwners`+`phase` 机械派生，agent 不自行编造名单）：先按 Step 3 并行分支让用户选「同时交全部 / 任选子集 / 逐个交」，再对所选集合逐个调用——用户没选的角色不启动。
 
 ### 交接类型：planner-takeover（PM 可选分支，单入口）
 
@@ -158,6 +170,13 @@ PM 归档完成后 `rdd-flow next` 输出 `longTask.triggered=true`（归档含 
 > 该原始需求被拆分为 N 条子需求（M 条进行中），属长程任务，建议交规划者接管整批交付：执行 `start-role.cmd -Role PLANNER -TaskJson <task.json>`——规划者按 `review-input-template.md` 机械模板派需求审视子代理（独立上下文，禁转述），结论呈你确认后机械消费 ReviewFile（reviewer: "auditor-delegated"）接管建树。
 >
 > 强形态（可选，需显式要求）：仍可用独立会话评审——先执行 `start-role.cmd -Role AUDITOR -TaskJson <task.json>` 产出 ReviewFile（reviewer: "auditor"，dsh 后端需 preset `rdd-auditor`；重建脚本 `build-dsh-presets.mjs --with-auditor` 属源码仓 `scripts/`，**不随引擎包分发**——引擎安装内无此脚本时回落单入口子代理形态即可，勿手工装配 preset），确认后再启动规划者（`promulgate -ReviewFile` 契约不变）；不采纳接管分支则按 4 步硬流程逐条交接，行为不变。
+
+**与并行交接并列呈报（R14）**：`next` 同时给出 `parallelGroups`（同阶段可同时开始的角色集）时，接管话术**不是唯一推荐**——两条路径并列呈报，由用户选哪条走哪条，不预选、不默认并行：
+
+1. **交规划者接管整批交付**：上面的推荐话术（`start-role.cmd -Role PLANNER -TaskJson <task.json>`）。
+2. **不接管、按阶段并行交接**：`next` 的 markdown 已紧跟 `longTask.reason` 给出「不接管时的替代路径——按阶段并行交接：阶段 X，可同时开始：…」一行；照抄该行名单（不增删），并按 Step 3 并行分支呈报「同时交全部 / 任选子集 / 逐个交」三选项。
+
+`next` 没有 `parallelGroups` 时本段不适用，上面的原文话术不变（接管分支纯可选，未采用即走 4 步逐条交接）。
 
 ```powershell
 # 单入口：PLANNER 接管（会话内派评审子代理，无需独立 AUDITOR 会话）
@@ -218,7 +237,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 | 当前角色（阶段） | 典型下游（阶段） | 交接触发条件 | 下游入口命令 |
 |---------|---------|-------------|-------------|
 | PM（REQ） | CTO / UX / QA（DESIGN）/ DEV（IMPL） | 需求归档完成，task.json 路由已设置 | `/rdd-cto` `/rdd-ux` `/rdd-qa` `/rdd-dev` |
-| CTO（DESIGN） | UX（阶段内串行/收窄）/ DEV（IMPL，整组汇聚后） | 设计文档归档完成：同组还有角色 → `set-route -To "UX"` 收窄；自己是最后一个 → `set-route -To "DEV" -Phase IMPL` | `/rdd-ux` `/rdd-dev` |
+| CTO（DESIGN） | UX / QA（同阶段可同时开始，名单取 `next` 的 `parallelGroups`）/ DEV（IMPL，整组汇聚后） | 设计文档归档完成：同组还有角色 → 按 Step 2/3 并行分支呈报「阶段 DESIGN，可同时开始：…」由用户选（`set-route` 只收窄自己的路由，其余角色保持 owner）；自己是最后一个 → `set-route -To "DEV" -Phase IMPL` | `/rdd-ux` `/rdd-qa` `/rdd-dev` |
 | UX（DESIGN） | DEV（IMPL，整组汇聚后） | 同上：收窄或汇聚切换 | `/rdd-dev` |
 | QA（DESIGN 测试先行） | DEV（IMPL，整组汇聚后） | 测试用例归档完成，收窄或汇聚切换 | `/rdd-dev` |
 | QA（VERIFY 验收） | 已完成 / DEV（reopen 回 IMPL） | 功能+质量双通过 → 提交 → 标记已完成；任一硬性项不通过 → reopen 回 DEV（阶段由 `-To` 推导：`reopen -To DEV` 即回 IMPL；`reopen` 不接收 `-Phase`） | `/rdd-dev` |

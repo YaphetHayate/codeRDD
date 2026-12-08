@@ -1,0 +1,59 @@
+{
+  "format_version": 1,
+  "capture": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "base_url": "http://127.0.0.1:8787"
+  },
+  "pages": {
+    "ops-overview": {
+      "title": "运维端·六域总览（现状基底）",
+      "kind": "web-route",
+      "states": {
+        "default": {
+          "url": "/",
+          "wait_ms": 600
+        }
+      },
+      "artifacts": {
+        "default": {
+          "file": "ops-overview.png",
+          "captured_at": "2026-12-02T07:15:31.622Z",
+          "build_commit": "b35da10a4acc7cbf9ee6c5216f9e4a3f82f9eb36",
+          "capture_tool": "visual-base-capture v1"
+        }
+      },
+      "notes": "1440x900 桌面视口；当前数据根 codeRDD"
+    },
+    "ops-switcher-open": {
+      "title": "运维端·顶栏切换面板展开（现状基底）",
+      "kind": "web-route",
+      "states": {
+        "open": {
+          "url": "/",
+          "wait_ms": 600,
+          "steps": [
+            {
+              "tap": [
+                500,
+                29
+              ],
+              "wait_ms_after": 500
+            }
+          ]
+        }
+      },
+      "artifacts": {
+        "open": {
+          "file": "ops-switcher-open-open.png",
+          "captured_at": "2026-12-02T07:27:37.758Z",
+          "build_commit": "b35da10a4acc7cbf9ee6c5216f9e4a3f82f9eb36",
+          "capture_tool": "visual-base-capture v1"
+        }
+      },
+      "notes": "tap 坐标为视口坐标（1440x900），点位=顶栏「切换」按钮"
+    }
+  }
+}

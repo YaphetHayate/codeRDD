@@ -1,0 +1,27 @@
+{
+  "$schema": "ux-design-skill-policy",
+  "comment": "设计 skill 策略示例（on 态路由）。复制到 <项目根>/.rdd/design-skills/policy.json 后按需改 mode / moments；一键安装脚本在文件不存在时会复制本文件并把 mode 置为 -Mode（缺省 off）。",
+  "mode": "on",
+  "moments": {
+    "pre_brief": "ui-ux-pro-max",
+    "during_generation": "frontend-design",
+    "post_generation": "impeccable"
+  },
+  "comparison": {
+    "enabled": false,
+    "pair_with": "a"
+  },
+  "style_signals": [
+    {
+      "skill": "apple-design",
+      "keywords": ["苹果风", "Apple 风格", "iOS 风", "Linear 式", "Linear 风格"]
+    }
+  ],
+  "rules": {
+    "pre_brief": "UX 用 think 规则做设计思考；美学层仅作考量、让位方向主变量。",
+    "during_generation": "只内联 layer=craft 且 usage 含 inject 的规则；默认 skill 的美学层永不进简报。",
+    "post_generation": "规则门按 impeccable 的 detect 规则映射到硬 / 软清单。",
+    "override": "用户会话覆盖只替换 pre_brief / during_generation；显式 none 不被改写。",
+    "comparison": "对照模式（#3）：enabled=true 且 mode=on 时，Stage 1 fork-join 额外派 1 路对照稿——与 pair_with 指定的方向稿（a / b / c，缺省 a）共享完全相同的方向简报与模型分配，仅剥去「设计决策」「工艺规则」两段；缺省关闭，off / 未初始化态不可用（不多派、不报错）。UX 只读，经 Resolve 的 extensions.comparison 读取。"
+  }
+}

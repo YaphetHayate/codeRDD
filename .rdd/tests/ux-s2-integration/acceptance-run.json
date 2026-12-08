@@ -1,0 +1,133 @@
+﻿{
+    "mode":  "full",
+    "at":  "2026-12-08T07:26:56Z",
+    "work":  "C:\\Users\\12892\\AppData\\Local\\Temp\\dsh-SYin1r\\ux-s2-integration-qa-58c6b694",
+    "tc_total":  19,
+    "tc_pass":  19,
+    "tc_fail":  0,
+    "sentinel_fail":  0,
+    "metrics":  {
+                    "avg_on_brief_chars":  1806,
+                    "avg_off_brief_chars":  458,
+                    "avg_injection_delta":  1349,
+                    "output_char_proxy":  46260,
+                    "relative_amplification":  0.0289,
+                    "relative_amplification_method":  "D20：整次子代理调用（输入+产出）字符代理；产出=归档真实视觉稿 HTML 字符中位数；dsh 无 usage 可读"
+                },
+    "cases":  [
+                  {
+                      "id":  "TC-501",
+                      "ok":  true,
+                      "name":  "#1 → #2 接线：on 态 Resolve 三时刻生效值可读且 rulesets 含 used skill 版本钉住",
+                      "detail":  "state=on eff=ui-ux-pro-max/frontend-design/impeccable exit=0"
+                  },
+                  {
+                      "id":  "TC-502",
+                      "ok":  true,
+                      "name":  "工艺注入集合可机械取到且在记录层预算内（craft∧inject 9 条 / chars≤2000）",
+                      "detail":  "rules=9 chars=732 exit=0"
+                  },
+                  {
+                      "id":  "TC-503",
+                      "ok":  true,
+                      "name":  "三路简报各含「设计决策」（布局/焦点/品牌调性各≥1 + 依据）与「工艺规则」段，决策具体非占位",
+                      "detail":  ""
+                  },
+                  {
+                      "id":  "TC-504",
+                      "ok":  true,
+                      "name":  "工艺规则段逐条可追溯 #1 分层真相源（[ID] text 与 Layers 输出逐字一致、顺序不变）",
+                      "detail":  ""
+                  },
+                  {
+                      "id":  "TC-505",
+                      "ok":  true,
+                      "name":  "三路「工艺规则」段逐字一致（fork-join 共享质量常量，R6）",
+                      "detail":  "三路工艺段存在差异（注入随方向漂移）"
+                  },
+                  {
+                      "id":  "TC-506",
+                      "ok":  true,
+                      "name":  "三路设计决策互异 + 方向主变量/差异化关键句互不相同（A/B/C 可区分的机械锚）",
+                      "detail":  "decUnique=True varUnique=True keyUnique=True"
+                  },
+                  {
+                      "id":  "TC-507",
+                      "ok":  true,
+                      "name":  "方向 C 简报无「禁渐变」类美学立场规则（美学层不进工艺段；C 方向自身允许渐变，判据 4）",
+                      "detail":  "aestheticRules=3 leak="
+                  },
+                  {
+                      "id":  "TC-508",
+                      "ok":  true,
+                      "name":  "注入预算可机械核验：每路增量≤1800 / 工艺段≤1300 / 决策段≤500 字符（验收 6 口径）",
+                      "detail":  ""
+                  },
+                  {
+                      "id":  "TC-519",
+                      "ok":  true,
+                      "name":  "token 增幅口径在 S2 实测一次留证（D20：整次调用输入+产出字符代理；相对幅=0.0289 ≤50%）",
+                      "detail":  "on=1806 off=458 delta=1349 outputProxy=46260 relative=0.0289"
+                  },
+                  {
+                      "id":  "TC-509",
+                      "ok":  true,
+                      "name":  "manifest(variants) 与 final-index(mockups) 每条 skill 留痕与 Resolve 同源同值，基线键集只增不减",
+                      "detail":  ""
+                  },
+                  {
+                      "id":  "TC-510",
+                      "ok":  true,
+                      "name":  "旧 schema 消费方零感知：无留痕记录可解析、基线键覆盖、gallery 过滤仅要求 src（不以 v.skill 为必需）",
+                      "detail":  "oldKeys=id,name,desc,type,src,focus,base galleryFilter=True"
+                  },
+                  {
+                      "id":  "TC-511",
+                      "ok":  true,
+                      "name":  "门在汇聚后自动运行：on 态写 sidecar + manifest 同级 gate 块，且不改写 #2 的 skill 留痕（#2×#4 接缝）",
+                      "detail":  "sidecar=True gate=reject skill不变=True"
+                  },
+                  {
+                      "id":  "TC-512",
+                      "ok":  true,
+                      "name":  "违规稿（Lorem + 缺 hover）→ 拒收 exit 3：报告逐规则给结论，H-01/H-02 拒收且带元素/行定位（判据 3）",
+                      "detail":  "exit=3 verdict=reject rejectIds=gate/H-01,gate/H-02 locProblems="
+                  },
+                  {
+                      "id":  "TC-513",
+                      "ok":  true,
+                      "name":  "拒收 → 携违规报告自动重做恰 1 次 → 仍拒收 escalate=true；再试被机械拒绝（≤1 上限，不静默放行）",
+                      "detail":  "redoExit=3 attempt=1 escalate=True thirdExit=1 thirdText={\r\n    \"success\":  false,\r\n    \"error\":  \"AUTO_REDO_LIMIT: 自动重做已达上限（每稿 \\u003c= 1 次）；不得静默重试，须升级用户裁决（接受 / 手动修 / 放弃）\",\r\n   "
+                  },
+                  {
+                      "id":  "TC-514",
+                      "ok":  true,
+                      "name":  "软规则违规（渐变文字）仅警示：verdict=warn / exit 0 / 带定位 / 不拒收不阻塞（#4 验收 4）",
+                      "detail":  "exit=0 verdict=warn warnIds=gate/S-07,gate/S-08"
+                  },
+                  {
+                      "id":  "TC-515",
+                      "ok":  true,
+                      "name":  "合规稿 pass；off 态违规稿不拒收不重做（baseline warn / exit 0 / manifest 字节不变，判据 1 S2 范围）",
+                      "detail":  "cleanExit=0 cleanVerdict=pass offExit=0 offVerdict=warn offMode=baseline manifestUnchanged=True"
+                  },
+                  {
+                      "id":  "TC-516",
+                      "ok":  true,
+                      "name":  "未初始化态门 skipped / exit 0 / 零 sidecar 零 manifest 写入（R12：未初始化视同 off、零残留）",
+                      "detail":  "exit=0 verdict=skip sidecar=False"
+                  },
+                  {
+                      "id":  "TC-517",
+                      "ok":  true,
+                      "name":  "on 态缺必需 skill → 门 fail-loud exit 2（不静默降级）；非 none 零规则（Layers=0）可机械判定 → #2 fail-loud 前置成立",
+                      "detail":  "missingExit=2 text={\r\n    \"success\":  false,\r\n    \"error\":  \"POLICY_RESOLVE_FAILED: 策略解析失败（exit=2）：on 态必需 skill 缺失（Resolve 退出 2）\",\r\n    \"ge overrideDuring=impeccable zeroRules=0"
+                  },
+                  {
+                      "id":  "TC-518",
+                      "ok":  true,
+                      "name":  "两门单向一致 G5：未裁决拒收定稿被交付门拒（附规则 ID），accepted / off sidecar 放行；同一稿无两套矛盾结论（#4 验收 6）",
+                      "detail":  "available=True before=ux_deliverable gate: 定稿条目 design/mockups/final-rejected.html 带未裁决的规则门拒收（规则 ID: gate/H-01, gate/H-02）——先经 SetResolution 裁决或修到通过后重报 afterCount=0"
+                  }
+              ]
+}

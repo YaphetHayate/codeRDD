@@ -26,6 +26,12 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+# Each case sets DSH_SESSION_ID explicitly (dsh reuse fixtures), so start from a
+# clean env: a dsh-inherited id would make `rdd-flow init` narrate one lineage
+# registration line on stderr, and this harness's 2>&1 merge under EAP=Stop
+# raises NativeCommandError on it (same fixture convention as the bridge suites).
+Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+
 $EngineDir = Split-Path -Parent $PSScriptRoot | Join-Path -ChildPath 'scripts'
 $BridgePs1 = Join-Path $EngineDir 'delivery-bridge.ps1'
 $FlowPs1   = Join-Path $EngineDir 'rdd-flow.ps1'

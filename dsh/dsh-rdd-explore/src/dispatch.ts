@@ -2,7 +2,10 @@
  * Self-contained dispatch prompt for the rdd-explore worker subagent,
  * mirroring `explore.ps1`'s `Build-DispatchPrompt`: the query, the
  * repository/cache paths, the registration instruction, and the full
- * exploration-guide protocol read from the rdd-engine skill assets.
+ * exploration-guide protocol read from the rdd-engine skill assets. The
+ * guide also carries the CALLER-side protocol (search first, dispatch on a
+ * miss); the scope rule up front tells the worker that this part does not
+ * apply to it, and the plugin's pre-execute guard enforces that.
  * @module @coderrdd/dsh-rdd-explore/dispatch
  */
 
@@ -28,6 +31,24 @@ export interface DispatchOptions {
    * run's structured output, which the plugin persists and registers.
    */
   readonly registerMode: 'worker' | 'plugin'
+  /**
+   * Model-facing name of the cache tool that dispatched this worker (the
+   * plugin's `toolName`). The prompt names it in the scope rule; omitted, the
+   * rule still forbids cache queries and delegation by role.
+   */
+  readonly cacheToolName?: string
+}
+
+/** The rule that keeps a worker from re-entering the caller-side protocol it carries. */
+function scopeRule(cacheToolName: string | undefined): string {
+  const tool = cacheToolName === undefined ? 'the rdd_explore cache tool' : `\`${cacheToolName}\``
+  return [
+    'Scope rule: you ARE the worker this protocol\'s caller dispatches. Never call '
+    + `${tool} (the cache query that dispatched you) or any subagent / delegation tool — `
+    + 'a worker never dispatches another worker, and the harness denies such a call. ',
+    'The protocol\'s caller-side step ("第一步始终是 search 检索": search the cache, dispatch a worker on a miss) ',
+    'describes the session that called you, not you. Your first step is to explore the code directly with read / glob / grep.',
+  ].join('')
 }
 
 /**
@@ -51,6 +72,7 @@ export async function buildDispatchPrompt(options: DispatchOptions): Promise<str
     options.registerMode === 'plugin'
       ? 'You are the rdd-engine code-exploration worker (rdd-explore): a pure researcher WITHOUT file-write tools.'
       : 'You are the rdd-engine code-exploration worker (rdd-explore). You are NOT a read-only explorer: you must write artifacts and register them.',
+    scopeRule(options.cacheToolName),
     '',
     `User exploration query: ${options.query}`,
     '',

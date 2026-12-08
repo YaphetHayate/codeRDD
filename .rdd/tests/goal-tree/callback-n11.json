@@ -1,0 +1,62 @@
+{
+  "node_id": "n11",
+  "verdict": "done",
+  "confidence": 0.85,
+  "summary": "verdict=done/0.85。S1 集成验收：真实 run deliver-2026-12-02-ops-dashboard-project-home（23 节点/深度2）经真实宿主聚合+真实客户端 bundle 全绿——规划者展开 23 行且父边与 tree.json 逐条一致；Worker 默认仅 n3、手动展开与规划者同构；无关会话 null；n5 模拟 settle 后 15s 载荷更新且展开态保留；条带零写入口。新增 S1 探针 28/28 PASS、功能套件 34/34 --strict、smoke 绿、质量 214 触及/0 违规、build/typecheck exit 0；真实浏览器 Edge158@1440x900 渲染 23 行、卡高 609px 无滚动、token 实取。残余：live DSH 仍装旧 bundle（59KB/11-26，新 121KB；服务 12-01 启动），需安装+重启后由整体验收实机复核。详见 full_report。",
+  "full_report": ".rdd/goal-trees/deliver-2026-12-07-goal-tree-display-ux/report/workers/n11.md",
+  "citations": [
+    { "ref": ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs", "locator": "S1-1..S1-7（真实 run + 真实浏览器）" },
+    { "ref": ".rdd/tests/goal-tree/acceptance-s1-run.log", "locator": "总计 28 条 PASS=28 FAIL=0" },
+    { "ref": ".rdd/tests/goal-tree/fixtures/s1-planner-tree-light.png", "locator": "1440x900 headless Edge 截图" },
+    { "ref": ".rdd/tests/goal-tree/fixtures/s1-planner-tree-dark.png", "locator": "1440x900 headless Edge 截图（dark）" },
+    { "ref": ".rdd/tests/goal-tree/tree-visual-qa-verify.mjs", "locator": "--strict 34/34 PASS" },
+    { "ref": ".rdd/tests/goal-tree/cases.json", "locator": "91 active（TC-001..TC-163）" },
+    { "ref": ".rdd/tests/index.json", "locator": "features[goal-tree] activeCount=91" },
+    { "ref": "dsh/rdd-goal-tree/src/client/index.tsx", "locator": "GoalTreeBar / OutlineNodeRow / BridgeTree" },
+    { "ref": "dsh/rdd-goal-tree/src/goaltrees.ts", "locator": "aggregateOneRun / buildBridgeView" },
+    { "ref": ".rdd/goal-trees/deliver-2026-12-07-goal-tree-display-ux/report/workers/n11.md", "locator": "S1 验收报告全文" }
+  ],
+  "next_suggestion": "建议规划者 settle n11 并推进：live DSH 安装 dist/plugin/dsh-rdd-goal-tree.tgz 并重启后端到端复核（与 #2 合并后统一部署更佳）；#2 节点详情浮窗（n5–n8）尚 pending，随后推进；提交范围与「轮」语义在结案/整体验收裁决。",
+  "extras": {
+    "verification": {
+      "s1_probe": "node .rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs → 28/28 PASS, exit 0",
+      "functional_suite": "node .rdd/tests/goal-tree/tree-visual-qa-verify.mjs --strict → 34/34 PASS, exit 0",
+      "regression": "node dsh/rdd-goal-tree/tests/smoke.mjs → all green",
+      "build": "node scripts/build-dsh-goal-tree.mjs → tsc host+client + bundle + npm pack + --check, exit 0",
+      "quality": "ts-quality-probe（字节级 git blob 基线）→ 214 触及 / 0 违规 / exit 0",
+      "real_browser": "headless Edge 158.0.4370.45 @1440x900：uniqueRows=23, cardHeight=609px, scrollWidth=1440, done/pending/card 颜色=DSH token 实取值, formControls=0, cardWidth=738px",
+      "criteria": {
+        "criteria1_front": "pass（真实 run：23 行、父边 0 不符、✔17/⏸2、无滚动、零写入口、token 单一体系）",
+        "criteria2": "pass（planner 全树 / worker 默认仅 n3 展开同构 / unrelated null）",
+        "criteria3": "pass（POLL_MS=15s + visibilitychange；模拟 settle 后载荷更新、展开态保留）"
+      }
+    },
+    "live_deployment": {
+      "deployed": false,
+      "installed_bundle": "C:/Users/12892/.dsh-0.2/profiles/web/node_modules/@coderrdd/dsh-rdd-goal-tree/lib/client.js = 59406B / 2026-11-26 19:54，data-parent=0",
+      "new_build": "dsh/rdd-goal-tree/lib/client.js = 121156B；dist/plugin/dsh-rdd-goal-tree.tgz 2026-12-08 10:45",
+      "live_server": "PID 40528 started 2026-12-01 20:32 (node apps/cli/src/bin.ts web)",
+      "required_action": "安装 dist/plugin/dsh-rdd-goal-tree.tgz 到 profile web 并重启 DSH；重启会终止本会话，故移交整体验收/用户",
+      "evidence": "见 n11.md §5"
+    },
+    "residuals": [
+      "live DSH 实机观感/15s 真实轮询需安装+重启后确认（与 #2 合并部署）",
+      "指定 run 无 claimed/reported/pruned 节点：仅能确认空集不伪造，五状态视觉由 TC-121 夹具覆盖",
+      "bridge 视图「轮」分组取任务级依赖拓扑，非引擎 round 号；口径整体验收统一",
+      "工作树跨归档纠缠，提交范围移交集成/结案或用户"
+    ],
+    "commit": {
+      "executed": false,
+      "reason": "跨归档未提交工作树（n4 §5 + tip 20261207T190605Z-QA-8de3）；不整文件 add、不 stash 硬拆",
+      "clean_scope": ["dsh/rdd-goal-tree/src/client/index.tsx", "dsh/rdd-goal-tree/src/goaltrees.ts"],
+      "handoff": "集成/结案或用户"
+    },
+    "test_assets": {
+      "probe": ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs",
+      "log": ".rdd/tests/goal-tree/acceptance-s1-run.log",
+      "screenshots": [".rdd/tests/goal-tree/fixtures/s1-planner-tree-light.png", ".rdd/tests/goal-tree/fixtures/s1-planner-tree-dark.png"],
+      "index_update": ".rdd/tests/index.json features[goal-tree] activeCount=91, testCode +3, relatedCode +goaltrees.ts"
+    },
+    "boundary": "未读 design/；未改业务代码与归档 requirements/design；未 git 操作"
+  }
+}

@@ -52,6 +52,17 @@ function Invoke-Flow   { param([string[]]$A) Invoke-Ps1 $FlowPs1 $A }
 function Invoke-Leaf   { param([string[]]$A) Invoke-Ps1 $LeafPs1 $A }
 function Invoke-Tree   { param([string[]]$A) Invoke-Ps1 $TreePs1 $A }
 
+function Invoke-BridgeSign { param([string]$RunId, [string]$Verdict = '用户验收通过，同意结案')
+    $p = Invoke-Bridge @('-Command', 'signoff', '-RunId', $RunId, '-Action', 'prepare')
+    if ($null -eq $p -or $p.json.success -ne $true) { return $p }
+    return (Invoke-Bridge @('-Command', 'signoff', '-RunId', $RunId, '-Action', 'sign', '-UserVerdict', $Verdict, '-Nonce', [string]$p.json.data.short))
+}
+function Invoke-SignedBridgeConclude { param([string[]]$A)
+    $rid = ''
+    for ($i = 0; $i -lt ($A.Count - 1); $i++) { if ($A[$i] -eq '-RunId') { $rid = [string]$A[$i + 1] } }
+    if ($rid -ne '') { $null = Invoke-BridgeSign $rid }
+    return (Invoke-Bridge $A)
+}
 function Write-Utf8NoBom { param([string]$Path, [string]$Text)
     [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -188,7 +199,7 @@ try {
     Do-Deliver 'deliver-ba-t2' $h2 'QA' "$arch2/requirements/t1.md"
     $r = Do-Settle 'deliver-ba-t2' $h2
     Assert-True ($r.json.success -eq $true) 'T2 head settle ok (no chain involved)' ($r.raw)
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t2', '-Summary', 'T2 done')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t2', '-Summary', 'T2 done')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'T2 conclude ok without acceptance report (exempt)' ($r.raw)
     $annex2 = Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/deliver-ba-t2/report/delivery-annex.md') -Raw -Encoding UTF8
     Assert-True ($annex2 -match '整体验收结论' -and $annex2 -match 'single_exempt') 'T2 annex carries「整体验收结论」区 with exempt basis'
@@ -205,7 +216,7 @@ try {
     $null = Do-Settle 'deliver-ba-t3' $ha
     Do-Deliver 'deliver-ba-t3' $hb 'QA' "$arch3/requirements/t2.md"
     $null = Do-Settle 'deliver-ba-t3' $hb
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t3', '-Summary', 'T3 done')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t3', '-Summary', 'T3 done')
     Assert-True ($r.json.success -eq $true) 'T3 conclude ok without acceptance report (declared)' ($r.raw)
 
     # ================= T4: criteria mode + graft timing + width formula =================
@@ -248,7 +259,7 @@ try {
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'SETTLE_EVIDENCE_REJECTED' -and $r.json.error.message -match 'tree-level') 'T5 unqualified tree-level delivery rejected (honest disposition)' ($r.raw)
     $r = Invoke-Bridge @('-Command', 'reclaim', '-RunId', 'deliver-ba-t4', '-NodeId', $integ)
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'NODE_NOT_MAPPED') 'T5 documented boundary: tree-level reclaim out of scope -> NODE_NOT_MAPPED' ($r.raw)
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t4', '-Summary', 'T5 conclude')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t4', '-Summary', 'T5 conclude')
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'ACCEPTANCE_PENDING') 'T5 stuck chain -> conclude reports ACCEPTANCE_PENDING' ($r.raw)
 
     # ================= T6a: full ladder -> recorded conclusion -> achieved =================
@@ -282,8 +293,23 @@ try {
     Assert-True ($r.json.success -eq $true) 'T6a accept settle ok' ($r.raw)
     $b = Read-BridgeJson 'deliver-ba-t6'
     Assert-True ([string]$b.acceptance.conclusion -eq '通过' -and [string]$b.acceptance.recorded_at -ne '') 'T6a conclusion recorded at accept settle' ("conclusion=$($b.acceptance.conclusion)")
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t6', '-Summary', 'T6a all green')
+    # ---- conclude-signoff valve (bridge scope): missing -> stale -> signed ----
+    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t6', '-Summary', 'T6a naive conclude')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'SIGNOFF_MISSING') 'S1 bridge conclude without the user signature -> SIGNOFF_MISSING' ($r.raw)
+    $sig = Invoke-BridgeSign 'deliver-ba-t6'
+    Assert-True ($sig.json.success -eq $true) 'S2 signoff sign ok (verdict bound to the current content digest)' ($sig.raw)
+    $st6 = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-ba-t6')
+    Assert-True ($st6.json.data.signoff.valid -eq $true -and [string]$st6.json.data.signoff.state -eq 'valid') 'S2b bridge status surfaces the valid signature' ($st6.raw)
+    # a late edit to the acceptance report after signing invalidates the signature
+    $lateReport = Get-Content -LiteralPath (Join-Path $Work "$arch6/tests/integration-acceptance.md") -Raw -Encoding UTF8
+    Write-Utf8NoBom (Join-Path $Work "$arch6/tests/integration-acceptance.md") ($lateReport + "`n- 签字后补记（应使签字失效）`n")
+    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t6', '-Summary', 'T6a stale conclude')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'SIGNOFF_STALE') 'S3 content changed after signing -> SIGNOFF_STALE' ($r.raw)
+    $null = Invoke-BridgeSign 'deliver-ba-t6'
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t6', '-Summary', 'T6a all green')
     Assert-True ($r.json.success -eq $true -and $r.json.data.outcome -eq 'achieved') 'T6a conclude achieved gated on 通过' ($r.raw)
+    $so6 = Get-Content -LiteralPath (Join-Path $Work "$arch6/signoff/conclude-deliver-ba-t6.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($null -ne $so6.consumed_at -and [string]$so6.consumed_outcome -eq 'achieved') 'S4 signature consumed by the conclusion (one signature = one conclude)'
     $annex6 = Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/deliver-ba-t6/report/delivery-annex.md') -Raw -Encoding UTF8
     Assert-True ($annex6 -match '整体验收结论' -and $annex6 -match '总结论: 通过' -and $annex6 -match 'integration-acceptance\.md') 'T6a annex「整体验收结论」shows verdict + report pointer'
     Assert-True (Test-Path (Join-Path $Work '.rdd/goal-trees/deliver-ba-t6/report/final-report.md')) 'T6a final-report.md rendered'
@@ -308,13 +334,13 @@ try {
     $null = Do-Settle 'deliver-ba-t7' $a7
     $b = Read-BridgeJson 'deliver-ba-t7'
     Assert-True ($null -eq $b.acceptance.conclusion -or [string]$b.acceptance.conclusion -eq '') 'T6b accept settled without §3 -> conclusion unrecorded'
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b pending')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b pending')
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'ACCEPTANCE_PENDING') 'T6b conclude -> ACCEPTANCE_PENDING' ($r.raw)
     Write-AcceptanceReport $arch7 '不通过'
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b not passed')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b not passed')
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'ACCEPTANCE_NOT_PASSED') 'T6b conclude -> ACCEPTANCE_NOT_PASSED on 不通过' ($r.raw)
     Write-AcceptanceReport $arch7 '通过'
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b passed after fix')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t7', '-Summary', 'T6b passed after fix')
     Assert-True ($r.json.success -eq $true) 'T6b fix §3 -> conclude achieved (no re-settle needed)' ($r.raw)
 
     # ================= T7: 3-task width regression (heads+2) =================
@@ -441,7 +467,7 @@ try {
     $null = Do-Settle 'deliver-ba-w4' $aW
     $b = Read-BridgeJson 'deliver-ba-w4'
     Assert-True ([string]$b.acceptance.conclusion -eq '通过') 'W4 conclusion recorded (通过)' ($b | ConvertTo-Json -Depth 6)
-    $r = Invoke-Bridge @('-Command', 'conclude', '-RunId', 'deliver-ba-w4', '-Summary', 'W4 done')
+    $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-w4', '-Summary', 'W4 done')
     Assert-True ($r.json.success -eq $true -and [string]$r.json.data.outcome -eq 'achieved') 'W4 conclude achieved (full close-out under full-slot width pressure)' ($r.raw)
 }
 finally {

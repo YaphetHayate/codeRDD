@@ -1,0 +1,12 @@
+﻿{
+    "keys":  [
+                 "id",
+                 "name",
+                 "desc",
+                 "type",
+                 "src",
+                 "focus",
+                 "base"
+             ],
+    "note":  "冻结基线：改动前 rdd-ux/references/mockup-generation.md「manifest.json（variants schema）」首个 variant 的键集。只增不减——新增留痕键必须可选。"
+}

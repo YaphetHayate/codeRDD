@@ -1,0 +1,69 @@
+[装配自检] 探针可探测已知形态：entry=true(opens=1,clicked=n1)；detail=true/tab-body；reason=（无）
+
+── entry（节点行可点 → 浮窗打开 / 去重 / 重开） ──
+PASS	TC-201	[NDF-AC-1] 点击条带内联树节点行 → 在浮动面板打开该节点详情（打开请求携带节点身份）
+		机制=none；打开调用=2；携带 n3=true
+PASS	TC-202	[NDF-AC-1] 同一节点重复点击不产生重复浮窗（打开身份幂等）
+		首次打开身份={"ns":"sidebarRight","method":"openResource","args":["dsh-resource://rdd-goal-tree/node/deliver-ndf-node-detail/n3?title；重复点击打开身份={"ns":"sidebarRight","method":"openResource","args":["dsh-resource://rdd-goal-tree/node/deliver-ndf-node-detail/n3?title=%E5%B7%B2%E8%A3%81%E5%AE%9A%E8%8A%82%E7
+PASS	TC-203	[NDF-AC-1] 关闭详情后再点同一节点仍可再次打开
+		关闭后重开调用=1
+
+── verdict（裁定结论原文 / verdict / confidence / 未裁定如实） ──
+PASS	TC-211	[NDF-AC-2] 宿主半边节点载荷供裁定结论原文（非截断）+ verdict + confidence
+		verdict=done confidence=0.88 原文完整
+PASS	TC-212	[NDF-AC-2] 详情展示该节点裁定结论原文（完整、非截断）
+		机制=tab-body；原文 119 字完整
+PASS	TC-213	[NDF-AC-2] 未裁定节点如实显示「尚未裁定」一类状态，不伪装成已完成
+		未裁定措辞=true；出现「已完成」伪称=false；片段=n4待裁定已回报未裁定节点run: deliver-ndf-node-detail执行会话无认领会话，不提供跳转尚未裁定置信度 0.4执行轨迹L10QAinconclusive · 0.42026-12-08T01:10:00Z未完成：等待
+
+── report（summary / verification / 返工记录 / 无回报空态） ──
+PASS	TC-221	[NDF-AC-3] 宿主载荷供账本回调明细：summary / verification / 引用 / 返工轮记录
+		缺字段=（无）；report 非空=true
+PASS	TC-222	[NDF-AC-3] 详情展示回报 summary、verification 与返工轮次记录
+		详情缺=（无）；文本片段=n3QA完成已裁定节点：宿主载荷 + 浮窗承载 + 跳转run: deliver-ndf-node-detail执行会话打开会话 · QA 工作会话 n3done置信度 0.88执行轨迹L9QAdone · 0.882026-12-08T0
+PASS	TC-223	[NDF-AC-3] 无回报节点显式说明「无回报」而非留空
+		空态措辞=true；文本片段=n5待认领尚未认领/未回报的空态节点run: deliver-ndf-node-detail执行会话无认领会话，不提供跳转尚未裁定置信度未提供执行轨迹尚无回报（暂无账本记录）裁定结论尚未裁定（宿主未提供结论原文）产出与引用尚无产出引用（该节
+
+── outputs（引用可开 / 未产出不可点 / 关联文档） ──
+PASS	TC-231	[NDF-AC-4] 回报引用的文件与报告在详情中可点开（沿用 DSH 现有文档打开通道）
+		点击后通道调用=1；命中引用=true
+PASS	TC-232	[NDF-AC-4] 未产出的引用条目显示为不可点的「未产出」（不得伪装成可打开）
+		未产出条目可见=true；被误做成可点=false；文本片段=n3QA完成已裁定节点：宿主载荷 + 浮窗承载 + 跳转run: deliver-ndf-node-detail执行会话打开会话 · QA 工作会话 n3done置信度 0.88执行轨迹L9QAdone · 0.882026-12-08T01:00:00Z完成节点详情浮窗的宿主载
+PASS	TC-233	[NDF-AC-4] 详情展示该节点关联的需求/设计文档并可打开
+		点击后通道调用=1；命中文档=true
+
+── jump（有认领会话可跳 / 无认领不提供入口） ──
+PASS	TC-241	[NDF-AC-5] 可从详情跳转到执行该节点的 Worker 会话（当前 DSH 窗口内切换）
+		跳转控件=1；通道调用=1；命中认领会话=true
+PASS	TC-242	[NDF-AC-5] 无认领会话的节点不提供会话跳转入口
+		跳转控件=0；文本提及认领会话=false
+
+── follow（run 跟随会话：分档不变 + 无 run 切换器） ──
+PASS	TC-251	[NDF-AC-6] 浮窗展示的 run 由当前会话决定（Worker=自己节点所在 run / 规划者=自己主理 run），不提供 run 切换器
+		分档判定=true（worker=worker planner=planner unrelated=null）；run 切换控件=0
+
+── readonly（客户端零写 / 宿主聚合零写） ──
+PASS	TC-261	[NDF-AC-7] 详情浮窗纯只读：客户端请求全为 GET，无写方法 / 写端点 / 旁路传输
+		fetch 调用点=4（goal-tree=2）；写方法=false；写端点=false；旁路传输=false
+PASS	TC-262	[NDF-AC-7] 宿主半边只读：详情聚合不改写落盘状态（聚合前后状态文件一致）且无写路由
+		状态指纹一致=true；GET 守卫=4；写路由=false
+
+── refresh（15s 轮询 / 可见即刷 / 无手动刷新依赖） ──
+PASS	TC-271	[NDF-AC-8] 浮窗打开期间按定时轮询刷新（15s + 可见即刷），不要求手动刷新
+		15s 常量=true；visibilitychange=true；详情内手动刷新控件=0
+
+── tiers（Worker / 规划者 / 无关会话分档零回归） ──
+PASS	TC-281	[NDF-AC-9] 现有按会话角色收敛的分档语义不变：Worker 只看自己节点 / 规划者看全树 / 无关会话不渲染
+		worker=worker(n3)；planner=planner；unrelated=null
+
+── robust（旧载荷降级 / 剪枝理由 / 会话已结束） ──
+PASS	TC-291	[NDF-AC-10] 字段缺失 / 引用不存在 / 旧载荷时详情降级为可显示的部分，不出现 [undefined] 类占位文本
+		legacy 回报节点占位符=false；更旧载荷详情占位符=false；片段=n8完成legacy 回报条目节点run: deliver-ndf-node-detail执行会话无认领会话，不提供跳转尚未裁定置信度 0.7执行轨迹L11DEV2026-12-08T01:20:00Z该回报条目未携带回调明细（旧载荷）裁定结论尚未裁定（宿主未提供结论原文）产出与
+PASS	TC-292	[NDF-AC-10] pruned 节点在详情展示剪枝理由
+		载荷含理由=true；详情含理由=true
+PASS	TC-293	[NDF-AC-10] 认领会话已结束 / 不存在时不崩溃，降级显示原因（如「会话已结束」）
+		降级原因=true；跳转控件=0（全部禁用=false）；片段=n7进行中已认领未回报节点run: deliver-ndf-node-detail执行会话会话已结束或不在当前列表尚未裁定置信度未提供执行轨迹尚无回报（暂无账本记录）裁定结论尚未裁定（宿主未提供结论原文）产出与引用尚无产出引用（该节点还没有回报）宿主未提供任务文档已更新 0 秒前
+
+──────────────────────────────────────────────────────────
+总计 22 条：PASS=22  FAIL=0  待交付=0（--strict）
+──────────────────────────────────────────────────────────

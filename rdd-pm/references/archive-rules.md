@@ -71,6 +71,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 - 涉及页面设计/UI/交互体验/前端界面 → `UX`
 - 测试先行（验收用例设计先导）→ `["QA"]` 且**必须显式 `"phase": "DESIGN"`**（tasks-init.json 内逐条填写；缺省会被推断为 `VERIFY`——无任何实现的验收阶段，语义错误）
 - 复合需求（技术+视觉）→ 耦合（UX 依赖 CTO 方案）：起步 `["CTO"]`，CTO 完成后 `set-route -To "UX"` 阶段内交接（串行由数据层保证，UX 抢跑无法 claim）；独立（可并行）：`["CTO","UX"]`（并行语义）或拆两个需求文档分别路由——详见 `references/artifact-routing.md`
+- **并行形态的提示口径**：同阶段白名单内"可同时开始"的角色集由 `rdd-flow next` 的输出机械派生（task.json 的 `currentOwners` + `phase`，PM 不自行推导、不在话术层硬编码名单）——多角色 DESIGN 路由（如 `["CTO","UX","QA"]`）就是「阶段 DESIGN，可同时开始：CTO、UX、QA」，交接时按 transition-guide Step 2/3 并行分支展示「同时交全部 / 任选子集 / 逐个交」，由用户选择，不默认并行
 
 > **快速通道差异**：不对目标角色做任何预设（可能是 DEV、CTO 或 UX）。
 
@@ -92,7 +93,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 1. task.json 路由已设置（Step 4 已在归档步骤完成）
 2. 运行 `next` 展示可流转角色
-3. 推荐角色 + 请求用户确认
+3. 推荐角色 + 请求用户确认（`next` 有 `parallelGroups` 时按并行分支给「同时交全部 / 任选子集 / 逐个交」三选项，名单照抄 `next`，由用户选——不默认并行、不替用户拉起未选角色）
 4. 用户确认后调用交接脚本 `start-role.cmd -Role <目标角色> -TaskId <n>`——脚本按判据链（`RDD_RUNTIME` → `DSH_WEB_URL` → CLI）自动选择后端（Plus / dsh / CLI 三分支，agent 无需判断运行模式）
 
 > 完整流程、后端判据链、交接包生成方式见 `rdd-engine/references/transition-guide.md`。

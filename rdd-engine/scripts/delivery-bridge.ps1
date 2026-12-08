@@ -57,7 +57,13 @@
 #   conclude    final report after all tasks reach terminal state (+ delivery-annex.md),
 #               anchored on the goal root (root semantics: all direct children terminal).
 #               Review reject_return tasks pending at PM are exempt from the gate —
-#               the annex renders them as partial achievement, never as complete
+#               the annex renders them as partial achievement, never as complete.
+#               HARD VALVE (conclude-signoff): a USER signature bound to the current
+#               conclusion content is required — signoff prepare -> user verdict +
+#               short code -> sign -> conclude (SIGNOFF_MISSING/STALE/MISMATCH/CONSUMED)
+#   signoff     conclusion sign-off: prepare (digest + 8-hex short code) / sign
+#               (record the user's verdict verbatim against that digest; archive
+#               signoff/conclude-<runId>.json + kind=signoff ledger entry) / status
 #   lease       advisory Planner session lease (planner-lease.json, stale 30 min)
 #   register-session  record an off-tree direct-handoff dsh session into the
 #               run's sessions.json roster (planner-session-roster): after a
@@ -174,7 +180,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "resume", "conclude", "lease", "register-session", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget")]
+    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "resume", "conclude", "lease", "register-session", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget", "signoff")]
     [string]$Command = "status",
 
     [string]$RunId,
@@ -378,8 +384,11 @@ param(
     # derive (planner-midrun-derive) 复用同一参数承载 propose|confirm|withdraw,
     # design-review (auditor-subagent-review) 复用同一参数承载 submit|status
     # (各命令各自守卫自己的动作集,互不感知)
-    [ValidateSet("open", "resolve", "propose", "confirm", "withdraw", "submit", "status")]
-    [string]$Action,              # conflict / derive / design-review action
+    [ValidateSet("open", "resolve", "propose", "confirm", "withdraw", "submit", "status", "prepare", "sign")]
+    [string]$Action,              # conflict / derive / design-review / signoff action
+    [string]$Nonce,               # signoff sign: the 8-hex short code prepare printed
+                                   # (must match the CURRENT content digest — a stale
+                                   # code means the planner showed the user an old state)
     [string]$ConflictId,          # registry id C<n> (resolve / state-attribute update)
     [ValidateSet("design", "file")]
     [string]$ConflictKind,        # conflict kind for a new entry (design | file)
@@ -418,7 +427,11 @@ delivery-bridge.cmd — 交付桥接 CLI（大需求：PM 归档任务集的整�
   settle       -NodeId <n>                                              （四查门禁：不合格→reclaim/rollback）
   reclaim      （同阶段打回：存活 claim 会话 in-place 优先；存活不可证实且已过 60min 需 -UserVerdict 用户裁决）
                · rollback（跨阶段回退，恒新会话）
-  status / resume / conclude -Summary
+  status / resume
+  signoff      -Action prepare|sign|status [-UserVerdict <用户原话> -Nonce <8位短码>]
+               （结案签字硬门：conclude 不可由规划者独自触发——prepare 取摘要+短码呈用户，
+                 用户给原话后 sign 落签；签字绑定验收报告/任务/阶段/节点内容，变了即失效）
+  conclude     -Summary <结案摘要>                                     （必须有有效签字）
   lease        -Takeover（规划者租约留痕）· register-session（树外直交会话登记入花名册）
   decide / escalate / conflict / replan / derive / design-review        （裁定与计划修正族）
 "@ 
@@ -470,6 +483,18 @@ $repoRoot = Resolve-RepoRoot
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:GoalTreesRoot = Join-Path $repoRoot ".rdd/goal-trees"
 $script:ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# signoff lib (conclude-signoff): the conclusion sign-off valve shared with
+# goal-tree — canonical content binding + record I/O. The bridge computes the
+# SAME digest as the goal-tree conclude it delegates to, so the signature the
+# user gave is verified on both sides. Fail-soft load: a missing lib makes
+# conclude fail CLOSED (SIGNOFF_LIB_UNAVAILABLE), never silently unsigned.
+$script:SignoffLibLoaded = $false
+$signoffLibPath = Join-Path $PSScriptRoot "lib\signoff.ps1"
+if (Test-Path -LiteralPath $signoffLibPath -PathType Leaf) {
+    . $signoffLibPath
+    $script:SignoffLibLoaded = $true
+}
 
 # Stage model: a task's lifecycle crosses roles; each (task, stage) is one tree node.
 # Chain parent: cto -> dev -> qa are parent/child; ux grafts as its own chain head
@@ -4006,7 +4031,12 @@ function Get-DesignReviewVerdict {
     # deferred（doc verdict=fail 的声明通道同样被引擎推导收编——不采信声明值）。
     # deferred 清单交债务账本。legacy（缺键/shape=legacy）逐字节保持旧行为。
     param($ReviewData, [switch]$WakeShape)
-    $script:DebtBlockingDimensions = @('internal_consistency', 'cross_design', 'requirement_alignment', 'user_ruling', 'feasibility')
+    # 数组只取契约枚举 DesignReviewDims 中**可表达**的判据名（与 finding.dimension
+    # 同值域）：internal_consistency / cross_design / alignment(=违反需求对齐)。
+    # goal-tree-wake-model §5.2 的另外两个判据名 requirement_alignment / user_ruling /
+    # feasibility 不是枚举值，绝不能进本数组——曾误写 requirement_alignment，导致
+    # -notcontains 永不命中、alignment blocking 被系统性降级 deferred 放行到 IMPL。
+    $script:DebtBlockingDimensions = @('internal_consistency', 'cross_design', 'alignment')
     $verdict = "pass"
     $blocking = @()
     $deferred = @()
@@ -7718,7 +7748,10 @@ function Get-SettleGateRoles {
 # { scenario; run_id; node_id }.
 $script:RoleHandoffValidators["AUDITOR"] = ${function:Test-DesignReviewFile}
 
-# design-map-gate (fail-fast, S1 lesson): CTO/UX validators join the registry
+# design-map-gate (fail-fast, S1 lesson; CTO) + ux-deliverable-gate (1.5.0, UX v2
+# 继任门：变更地图对 UX 豁免后，转验收 v2 交付完备性——G1 附件必备段 / G2 定稿索引
+# 自洽拒收级，G3 基底声明 / G4 manifest 警示级落 design_maps): CTO/UX validators
+# join the registry
 # OUTSIDE the verbatim-synced block — same pattern as AUDITOR above with the same
 # class of justification: the validator needs bridge context (run_id →
 # bridge.json → task designDocs) which only the bridge scenario carries; the
@@ -7737,8 +7770,9 @@ function Test-RoleDesignMapGate {
     #   F3 行不可解析 —— DESIGN_MAP_INVALID 非 legacy                        -> 拒
     #   F4 计数不一致 —— 计数行声明 ≠ 实际解析                              -> 拒
     # legacy 降级（旧格式地图）保持警示级不拒（既有语义逐字节）。作用域 = 出场角色
-    # 自己的在盘设计文档（-cto/-ux 后缀归属）；角色尚无在盘文档 → 静默通过（空产物
-    # 归四查其余三项管），文档在册但段缺失 → 拒并给出修复指引。
+    # 自己的在盘设计文档（-cto 后缀归属；UX 自 1.5.0 design-map-ux-exempt 豁免——
+    # UX 交接改走 Test-RoleUxDeliverableGate，本函数仅注册 CTO）；角色尚无在盘
+    # 文档 → 静默通过（空产物归四查其余三项管），文档在册但段缺失 → 拒并给出修复指引。
     param($GatePayload, [string]$Role)
     if ($null -eq $GatePayload -or ([string]$GatePayload['scenario']) -ne 'bridge') { return @() }
     $runId = [string]$GatePayload['run_id']
@@ -7762,7 +7796,7 @@ function Test-RoleDesignMapGate {
         # 且 settle 时点低频，重解析成本可忽略——门永远拿最新事实。
         $parsed = Read-DesignChangeMap $np.abs $np.rel
         if (-not [bool]$parsed['section_seen']) {
-            $problems += "design_map gate: $($np.rel) 缺「## 变更地图」段——机读契约见 rdd-cto/design-template.md / rdd-ux/references/spec-template.md（行格式：完整路径 + [新增|修改|删除] + 说明，另附计数行）；格式级缺失使文件重叠检测/DEV 蓝图/回执核对对该文档失明，补段后重报"
+            $problems += "design_map gate: $($np.rel) 缺「## 变更地图」段——机读契约见 rdd-cto/design-template.md（行格式：完整路径 + [新增|修改|删除] + 说明，另附计数行）；格式级缺失使文件重叠检测/DEV 蓝图/回执核对对该文档失明，补段后重报"
             continue
         }
         if (@(Convert-ToSafeArray $parsed['files']).Count -eq 0 -and $null -eq $parsed['counts'] -and -not [bool]$parsed['legacy']) {
@@ -7782,10 +7816,183 @@ function Test-RoleDesignMapGate {
 }
 
 function Test-RoleDesignMapGateCto { param($GatePayload) return @(Test-RoleDesignMapGate -GatePayload $GatePayload -Role 'CTO') }
-function Test-RoleDesignMapGateUx  { param($GatePayload) return @(Test-RoleDesignMapGate -GatePayload $GatePayload -Role 'UX') }
 
 $script:RoleHandoffValidators["CTO"] = ${function:Test-RoleDesignMapGateCto}
-$script:RoleHandoffValidators["UX"] = ${function:Test-RoleDesignMapGateUx}
+
+function Test-RoleUxDeliverableGate {
+    # ux-deliverable-gate（1.5.0，design-map-ux-exempt 的继任门）：UX 角色交接时点的
+    # 交付完备性检查，格式级、零 LLM。变更地图契约已对 UX 豁免（UX v2 交互稿为中心
+    # 重构：视觉参数活在稿内标注，附件只补图外参数——rdd-ux/references/spec-template.md），
+    # 本门转而验收 v2 真实产物结构：
+    #   G1 附件必备段（拒收级）——出场 UX 文档（-ux.md 后缀归属）缺「需求覆盖映射」/
+    #      「定稿产物索引」「设计决策记录」任一段 -> 拒（段级正则容忍编号前缀）
+    #   G2 定稿索引自洽（拒收级）——design/mockups/final-index.json 缺失/不可解析，或
+    #      任一 mockups[].file 指向的文件不在盘 -> 拒（「交付即链接」的机器保证：索引
+    #      挂链、文件在盘；空 mockups[] 合法——纯文案等无可视产物任务）
+    #   G3 基底声明 / G4 manifest 可解析 = 警示级，不入本拒收通道（落 Read-DesignChangeMap
+    #   的 UX 分支 design_maps 警示，status 可见、不拒收）。角色尚无在盘 UX 文档 →
+    #   静默通过（空产物归四查其余三项管）——与原 design-map 门同一空产物语义。
+    #   G5 规则门单向引用（v1.1）——只读每稿旁 sidecar 记录的结论，交付门对规则没有自己的判断。
+    param($GatePayload)
+    $ctx = Get-UxGateBridgeContext -GatePayload $GatePayload
+    if ($null -eq $ctx) { return @() }
+    $problems = @()
+    $attach = Test-UxGateAttachmentSections -Bridge $ctx.bridge -Task $ctx.task
+    $problems += @($attach.problems)
+    if ($attach.count -eq 0) { return $problems }
+    $index = Test-UxGateFinalIndex -Archive ([string]$ctx.bridge.archive)
+    $problems += @($index.problems)
+    if ($null -ne $index.index) {
+        $problems += @(Test-UxDeliverableRuleGateSidecars -ArchiveRoot ([string]$ctx.bridge.archive) -FinalIndex $index.index)
+    }
+    return $problems
+}
+
+function Get-UxGateBridgeContext {
+    # bridge scenario 上下文解析（run -> bridge -> node -> task）；非 bridge / 缺上下文 -> $null
+    param($GatePayload)
+    if ($null -eq $GatePayload -or ([string]$GatePayload['scenario']) -ne 'bridge') { return $null }
+    $runId = [string]$GatePayload['run_id']
+    $nodeId = [string]$GatePayload['node_id']
+    if ([string]::IsNullOrWhiteSpace($runId) -or [string]::IsNullOrWhiteSpace($nodeId)) { return $null }
+    $runDir = Get-BridgeRunDir $runId
+    $bridge = Read-Bridge $runDir
+    if ($null -eq $bridge) { return $null }
+    $map = Get-NodeTaskStage $bridge $nodeId
+    if ($null -eq $map) { return $null }
+    $flow = Read-ArchiveTasks $bridge.archive
+    $task = Find-ArchiveTask $flow.tasks ([int]$map.task_id)
+    if ($null -eq $task) { return $null }
+    return @{ bridge = $bridge; task = $task }
+}
+
+function Test-UxGateAttachmentSections {
+    # G1：-ux.md 附件必备段（需求覆盖映射 / 定稿产物索引 / 设计决策记录）
+    param($Bridge, $Task)
+    $problems = @()
+    $count = 0
+    foreach ($d in @(Convert-ToSafeArray $Task.designDocs)) {
+        $np = Convert-DesignDocRelPath $Bridge ([string]$d.path)
+        if ([string]::IsNullOrWhiteSpace($np.rel) -or -not $np.abs) { continue }
+        if (-not (([string]$np.rel).ToLower().EndsWith('-ux.md'))) { continue }
+        $count++
+        $content = ''
+        try { $content = [System.IO.File]::ReadAllText($np.abs, [System.Text.Encoding]::UTF8) }
+        catch { $problems += "ux_deliverable gate: $($np.rel) 读取失败 ($($_.Exception.Message))"; continue }
+        $missing = @()
+        foreach ($sec in @('需求覆盖映射', '定稿产物索引', '设计决策记录')) {
+            if ($content -notmatch ('(?m)^\s*##\s*(?:\d+\.\s*)?' + $sec)) { $missing += $sec }
+        }
+        if ($missing.Count -gt 0) {
+            $problems += "ux_deliverable gate: $($np.rel) 缺附件必备段（$($missing -join ' / ')）——v2 附件模板必备段（rdd-ux/references/spec-template.md），补段后重报"
+        }
+    }
+    return @{ problems = $problems; count = $count }
+}
+
+function Test-UxGateFinalIndex {
+    # G2：final-index.json 在盘 / 可解析 / 条目无死链；返回问题串与解析后的索引（供 G5 只读引用）
+    param([string]$Archive)
+    $fiPath = Join-Path (Join-Path $Archive 'design/mockups') 'final-index.json'
+    if (-not (Test-Path -LiteralPath $fiPath -PathType Leaf)) {
+        return @{ problems = @("ux_deliverable gate: design/mockups/final-index.json 缺失——定稿索引是 UX v2 收尾必产物（rdd-ux/references/execution-strategy.md 通用收尾流程），生成后重报"); index = $null }
+    }
+    $fi = $null
+    try { $fi = [System.IO.File]::ReadAllText($fiPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json }
+    catch { return @{ problems = @("ux_deliverable gate: design/mockups/final-index.json 解析失败 ($($_.Exception.Message))——修复 JSON 后重报"); index = $null } }
+    $problems = @()
+    foreach ($m in @(Convert-ToSafeArray $fi.mockups)) {
+        $f = [string](Get-GateField $m 'file')
+        if ([string]::IsNullOrWhiteSpace($f)) {
+            $problems += "ux_deliverable gate: final-index.json 存在无 file 字段的条目——每条 mockups[] 必须指向真实产物"
+            continue
+        }
+        $fAbs = Join-Path $Archive ($f -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $fAbs -PathType Leaf)) {
+            $problems += "ux_deliverable gate: final-index.json 条目指向的文件不在盘：$f——定稿索引是「交付即链接」的机器保证（死链=交付不完整），修复后重报"
+        }
+    }
+    return @{ problems = $problems; index = $fi }
+}
+
+function Read-RuleGateSidecar {
+    # 规则门 sidecar 只读解析：不存在 / 不可解析 两态区分（不可解析由 G5 计为拒收）
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ exists = $false; ok = $false; data = $null } }
+    try {
+        $text = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+        return @{ exists = $true; ok = $true; data = ($text | ConvertFrom-Json) }
+    } catch {
+        return @{ exists = $true; ok = $false; data = $null }
+    }
+}
+
+function Get-RuleGateSidecarState {
+    param($Sidecar)
+    if ($null -eq $Sidecar) { return '' }
+    return [string](Get-GateField (Get-GateField $Sidecar 'policy') 'state')
+}
+
+function Get-RuleGateLastVerdict {
+    param($Sidecar)
+    if ($null -eq $Sidecar) { return '' }
+    $rounds = @(Convert-ToSafeArray (Get-GateField $Sidecar 'rounds'))
+    if ($rounds.Count -gt 0) {
+        $v = [string](Get-GateField $rounds[$rounds.Count - 1] 'verdict')
+        if (-not [string]::IsNullOrWhiteSpace($v)) { return $v }
+    }
+    return [string](Get-GateField $Sidecar 'verdict')
+}
+
+function Get-RuleGateRejectIds {
+    param($Sidecar)
+    $ids = @()
+    foreach ($r in @(Convert-ToSafeArray (Get-GateField $Sidecar 'rules'))) {
+        if ([string](Get-GateField $r 'verdict') -ne 'reject') { continue }
+        $id = [string](Get-GateField $r 'id')
+        if (-not [string]::IsNullOrWhiteSpace($id)) { $ids += $id }
+    }
+    return $ids
+}
+
+function Test-UxDeliverableRuleGateSidecars {
+    # G5（规则门单向引用，v1.1）：只读每稿旁的 <稿名>.gate.json 结论——不解析稿、不复判任何规则。
+    # 语义：无 sidecar 且同目录无 on 态 sidecar → 静默（off / 未初始化态零残留）；
+    #       sidecar 不可解析 → 拒；定稿条目无 sidecar 但同目录有 on 态 sidecar → 拒（定稿稿未经规则门）；
+    #       on 态 sidecar 且末轮 verdict=reject 且裁决不是 accepted → 拒（附规则 ID）。
+    param([string]$ArchiveRoot, $FinalIndex)
+    $problems = @()
+    foreach ($m in @(Convert-ToSafeArray (Get-GateField $FinalIndex 'mockups'))) {
+        $f = [string](Get-GateField $m 'file')
+        if ([string]::IsNullOrWhiteSpace($f)) { continue }
+        if (-not $f.ToLowerInvariant().EndsWith('.html')) { continue }
+        $abs = Join-Path $ArchiveRoot ($f -replace '/', '\')
+        $read = Read-RuleGateSidecar -Path ($abs + '.gate.json')
+        if ($read.exists -and -not $read.ok) {
+            $problems += "ux_deliverable gate: $f 旁的规则门 sidecar 不可解析——修复 JSON 或重跑规则门后重报"
+            continue
+        }
+        if (-not $read.exists) {
+            $onCount = 0
+            foreach ($sf in @(Get-ChildItem -LiteralPath (Split-Path -Parent $abs) -Filter '*.gate.json' -File -ErrorAction SilentlyContinue)) {
+                if ((Get-RuleGateSidecarState (Read-RuleGateSidecar -Path $sf.FullName).data) -eq 'on') { $onCount++ }
+            }
+            if ($onCount -gt 0) {
+                $problems += "ux_deliverable gate: 定稿条目 $f 未经规则门（同目录存在 on 态 sidecar 而本条目无）——补跑规则门后重报"
+            }
+            continue
+        }
+        if ((Get-RuleGateSidecarState $read.data) -ne 'on') { continue }
+        if ((Get-RuleGateLastVerdict -Sidecar $read.data) -ne 'reject') { continue }
+        $final = Get-GateField $read.data 'final'
+        if ([string](Get-GateField $final 'resolution') -eq 'accepted') { continue }
+        $ids = @(Get-RuleGateRejectIds -Sidecar $read.data)
+        $problems += "ux_deliverable gate: 定稿条目 $f 带未裁决的规则门拒收（规则 ID: $($ids -join ', ')）——先经 SetResolution 裁决或修到通过后重报"
+    }
+    return $problems
+}
+
+$script:RoleHandoffValidators["UX"] = ${function:Test-RoleUxDeliverableGate}
 
 function Write-QualityScanTempFile {
     # Materialize the accepted callback's quality_scan credential as a temp
@@ -8155,7 +8362,9 @@ function New-SettleResult {
     # settle response assembly (shared by mapped and tree-level targets).
     # Notes (wake-stakeholder-note): claimed same-task slots that received an
     # informational pointer because their holders may be waiting on this settle.
-    param($Target, $Tail, $Push, $Bridge, $Warnings, [string[]]$Notes = @())
+    # Passive: live parallel peers NOT fed by the settled stage (feed table
+    # discrimination) — recorded for status visibility, deliberately not pushed.
+    param($Target, $Tail, $Push, $Bridge, $Warnings, [string[]]$Notes = @(), [string[]]$Passive = @())
     $taskIdOut = $(if ($Target.tree_level) { $null } else { $Target.task_id })
     return @{
         success = $true
@@ -8173,6 +8382,7 @@ function New-SettleResult {
             acceptance      = Get-AcceptanceSection $Bridge
             auto_push       = @{ trigger = $Push.trigger; pushed = @($Push.pushed); failed = @($Push.failed); skipped = @($Push.skipped | ForEach-Object { "$($_.node):$($_.reason)" }) }
             stakeholder_notes = @($Notes)
+            stakeholder_passive = @($Passive)
             warnings        = $Warnings
             next_step       = $(if (@($Push.failed).Count -gt 0) { "repair failed pushes: session-create class auto-retries via status; pointer class → dispatch -NodeId <id> manually" } elseif ([string]$Tail.taskLifecycle -eq "completed") { "task $($Target.task_id) reached terminal state" } else { "unlocked nodes pushed automatically (see auto_push); failures retry via status touch" })
         }
@@ -8206,6 +8416,26 @@ function Invoke-SettleDerivationTail {
     }
 }
 
+function Get-StageFeedConsumers {
+    # settle-stakeholder discrimination (2026-11-01 PTC over-broadcast fix):
+    # which holder stages DIRECTLY consume $Stage's deliverable per the phase
+    # model (PM -> (CTO || UX) -> DEV -> QA). Parallel design peers never
+    # consume each other mid-flight — broadcasting them an action-nudged note
+    # manufactured phantom re-reports (UX re-reporting on CTO/QA settles it
+    # never depended on). Return $null = unknown stage, no discrimination
+    # (conservative notify-all keeps the original scrollable-room wake
+    # guarantee for exotic stages).
+    param([string]$Stage)
+    switch ($Stage) {
+        'PM'  { return @('CTO','UX','DEV','QA') }
+        'CTO' { return @('DEV') }
+        'UX'  { return @('DEV') }
+        'DEV' { return @('QA') }
+        'QA'  { return @() }
+        default { return $null }
+    }
+}
+
 function Send-SettleStakeholderNotes {
     # wake-stakeholder-note (2026-10-24 scrollable-room incident): a settle
     # changes the inputs of the task's OTHER claimed slots, but the push gate
@@ -8215,13 +8445,19 @@ function Send-SettleStakeholderNotes {
     # live holder — pointer-only by design (the node stays claimed; the note
     # rides the ordinary start-role reuse carrier so the attempt lands in the
     # push ledger). Failures are isolated data (warnings), never settle failures.
+    # 2026-11-01 discrimination: the pointer now reaches only holders whose
+    # stage DIRECTLY consumes the settled stage (Get-StageFeedConsumers);
+    # parallel peers (e.g. CTO settle -> UX holder) are passive — visible in
+    # the settle result (stakeholder_passive), no push, no action nudge.
     param([string]$RunDir, $Bridge, [int]$TaskId, [string]$SettledNode, [string]$SettledStage)
     $notes = @()
+    $passive = @()
     $warnings = @()
     $slots = @()
     if ($Bridge.tasks.Contains("$TaskId") -and $Bridge.tasks["$TaskId"].Contains('stages') -and $null -ne $Bridge.tasks["$TaskId"]['stages']) {
         foreach ($roleKey in @($Bridge.tasks["$TaskId"]['stages'].Keys)) { $slots += [string]$Bridge.tasks["$TaskId"]['stages'][$roleKey] }
     }
+    $consumers = Get-StageFeedConsumers $SettledStage
     $view = Get-TreeStatusView ([string]$Bridge.run_id)
     foreach ($slot in $slots) {
         if ($slot -eq $SettledNode) { continue }
@@ -8231,14 +8467,18 @@ function Send-SettleStakeholderNotes {
         if ($live.liveness -ne 'alive' -or [string]::IsNullOrWhiteSpace([string]$live.session_id)) { continue }
         $slotMap = Get-NodeTaskStage $Bridge $slot
         if ($null -eq $slotMap) { continue }
-        $appendix = "【上游交付通知】任务 #$TaskId 的 $SettledStage 阶段节点 $SettledNode 已通过 settle。若你的在途工作在等待该交付（如重做后的复验），请基于最新产物继续并出报；本节点仍由你持有（claimed），无需重新 claim。"
+        if ($null -ne $consumers -and @($consumers) -notcontains [string]$slotMap.stage) {
+            $passive += "$slot/$([string]$slotMap.stage) (passive: $SettledStage settle 不为该阶段的直接输入——状态经 status 可见，不推送)"
+            continue
+        }
+        $appendix = "【上游交付通知】任务 #$TaskId 的 $SettledStage 阶段节点 $SettledNode 已通过 settle。你的阶段直接消费该交付——若你的在途工作在等待它（如重做后的复验），可基于最新产物继续；本节点仍由你持有（claimed），无需重新 claim。"
         $cand = @{ node = $slot; stage = [string]$slotMap.stage; task_id = $TaskId; tree_level = $false }
         $push = Invoke-StartRolePush -Cand $cand -RunDir $RunDir -Bridge $Bridge -TaskText (Get-NodeTaskText -RunId ([string]$Bridge.run_id) -NodeId $slot) -ExistingSessionId ([string]$live.session_id) -Appendix $appendix
         $Bridge = $push.bridge
         if ($push.ok) { $notes += "$slot/$([string]$slotMap.stage)" }
         else { $warnings += "stakeholder note to claimed slot $slot (holder $($live.session_id)) failed: $($push.error)" }
     }
-    return @{ bridge = $Bridge; notes = $notes; warnings = $warnings }
+    return @{ bridge = $Bridge; notes = $notes; passive = $passive; warnings = $warnings }
 }
 
 function Invoke-BridgeSettle {
@@ -8297,16 +8537,20 @@ function Invoke-BridgeSettle {
 
     # wake-stakeholder-note: same-task claimed slots whose live holders may be
     # waiting on the settled delivery get an informational pointer (see
-    # Send-SettleStakeholderNotes — the claimed-node blind spot of the push gate).
+    # Send-SettleStakeholderNotes — the claimed-node blind spot of the push
+    # gate). Discriminated by stage feed (parallel peers land in stakeholder_
+    # passive — status-visible, no push, no nudge).
     $stakeNotes = @()
+    $stakePassive = @()
     if (-not [bool]$target.tree_level -and $null -eq $target.derivation) {
         $noteRes = Send-SettleStakeholderNotes -RunDir $runDir -Bridge $bridge -TaskId ([int]$target.task_id) -SettledNode $NodeId -SettledStage ([string]$target.stage)
         $bridge = $noteRes.bridge
         $stakeNotes = @($noteRes.notes)
+        $stakePassive = @($noteRes.passive)
         $warnings += @($noteRes.warnings)
     }
 
-    return New-SettleResult -Target $target -Tail $tail -Push $push -Bridge $bridge -Warnings $warnings -Notes $stakeNotes
+    return New-SettleResult -Target $target -Tail $tail -Push $push -Bridge $bridge -Warnings $warnings -Notes $stakeNotes -Passive $stakePassive
 }
 
 function Add-PendingSync {
@@ -9186,10 +9430,35 @@ function Invoke-BridgeStatus {
         $nextStep = "all tasks terminal BUT 验收链未收口（acceptance=$([string]$acc['status'])：[集成/联调]→[整体验收]）——链随触发点自愈推进；若停驻查 acceptance.last_error / auto_push_touch.note（lease 占用或 graft 失败）。直接 conclude 会撞 ACCEPTANCE_PENDING 硬门，勿用。"
     }
     elseif ($view.terminalCount -eq $view.flow_taskCount -and $view.flow_taskCount -gt 0) {
-        $nextStep = "all tasks terminal — conclude: delivery-bridge.cmd -Command conclude -RunId $RunId -Summary <...>"
+        $nextStep = "all tasks terminal — 结案需用户签字：先 delivery-bridge.cmd -Command signoff -RunId $RunId -Action prepare（取摘要+短码呈用户），用户给原话后 -Action sign -UserVerdict ""<用户原话>"" -Nonce <短码>，再 delivery-bridge.cmd -Command conclude -RunId $RunId -Summary <...>"
     }
     else {
         $nextStep = "settle reported nodes; pushes are automatic (initial/unlock/reclaim/rollback + status touch); claimable now: [$($view.claimable -join ', ')]"
+    }
+
+    # conclude-signoff visibility (conclude-signoff): is a user signature in
+    # hand, and does it still match the current content? (missing / valid /
+    # stale / consumed) — visible BEFORE the planner attempts the terminal step.
+    $signoffView = $null
+    if ($script:SignoffLibLoaded) {
+        $sctx = Get-BridgeSignoffContext -RunDir $runDir -Bridge $bridge
+        if ($sctx.ok) {
+            $sv = Test-SignoffValidity -RunDir $runDir -Scope 'bridge' -ArchivePath $sctx.archive -CommandName 'delivery-bridge' -RunId $RunId
+            $signoffView = [ordered]@{
+                valid         = $sv.ok
+                state         = $(if ($sv.ok) { 'valid' } else { [string]$sv.code })
+                current_short = $sctx.digest.short
+                signoff_file  = $sctx.path
+                signed_at     = $(if ($sv.record) { [string]$sv.record.signed_at } else { $null })
+                verdict       = $(if ($sv.record) { [string]$sv.record.verdict } else { $null })
+            }
+        }
+        else {
+            $signoffView = [ordered]@{ valid = $false; state = [string]$sctx.code; signoff_file = $null; signed_at = $null; verdict = $null }
+        }
+    }
+    if ($view.terminalCount -eq $view.flow_taskCount -and $view.flow_taskCount -gt 0 -and $null -ne $signoffView -and -not $signoffView.valid -and [string]$view.tree.state -eq 'running') {
+        $warnings += "conclude-signoff: 用户签字未就绪（$($signoffView.state)）——conclude 前必须 signoff -Action prepare 取摘要+短码呈用户"
     }
 
     return @{
@@ -9220,6 +9489,7 @@ function Invoke-BridgeStatus {
             pending_sync   = $view.repair.remaining
             repaired_now   = $view.repair.repaired
             lease          = $view.lease
+            signoff        = $signoffView
             terminal       = "$($view.terminalCount)/$($view.flow_taskCount)"
             warnings       = $warnings
             next_step      = $nextStep
@@ -9293,7 +9563,7 @@ function New-ResumeSteps {
             $steps += "All tasks terminal — R1 验收链（[集成/联调]→[整体验收]）尚未收口（acceptance=$([string]$accR['status'])）：链随触发点自愈推进，status 可见 acceptance.last_error；勿直接 conclude（ACCEPTANCE_PENDING 硬门）。"
         }
         else {
-            $steps += "All tasks terminal — conclude with a summary."
+            $steps += "All tasks terminal — 结案需用户签字（signoff -Action prepare 取短码呈用户 → 用户原话 → sign）后再 conclude。"
         }
     }
     $steps += "Reported nodes are never re-consumed; duplicate sessions get deterministic conflict feedback from bridge claim."
@@ -9574,6 +9844,156 @@ function Complete-BridgeConclude {
     return @{ checkOk = $checkOk; checkIssues = $checkIssues; ruling = $ruling }
 }
 
+# === Command: signoff (conclude-signoff) ======================================
+# The conclusion sign-off valve (bridge form). Same canonical binding as the
+# goal-tree side (lib/signoff.ps1), computed over the archive's acceptance
+# report + task terminal states + stage acceptance/design-review states + the
+# tree's node states: the user's verdict authorizes exactly the content they
+# were shown, for exactly one conclusion.
+#   prepare -> digest + 8-hex short code + human summary (nothing written)
+#   sign    -> record the verdict verbatim (+ archive decision-ledger entry)
+#   status  -> record + whether it still matches the current content
+# conclude refuses without a matching, unconsumed record (SIGNOFF_*).
+
+function Get-BridgeSignoffContext {
+    param([string]$RunDir, $Bridge)
+    if (-not $script:SignoffLibLoaded) {
+        return @{ ok = $false; code = 'SIGNOFF_LIB_UNAVAILABLE'; message = "签字库不可用（scripts/lib/signoff.ps1 缺失）：结案签字是硬门，安装不完整时拒绝签发/结案。" }
+    }
+    $archivePath = [string]$Bridge.archive
+    if ([string]::IsNullOrWhiteSpace($archivePath)) {
+        return @{ ok = $false; code = 'SIGNOFF_ARCHIVE_UNRESOLVED'; message = "bridge.json 的 archive 缺失：签字无处落盘，结案拒绝。" }
+    }
+    $digest = Get-SignoffDigest -RunDir $RunDir -Scope 'bridge' -ArchivePath $archivePath
+    if ($null -eq $digest) {
+        return @{ ok = $false; code = 'SIGNOFF_STATE_UNREADABLE'; message = "无法读取 run 状态（manifest.json / state/tree.json），签字绑定无法计算。" }
+    }
+    $path = Get-SignoffFilePath -RunDir $RunDir -Scope 'bridge' -ArchivePath $archivePath
+    return @{ ok = $true; scope = 'bridge'; archive = $archivePath; digest = $digest; path = $path }
+}
+
+function Invoke-BridgeSignoff {
+    $runDir = Get-BridgeRunDir $RunId
+    $bridge = Require-Bridge $runDir
+
+    if ([string]::IsNullOrWhiteSpace($Action)) {
+        Write-ErrorResult "MISSING_SIGNOFF_ACTION" "-Action is required: prepare | sign | status" 1
+    }
+    $ctx = Get-BridgeSignoffContext -RunDir $runDir -Bridge $bridge
+    if (-not $ctx.ok) { Write-ErrorResult $ctx.code $ctx.message 3 }
+
+    switch ($Action) {
+        "prepare" {
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    run_id       = $RunId
+                    scope        = $ctx.scope
+                    digest       = $ctx.digest.digest
+                    short        = $ctx.digest.short
+                    binding      = $ctx.digest.summary
+                    signoff_file = $ctx.path
+                    next_step    = "把 binding 摘要与短码 $($ctx.digest.short) 呈用户；用户确认后执行 sign -UserVerdict ""<用户原话>"" -Nonce $($ctx.digest.short)，再 conclude。验收报告/任务/阶段/节点任一变化都会让短码失效，需重新 prepare。"
+                }
+            }
+        }
+        "sign" {
+            if ([string]::IsNullOrWhiteSpace($UserVerdict)) {
+                Write-ErrorResult "SIGNOFF_VERDICT_MISSING" "签字必须有用户原话：-UserVerdict ""<用户裁决原文>""（规划者不得代签、不得改写）。" 1
+            }
+            if ([string]::IsNullOrWhiteSpace($Nonce)) {
+                Write-ErrorResult "SIGNOFF_NONCE_MISMATCH" "缺少短码：先 signoff -Action prepare 取当前结案内容的 8 位短码，再连同用户原话一起 sign。" 1
+            }
+            if (-not [string]::Equals($Nonce.Trim(), [string]$ctx.digest.short, [System.StringComparison]::OrdinalIgnoreCase)) {
+                Write-ErrorResult "SIGNOFF_NONCE_MISMATCH" "短码与当前结案内容不符（给的是 '$($Nonce.Trim())'，当前是 $($ctx.digest.short)）——你看到的摘要已经过期（验收报告/任务/阶段/节点有变化），重新 prepare 并把新短码呈用户。" 1
+            }
+            $existing = Read-SignoffRecord $ctx.path
+            if ($null -ne $existing -and -not [string]::IsNullOrWhiteSpace([string]$existing.consumed_at)) {
+                Write-ErrorResult "SIGNOFF_CONSUMED" "该签字已于 $([string]$existing.consumed_at) 被消费（一次签字只授权一次结案）。" 1
+            }
+            $history = @()
+            if ($null -ne $existing) {
+                $history = @($existing.history)
+                $history += ,([ordered]@{
+                    digest        = [string]$existing.digest
+                    nonce         = [string]$existing.nonce
+                    verdict       = [string]$existing.verdict
+                    signed_at     = [string]$existing.signed_at
+                    superseded_at = Get-UtcNowIso
+                })
+            }
+            $now = Get-UtcNowIso
+            $record = [ordered]@{
+                schema           = 1
+                run_id           = $RunId
+                scope            = $ctx.scope
+                digest           = $ctx.digest.digest
+                nonce            = $ctx.digest.short
+                verdict          = $UserVerdict
+                signer           = 'user'
+                signed_at        = $now
+                binding          = $ctx.digest.summary
+                consumed_at      = $null
+                consumed_outcome = $null
+                history          = $history
+            }
+            Write-SignoffRecord -Path $ctx.path -Record $record
+
+            # 归档决策账本留痕（advisory：签字文件才是硬门，账本入账失败不撤签）
+            $warning = $null
+            try {
+                $extra = [ordered]@{
+                    checkpoint   = 'conclude'
+                    digest       = $ctx.digest.digest
+                    nonce        = $ctx.digest.short
+                    scope        = 'bridge'
+                    signoff_file = $ctx.path
+                    signer       = 'user'
+                }
+                $payload = New-LedgerEntryPayload -KindText 'signoff' -RunIdText $RunId -BackgroundText ("结案签字：conclude 用户签署（绑定 $($ctx.digest.short)）") -OptionsArr @('结案', '不结案（继续返工）') -DecisionText $UserVerdict -ReasonText '用户签字硬门：conclude 必须有用户签字，签字绑定签署时刻的验收报告/任务终态/阶段/节点内容；内容再变即失效' -DeciderText 'user' -Extra $extra
+                $entry = Add-DecisionEntry -LedgerPath (Get-ArchiveDecisionsPath $ctx.archive) -LockDir $ctx.archive -Entry $payload -Advisory
+                if ($entry -is [System.Collections.IDictionary] -and $entry.Contains('failed') -and $entry['failed'] -eq $true) {
+                    $warning = "决策账本入账失败（advisory）：$([string]$entry['error'])"
+                }
+            }
+            catch { $warning = "决策账本入账失败（advisory）：$($_.Exception.Message)" }
+
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    signed       = $true
+                    run_id       = $RunId
+                    scope        = $ctx.scope
+                    digest       = $ctx.digest.digest
+                    short        = $ctx.digest.short
+                    signoff_file = $ctx.path
+                    signed_at    = $now
+                    ledger       = $warning
+                    next_step    = "签字已落盘，可以 conclude；结案内容之后再变则该签字失效（SIGNOFF_STALE），需重新呈用户。"
+                }
+            }
+        }
+        "status" {
+            $rec = Read-SignoffRecord $ctx.path
+            $v = Test-SignoffValidity -RunDir $runDir -Scope 'bridge' -ArchivePath $ctx.archive -CommandName 'delivery-bridge' -RunId $RunId
+            return @{
+                success = $true
+                data    = [ordered]@{
+                    run_id         = $RunId
+                    scope          = 'bridge'
+                    signoff_file   = $ctx.path
+                    current_digest = $ctx.digest.digest
+                    current_short  = $ctx.digest.short
+                    record         = $rec
+                    valid          = $v.ok
+                    code           = $(if ($v.ok) { $null } else { [string]$v.code })
+                    message        = $(if ($v.ok) { $null } else { [string]$v.message })
+                }
+            }
+        }
+    }
+}
+
 function Invoke-BridgeConclude {
     $runDir = Get-BridgeRunDir $RunId
     $bridge = Require-Bridge $runDir
@@ -9605,6 +10025,13 @@ function Invoke-BridgeConclude {
     if ((Test-PropPresent $gate 'conclusion')) { $conclusion = [string]$gate.conclusion }
 
     $anchorInfo = Resolve-ConcludeAnchor $runDir $bridge $flow $treeData
+
+    # conclude-signoff (hard valve, checked LAST so the user is only asked to
+    # sign a state that passes every mechanical gate): the signature the planner
+    # recorded must exist, be unconsumed, and its digest must still match the
+    # CURRENT content (acceptance report bytes / task states / stages / nodes).
+    $signoffGate = Test-SignoffValidity -RunDir $runDir -Scope 'bridge' -ArchivePath ([string]$bridge.archive) -CommandName 'delivery-bridge' -RunId $RunId
+    if (-not $signoffGate.ok) { Write-ErrorResult $signoffGate.code $signoffGate.message 1 }
 
     # 1) goal-tree conclude (auto-closes the open round; renders final-report.md)
     $r = Invoke-GoalTree @("-Command", "conclude", "-RunId", $RunId, "-Outcome", "achieved", "-AnchorNodeId", $anchorInfo.anchor, "-Summary", $Summary)
@@ -11263,12 +11690,35 @@ function Read-DesignChangeMap {
     }
     # design-map-gate 盲点修复：文档完全没有变更地图段时此前零信号（files=[] 且
     # warnings=[]——exploration-cache-ux S1 实录：两份 UX 文档静默失明，机械链全盲
-    # 直到汇聚审查才发现）。段缺失仅对机读契约适用的角色文档（-cto/-ux 后缀归属）
-    # 显式警示；QA 测试先行文档与无角色归属文档不受该契约约束，保持静默通过。
+    # 直到汇聚审查才发现）。design-map-ux-exempt（1.5.0）后契约仅 CTO 强制：段缺失
+    # 对 -cto 文档显式警示（settle 将拒）；UX 文档缺失该段属预期静默（UX v2 交互稿
+    # 为中心重构，不产变更地图；带段仍机读喂机械链）；QA 测试先行文档与无角色归属
+    # 文档不受该契约约束，保持静默通过。
+    # ux-deliverable-gate G3/G4（警示级，design_maps 持久化、status 可见、不拒收）：
+    # 仅对 UX 归属文档检查 v2 交付完备性软信号——G3 附件未见「基底声明」（改现有页
+    # 应声明基底；纯文案/无基底任务可空，故警示不拒）；G4 同归档 mockups/manifest.json
+    # 在盘但不可解析或 variants 空（方案对比页数据源）。
+    $docRole = Get-DesignDocRole $DocRelPath
     if (-not $res['section_seen']) {
-        $docRole = Get-DesignDocRole $DocRelPath
-        if ($docRole -eq 'CTO' -or $docRole -eq 'UX') {
-            $res.warnings += "DESIGN_MAP_INVALID:无「## 变更地图」段($DocRelPath)——机读契约缺失(rdd-cto/design-template.md / rdd-ux/references/spec-template.md 行格式契约)；文件重叠机械检测与 DEV 蓝图对该文档失明，settle design_map 门将拒绝该角色交付"
+        if ($docRole -eq 'CTO') {
+            $res.warnings += "DESIGN_MAP_INVALID:无「## 变更地图」段($DocRelPath)——机读契约缺失(rdd-cto/design-template.md 行格式契约)；文件重叠机械检测与 DEV 蓝图对该文档失明，settle design_map 门将拒绝该角色交付"
+        }
+    }
+    if ($docRole -eq 'UX') {
+        if ($content -notmatch '基底声明') {
+            $res.warnings += "UX_DELIVERABLE_WARN:附件未见「基底声明」——改现有页应声明基底（纯文案/无基底任务可忽略）($DocRelPath)"
+        }
+        $mfPath = Join-Path (Join-Path (Split-Path $DocAbsPath -Parent) 'mockups') 'manifest.json'
+        if (Test-Path -LiteralPath $mfPath -PathType Leaf) {
+            try {
+                $mf = [System.IO.File]::ReadAllText($mfPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                if ($null -eq $mf.variants -or @(Convert-ToSafeArray $mf.variants).Count -eq 0) {
+                    $res.warnings += "UX_DELIVERABLE_WARN:mockups/manifest.json variants 为空——方案对比页数据源应有可展示条目($DocRelPath)"
+                }
+            }
+            catch {
+                $res.warnings += "UX_DELIVERABLE_WARN:mockups/manifest.json 解析失败——对比页内嵌 manifest 将不可用($DocRelPath)"
+            }
         }
     }
     if ($null -ne $res.counts) {
@@ -11825,6 +12275,7 @@ switch ($Command) {
     "status"           { $result = Invoke-BridgeStatus }
     "resume"           { $result = Invoke-BridgeResume }
     "conclude"         { $result = Invoke-BridgeConclude }
+    "signoff"          { $result = Invoke-BridgeSignoff }
     "lease"            { $result = Invoke-BridgeLease }
     "register-session" { $result = Invoke-BridgeRegisterSession }
     "decide"           { $result = Invoke-BridgeDecide }

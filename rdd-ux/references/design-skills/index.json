@@ -1,0 +1,78 @@
+{
+    "$schema":  "ux-design-skill-index",
+    "comment":  "设计 skill 引用契约 + 版本钉住 + 机读安装配方。规则分层记录见同目录 \u003cskill\u003e.json；运行时由 ux-skill-policy 读取。",
+    "generated_at":  "2026-12-08T02:20:00Z",
+    "skills":  [
+                   {
+                       "skill":  "frontend-design",
+                       "name":  "Frontend Design",
+                       "source":  "https://github.com/anthropics/skills",
+                       "pinned_ref":  "c82f95bc9d46711013adb11f692bcd915f559ce0",
+                       "subpath":  "skills/frontend-design",
+                       "entry":  "SKILL.md",
+                       "install_path":  ".rdd/design-skills/installed/frontend-design",
+                       "install_cmd":  "rdd-engine/scripts/ux-skill-install.cmd -Skill frontend-design",
+                       "moments":  [
+                                       "pre_brief",
+                                       "during_generation"
+                                   ],
+                       "ruleset_version":  "1.0.0",
+                       "layered_at":  "2026-12-08T02:20:00Z",
+                       "reviewed_by":  "pending-user-review",
+                       "record":  "frontend-design.json"
+                   },
+                   {
+                       "skill":  "impeccable",
+                       "name":  "Impeccable",
+                       "source":  "https://github.com/pbakaus/impeccable",
+                       "pinned_ref":  "9a3b10596d595ec7e97064f0d439b7bc4576c366",
+                       "subpath":  "skill",
+                       "entry":  "SKILL.md",
+                       "install_path":  ".rdd/design-skills/installed/impeccable",
+                       "install_cmd":  "rdd-engine/scripts/ux-skill-install.cmd -Skill impeccable",
+                       "moments":  [
+                                       "post_generation"
+                                   ],
+                       "ruleset_version":  "1.0.0",
+                       "layered_at":  "2026-12-08T02:20:00Z",
+                       "reviewed_by":  "pending-user-review",
+                       "record":  "impeccable.json"
+                   },
+                   {
+                       "skill":  "ui-ux-pro-max",
+                       "name":  "UI/UX Pro Max",
+                       "source":  "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+                       "pinned_ref":  "ad81b313fe9708039bde40a286605540bab736e9",
+                       "subpath":  ".claude/skills/ui-ux-pro-max",
+                       "entry":  "SKILL.md",
+                       "install_path":  ".rdd/design-skills/installed/ui-ux-pro-max",
+                       "install_cmd":  "rdd-engine/scripts/ux-skill-install.cmd -Skill ui-ux-pro-max",
+                       "moments":  [
+                                       "pre_brief",
+                                       "during_generation"
+                                   ],
+                       "ruleset_version":  "1.0.0",
+                       "layered_at":  "2026-12-08T02:20:00Z",
+                       "reviewed_by":  "pending-user-review",
+                       "record":  "ui-ux-pro-max.json"
+                   },
+                   {
+                       "skill":  "apple-design",
+                       "name":  "Apple Design",
+                       "source":  "https://github.com/emilkowalski/skills",
+                       "pinned_ref":  "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
+                       "subpath":  "skills/apple-design",
+                       "entry":  "SKILL.md",
+                       "install_path":  ".rdd/design-skills/installed/apple-design",
+                       "install_cmd":  "rdd-engine/scripts/ux-skill-install.cmd -Skill apple-design",
+                       "moments":  [
+                                       "pre_brief",
+                                       "during_generation"
+                                   ],
+                       "ruleset_version":  "1.0.0",
+                       "layered_at":  "2026-12-08T02:20:00Z",
+                       "reviewed_by":  "pending-user-review",
+                       "record":  "apple-design.json"
+                   }
+               ]
+}

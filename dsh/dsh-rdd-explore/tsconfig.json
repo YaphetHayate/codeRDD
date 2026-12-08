@@ -12,7 +12,18 @@
     "noImplicitAny": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@deepseek-ai/cordis": ["../../../dsh/deepseek-harness-master/vendor/cordis/lib/types/index.d.ts"],
+      "@deepseek-ai/schemastery": ["../../../dsh/deepseek-harness-master/vendor/schemastery/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-tools": ["../../../dsh/deepseek-harness-master/packages/core/tools/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-llm": ["../../../dsh/deepseek-harness-master/packages/llm/llm/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-subagent": ["../../../dsh/deepseek-harness-master/packages/subagent/subagent/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-agent-preset-registry": ["../../../dsh/deepseek-harness-master/packages/preset/agent-preset-registry/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-sandbox-policy": ["../../../dsh/deepseek-harness-master/packages/sandbox/sandbox-policy/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-sandbox": ["../../../dsh/deepseek-harness-master/packages/sandbox/sandbox/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-session": ["../../../dsh/deepseek-harness-master/packages/core/session/lib/types/index.d.ts"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

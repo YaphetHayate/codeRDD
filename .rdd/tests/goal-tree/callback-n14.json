@@ -1,0 +1,69 @@
+{
+  "node_id": "n14",
+  "verdict": "done",
+  "confidence": 0.9,
+  "summary": "verdict=done/0.90 @2026-12-08。n14 集成/联调：真实 run deliver-2026-12-02-ops-dashboard-project-home（23节点/深度2）上串联「看树结构→点节点→读结论/产出→跳会话」全链 35/35 PASS——真实 apply 发出 float 地址、真实宿主 /node 同源投影、结论334字全文、引用/需求文档可开、跳转真实认领会话 session-4f8dc23b…、三档会话与只读/零触碰全绿；settle 后条带与已打开浮窗同轮刷新。回归：#1 34/34、#2 22/22、smoke 全绿、build 0、质量323触及/0违规。发现 F-1：UX --rdd-* 深色定义缺失（插件补定义会被 #1 TC-131/133 硬门拦下，已回退），留整体验收/上游裁定。",
+  "next_suggestion": "建议规划者 settle n14 并派发 [整体验收]（QA）：在 live DSH 安装 dist/plugin/dsh-rdd-goal-tree.tgz 并重启后复核真实 /node 与浮窗 chrome（拖动/缩放/Esc/窄窗/15s wall-clock），并裁定 F-1（--rdd-* 深色 token 归属）与跨归档未提交工作树的提交范围。",
+  "full_report": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/integration-acceptance.md",
+  "citations": [
+    { "ref": ".rdd/tests/goal-tree/tree-detail-integration-n14.mjs", "locator": "35 条联调断言（真实 run + 真实 apply/bundle/宿主投影 + 临时副本 settle）" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/integration-acceptance.md", "locator": "§1 集成/联调记录（§1.2 F-1 / §1.4 串联形态 / §1.6 回归与披露）" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/integration-run-n14.log", "locator": "本次运行全文：总计 35，PASS=35 FAIL=0 SKIP=0，exit 0" },
+    { "ref": ".rdd/tests/goal-tree/fixtures/n14-detail-panel-light.png", "locator": "1440x900 headless Edge：条带 + 浮窗同画面（浅色）" },
+    { "ref": ".rdd/tests/goal-tree/fixtures/n14-detail-panel-dark.png", "locator": "1440x900 headless Edge：深色（F-1 fallback 实测）" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/regression-tree-visual-n14.log", "locator": "#1 功能套件 --strict 34/34 PASS exit 0" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/regression-node-detail-n14.log", "locator": "#2 功能套件 --strict 22/22 PASS exit 0" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/regression-smoke-n14.log", "locator": "smoke all green（含 /node 路由分发）exit 0" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/quality-n14.log", "locator": "ts-quality-probe（HEAD 基线）：触及 323 / 违规 0 / exit 0" },
+    { "ref": ".rdd/changes/archive/2026-12-07-goal-tree-display-ux/tests/build-n14.log", "locator": "构建 tsc×2 + bundle + pack + --check 全通过 exit 0" },
+    { "ref": ".rdd/tests/index.json", "locator": "features[goal-tree].testCode 增补联调探针（9 条）" },
+    { "ref": ".rdd/design-system/tokens.md", "locator": "§ Semantic 层补充登记：--rdd-*（F-1 的设计指针）" }
+  ],
+  "extras": {
+    "verification": "node .rdd/tests/goal-tree/tree-detail-integration-n14.mjs → 总计 35，PASS=35 FAIL=0 SKIP=0，exit 0（真实 run 23 节点/深度 2；INT-01..35）。回归独立复跑：#1 tree-visual-qa-verify --strict 34/34 exit 0；#2 node-detail-float-qa-verify --strict 22/22 exit 0；smoke.mjs all green exit 0；build-dsh-goal-tree.mjs exit 0；ts-quality-probe 4 文件 323 触及 / 0 违规 exit 0。真实浏览器（Edge 158 headless, danger-full-access）：条带 23 行 + 浮窗面板同画面，长结论 334 字全文进 DOM、无横溢（443/443），浅色 verdict=#186B3F、panelBg=DSH layer-2，零写控件。真实状态零触碰：run/归档文件清单+内容指纹前后一致（INT-28）。",
+    "quality_scan": {
+      "skip": true,
+      "reason": "本次变更集无 .ps1（新增 1 个 .mjs 联调探针 + 归档报告/日志/截图；业务代码零改动）；工作树中的 .ps1 改动属其它在途流，不在本节点 citations"
+    },
+    "criteria": {
+      "criteria1_chain": "pass（INT-01..20：真实 run 展开→点 n5→float 地址→宿主 /node 同源投影→结论/裁定/回报/引用/跳会话逐项真实）",
+      "criteria2_tiers": "pass（INT-02、INT-21..25：planner 全树 / worker 默认 n3+手动展开同构 / unrelated null）",
+      "criteria3_refresh": "pass（INT-29/30：双 15s 轮询+visibilitychange；tick 后条带与已打开浮窗同轮更新、展开态保留）"
+    },
+    "findings": [
+      {
+        "id": "F-1",
+        "title": "--rdd-* 语义色只有消费、没有定义（深色主题回落浅色值）",
+        "status": "open（跨归档 token 归属，需上游裁定）",
+        "detail": "UX 定稿的 --rdd-* 深/浅两套值未在任何 CSS 里定义；插件补 :root/body[data-ds-dark-theme] 定义会被 #1 的 TC-131（裸色值）与 TC-133（全局选择器）--strict 硬门打红（34/34→32/34），已回退。深色实测 verdict=rgb(24,107,63)、link=#4868B2（应为 #4ED17E/#7AAAFF）。建议：(a) DSH 设计体系定义这 7 组 token；或 (b) QA 收敛 TC-131/133 判定范围；或 (c) 显式接受浅色 fallback。"
+      }
+    ],
+    "commit": {
+      "executed": false,
+      "reason": "桥接 run 的 DEV 节点不执行 git commit；工作树跨归档纠缠（goal-tree 改动与 presets/rdd-explore/engine .ps1 等并行流共树），提交范围留 [整体验收]/结案裁决",
+      "clean_scope": [
+        "dsh/rdd-goal-tree/src/client/index.tsx",
+        "dsh/rdd-goal-tree/src/client/node-detail.tsx",
+        "dsh/rdd-goal-tree/src/goaltrees.ts",
+        "dsh/rdd-goal-tree/src/index.ts",
+        "dsh/rdd-goal-tree/tests/smoke.mjs",
+        "dsh/rdd-goal-tree/README.md",
+        "dsh/rdd-goal-tree/package.json",
+        ".rdd/tests/goal-tree/"
+      ]
+    },
+    "live_deployment": {
+      "deployed": false,
+      "installed_bundle": "C:/Users/12892/.dsh-0.2/profiles/web/node_modules/@coderrdd/dsh-rdd-goal-tree/lib/client.js = 59406B / 2026-11-26 19:54",
+      "new_build": "dsh/rdd-goal-tree/lib/client.js = 168989B / 2026-12-08；dist/plugin/dsh-rdd-goal-tree.tgz 已产出",
+      "live_server": "PID 40528 started 2026-12-01 20:32",
+      "required_action": "安装 dist/plugin/dsh-rdd-goal-tree.tgz 到 profile web 并重启 DSH（会终止当前会话，故移交 [整体验收]/用户）"
+    },
+    "residuals": [
+      "live DSH 未部署新 bundle：真实后端 /node 与真实浮窗 chrome（拖动/缩放/Esc/窄窗/多浮窗）需安装+重启后由 [整体验收] 复核",
+      "判据 3 以 15s 定时器回调模拟「下一次轮询」，未真等 wall-clock 15s",
+      "F-1 --rdd-* 深色定义缺口（见 findings）",
+      "跨归档未提交工作树的提交范围未裁决"
+    ]
+  }
+}

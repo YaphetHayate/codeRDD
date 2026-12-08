@@ -1,0 +1,9 @@
+{
+  "note": "冻结基线：改动前 fork-join 派遣面（对照模式未交付）。2-3 路方向稿 + 执行器约定集三名纯执行体 + 共享参数逐字一致原则。只增不减——对照路是 on 态可选新增，off/未开启时零残留。",
+  "forkRange": "2-3",
+  "directions": ["A · 信息优先", "B · 任务优先", "C · 体验优先"],
+  "mainVariables": ["信息密度 + 布局", "信息层级 + 焦点", "视觉气质 + 配色"],
+  "executors": ["ux-mockup-a", "ux-mockup-b", "ux-mockup-c"],
+  "sharedParamKeywords": ["逐字文案", "数据", "基底", "Token"],
+  "defaultPairDirection": "A"
+}

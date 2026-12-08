@@ -36,6 +36,7 @@
 - **前后端耦合**（UX 设计依赖 CTO 技术方案）→ 串行：`currentOwners` 起步设 `["CTO"]`，CTO 完成后经 `set-route -To "UX"` 阶段内交接 UX（两者同属 DESIGN 白名单，不带 `-Phase`）。串行由数据层保证——UX 不在 owner 集时无法 `claim`，不会抢跑
 - **前后端独立**（可同时开工）→ 并行：单任务 `currentOwners` 设 `["CTO","UX"]`（并行语义，双方各自认领、各自完成收窄，互不阻塞），或拆成两个需求文档分别路由 CTO 与 UX
 - ⚠️ `["CTO","UX"]` 表达的是**并行**（双方均可立即认领）——不要用它表达"先 CTO 后 UX"的先后顺序，串行意图用 `["CTO"]` 起步表达
+- **并行形态的提示口径**：同阶段多角色路由（`["CTO","UX"]` / `["CTO","UX","QA"]`）交接时不是"挑一个"，而是「阶段 X，可同时开始：…」——名单以 `rdd-flow next` 的 `parallelGroups` 为准（由 task.json `currentOwners` + `phase` 机械派生，不在话术层硬编码角色名），按 `rdd-engine/references/transition-guide.md` 的 Step 2/3 并行分支展示「同时交全部 / 任选子集 / 逐个交」，由用户选择，不默认并行
 
 ---
 

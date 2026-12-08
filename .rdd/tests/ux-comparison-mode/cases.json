@@ -1,0 +1,302 @@
+{
+  "feature": "ux-comparison-mode",
+  "status": "active",
+  "relatedCode": [
+    "rdd-ux/references/mockup-generation.md",
+    "rdd-ux/SKILL.md",
+    "rdd-ux/references/design-skills/README.md",
+    "rdd-ux/references/design-skills/policy.example.json",
+    "rdd-ux/ux_subagent.json",
+    "rdd-ux/templates/mockup-gallery.html",
+    "rdd-engine/scripts/ux-skill-policy.ps1",
+    "rdd-engine/scripts/sync-ux-subagents.ps1"
+  ],
+  "testCode": [
+    ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1",
+    ".rdd/tests/ux-comparison-mode/comparison-adapter.ps1"
+  ],
+  "lastChange": "2026-12-07-ux-design-skill-injection",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "off/默认态零残留：fork-join 仍声明 2-3 路子代理、执行器约定集仍为三名纯执行体，对照未开启不多路",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-3.4",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:144",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief", "ux-skill-policy"],
+      "precondition": "冻结基线 fixtures/fork-off-baseline.json 记录改动前 2-3 路与执行器约定集三名",
+      "steps": [
+        "取 mockup-generation.md 的 fork-join 派遣声明（2-3 个子代理）",
+        "读 ux_subagent.json managed 与 .opencode/agent/ux-mockup-*.md，校验 a/b/c 三名仍在",
+        "若对照路已交付，校验其额外路声明与开启条件绑定（off 态不多派）"
+      ],
+      "expected": "默认/off 态派遣面与现状逐字一致：2-3 路 + 三名纯执行体；对照额外路只在开启时出现"
+    },
+    {
+      "id": "TC-002",
+      "title": "留痕契约已为对照稿预留 source=control 且文案「对照 · 无 skill」已声明（gallery 徽标真值守卫）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3.6",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:160",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "#2 已交付 manifest / final-index 的 skill 留痕契约（source 值域预留 control）",
+      "steps": [
+        "读 manifest / final-index 段，确认 skill.source 值域含 control",
+        "确认文档声明对照稿显示/留痕文案「对照 · 无 skill」",
+        "若 gallery 已渲染 skill 徽标，校验使用 v.skill && v.skill.during_generation 真值守卫"
+      ],
+      "expected": "对照稿在留痕层可与带 skill 稿区分；gallery 不会因对照稿无 skill 而误显或报错"
+    },
+    {
+      "id": "TC-003",
+      "title": "共享参数逐字一致原则在基线成立：文案/数据/基底/既有 Token 逐字一致 + 三方案主变量互异（对照不得例外）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-3.3",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:174",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "steps": [
+        "校验「方案差异化原则」仍声明共享参数（逐字文案 / 数据 / 基底 / Token）逐字一致",
+        "解析默认方向定义库三条主变量并校验两两不同"
+      ],
+      "expected": "对照稿继承基线共享参数契约；差异只能来自 skill 注入面，方向主变量不被对照路污染"
+    },
+    {
+      "id": "TC-004",
+      "title": "成本口径：对照路多出的 +1 fork 不计入 #2 验收 6 的非对照 token 口径",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.7",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:182",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "steps": ["在校验成本口径段定位「对照模式不计入」声明"],
+      "expected": "对照成本与被计量的 on 态 token 增幅口径分离（不互相污染，用户已接受 +1 路成本）"
+    },
+    {
+      "id": "TC-005",
+      "title": "执行器保持纯执行体：三名约定集在盘且正文显式声明不持有方向定义（方向知识永不进入执行器）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.7",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:187",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "校验 .opencode/agent/ux-mockup-{a,b,c}.md 在盘",
+        "校验各执行器正文含「不持有任何方向定义 / 纯执行体」声明"
+      ],
+      "expected": "对照路不得把方向或对照知识写进执行器（执行器只绑模型 + 执行注入简报）"
+    },
+    {
+      "id": "TC-010",
+      "title": "对照开启时 fork-join 在 2-3 路方向稿外额外派 1 路对照稿，且与策略指定方向配对（默认 A、可配置）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3.1",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:218",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "mockup-generation.md 已交付对照模式流程段（gating 锚：额外/多派/第四路声明）",
+      "steps": [
+        "定位对照模式流程段",
+        "校验「额外 / 多派 1 路」的派遣计数声明",
+        "校验配对方向默认 A 且可配置（非写死）"
+      ],
+      "expected": "开启对照 = 正常 2-3 路 + 1 路对照稿；对照稿与默认 A（可配）方向共享同一方向简报"
+    },
+    {
+      "id": "TC-011",
+      "title": "对照稿简报 = 配对稿简报仅剥去「设计决策」「工艺规则」两段（两段即全部 skill 注入点）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-3.1",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:198",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "两段即全部 skill 注入点由 #2 交接面声明；composer 存在时按 -Comparison 实测",
+      "steps": [
+        "校验文档声明「仅剥去两段、别无其他注入点」",
+        "composer 支持 -Comparison 时：compose 对照稿并校验 designDecisions / craftRules 为空"
+      ],
+      "expected": "对照稿与配对稿唯一差异是两段注入；不夹带其他生成差异，保证差异归因唯一"
+    },
+    {
+      "id": "TC-012",
+      "title": "对照稿与配对稿模型分配完全相同（同 provider/model），差异只来自 skill 注入",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3.1",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:234",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": ["在对照段校验模型分配与配对稿一致/复用（同 provider/model）"],
+      "expected": "对照实验只有一个变量（skill 注入）；模型差异不得混入对照结论"
+    },
+    {
+      "id": "TC-013",
+      "title": "manifest 成对标注（pair 或等价字段指向真实 variant id）+ 对比页并排或同卡片切换呈现",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3.2",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:243",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "对照模式流程段已交付；manifest variants schema 出现成对标注键（gating 锚）",
+      "steps": [
+        "校验 manifest schema 含 pair / 等价成对标注（指向配对稿 id）",
+        "校验 gallery 模板按配对分组渲染，或文档声明同卡片切换显示"
+      ],
+      "expected": "对比页上对照稿与配对稿成对出现（并排/切换），用户能直接在稿上比较"
+    },
+    {
+      "id": "TC-014",
+      "title": "对照稿与配对稿共享参数（逐字文案/数据/基底/既有 Token）逐字一致，差异只来自 skill 注入",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-3.3",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:257",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": ["校验对照段声明共享参数与配对稿逐字一致（仅两段注入不同）"],
+      "expected": "对照结论可信：排版/模板味/配色的差距不被文案或数据差异污染"
+    },
+    {
+      "id": "TC-015",
+      "title": "对照稿不进入定稿候选（不参与选 A/B/C，只作参照）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-3.7",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:266",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": ["校验文档声明对照稿不进入定稿候选 / 不参与选择"],
+      "expected": "对照稿只作参照，不污染定稿索引与用户选择面"
+    },
+    {
+      "id": "TC-016",
+      "title": "对照模式可单独开关；关闭时不多派 fork、无额外成本；开关默认关闭",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-3.4",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:275",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "对照模式流程段已交付；机读开关存在于 policy.example / ux_subagent / 文档 JSON 围栏",
+      "steps": [
+        "定位对照模式机读开关（与 skill 策略开关相互独立）",
+        "校验关闭态声明：不多派 fork、无额外成本、回到 2-3 路",
+        "开关值可解析时校验默认关闭"
+      ],
+      "expected": "对照是可选实验开关；默认零改动，关闭即回到现状成本"
+    },
+    {
+      "id": "TC-017",
+      "title": "策略 off 态开启对照被策略层互斥：自动隐含 on 或拒绝并提示，不报错",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.5",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:290",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "对照模式流程段已交付；开关位于 policy.json 时可建隔离根实测 Resolve",
+      "steps": [
+        "校验文档声明 off 与对照的互斥处置（自动隐含 on / 拒绝并提示 / 不报错）",
+        "开关在 policy.json 时：隔离根写 mode=off + 对照开启，跑 Resolve 校验退出码 0",
+        "校验 Resolve.extensions 透出开关供 UX 提示/自动开启"
+      ],
+      "expected": "off 态开对照不是异常：要么隐含开启 skill 策略，要么拒绝并提示；机读面不报错"
+    },
+    {
+      "id": "TC-018",
+      "title": "对照稿留痕标明「对照 · 无 skill」（source=control 或等价），gallery 徽标可区分",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3.6",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:312",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": [
+        "校验对照段声明留痕 source=control / 「对照 · 无 skill」",
+        "gallery 已渲染 during_generation 时校验对照稿专用文案"
+      ],
+      "expected": "留痕层能区分对照稿（无 skill 约束）与带 skill 稿，用户与审计都可归因"
+    },
+    {
+      "id": "TC-019",
+      "title": "对照稿简报整段省略「设计决策」「工艺规则」（不保留标题），其余与配对稿一致",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.1",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:326",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": [
+        "校验两段整段省略声明（不保留标题、不写空段）",
+        "校验「两段即全部注入点」声明（其余段落逐字一致）"
+      ],
+      "expected": "对照稿只失去 skill 注入，不失去任何方向/共享参数内容；差异可归因"
+    },
+    {
+      "id": "TC-020",
+      "title": "对照路执行器方案明确（第四执行器或复用配对执行器），且不破坏 a/b/c 三名纯执行体约定",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.7",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:335",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "对照模式流程段已交付（gating 锚）",
+      "steps": [
+        "校验对照段声明执行器方案（第四名或复用，不留悬空）",
+        "校验 ux_subagent.json managed 仍含 a/b/c 三名"
+      ],
+      "expected": "opencode 固定三名执行器的边界被显式处置；既有 fork-join 执行器不被替换或破坏"
+    },
+    {
+      "id": "TC-021",
+      "title": "对照稿规则门机械旁证契约：同时列入 -Files 与 -BaselineFiles → baseline 警示不拒收、sidecar 照写、manifest gate 块不写（真实 CLI）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-3.7",
+      "codeRef": ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1:352",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-mockup-gate", "ux-skill-policy"],
+      "precondition": "VERIFY 补强（D-1 回归）：隔离根（policy on + comparison 开 + 4 skill 占位）与两稿夹具；真实 ux-mockup-rule-gate CLI",
+      "steps": [
+        "校验文档契约：对照稿须同时列入 -Files 与 -BaselineFiles、不追加文件集、sidecar 照写、baseline 不写 manifest gate 块",
+        "隔离根真实 CLI：-Files direction-a.html,control-a.html + -BaselineFiles control-a.html + -Manifest",
+        "断言 exit 0、对照稿被扫描且 mode=baseline/verdict=warn、对照 sidecar 落盘",
+        "断言 manifest 模式隔离：对照稿无 gate 块、受约束稿 gate 块照写"
+      ],
+      "expected": "对照的机械旁证以 sidecar 为准且真实可达；按文档字面不再出现「对照稿不被扫描 / gate 块缺失」的静默错配"
+    }
+  ]
+}

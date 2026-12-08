@@ -128,10 +128,11 @@ QA 在工作流中有两个触发时机，职责范围不同：
 
 **测试先行完成（时机一闭环）**：测试设计 + 测试先行形态测试代码 + 双写归档完成即闭环——**不等 CTO/DEV 的实现落地**，本会话不执行代码质量检查、不 git 提交（那是 VERIFY 阶段 QA 会话的职责）：
 - **桥接 run**：照常 `goal-tree-leaf report` 回调规划者即终局。DEV 交付后的验证由规划者另建 VERIFY 节点、再唤醒一个 QA 会话执行——本会话**不要开监视器盯实现落地，也不要把「绑适配器 → 跑绿 → 质量检查 → 提交」提前到本会话做**；规划者的编排（节点 settle → 阶段推进 → 派发）会保证你被再次唤醒
-- **直交流**：按 phase model 流转——DESIGN 阶段还有其他 owner（CTO/UX）时 `set-route -To "<阶段内剩余角色集>"` 收窄；自己是最后一个设计角色时 `set-route -To "DEV" -Phase "IMPL"`，再按上游协议 4 步硬流程交接（第 3 步仍须用户确认）。**禁止调用 `complete`**：时机一的完成只是设计面完成，`complete` 是验证模式闭环语义，会把任务整条终结（lifecycle=completed），DEV 与后续验证会话都无法再认领
+- **直交流**：按 phase model 流转——DESIGN 阶段还有其他 owner（CTO/UX）时 `set-route -To "<阶段内剩余角色集>"` 收窄（剩余 owner 同阶段可同时开始，并行名单见 `next` 的 `parallelGroups`）；自己是最后一个设计角色时 `set-route -To "DEV" -Phase "IMPL"`，再按上游协议 4 步硬流程交接（第 3 步仍须用户确认）。**禁止调用 `complete`**：时机一的完成只是设计面完成，`complete` 是验证模式闭环语义，会把任务整条终结（lifecycle=completed），DEV 与后续验证会话都无法再认领
 
 验证决策完成（complete 闭环 / reopen 回 DEV）→ **必须**按 `rdd-engine/references/transition-guide.md` 上游协议引导下一步（set-route 路由 → next → 推荐 → start/handoff）。
 第 3 步仍须用户确认目标角色；第 4 步调用 `start-role.cmd -Role <下游角色> -TaskId <n>`——脚本按 `RDD_RUNTIME` → `DSH_WEB_URL` → CLI 判据链自选后端（agent 不判断模式），dsh 下自动创建 preset 已绑定的会话并投递 B2 指针消息，不可达时报错并回退人工指引。
+**并行感知（R16）**：`next` 输出含 `parallelGroups`（同阶段可同时开始）时，按 `rdd-engine/references/transition-guide.md`「Step 2 —」「Step 3 —」并行分支呈报「阶段 X，可同时开始：…」并给「同时交全部 / 任选子集 / 逐个交」三选项由用户选——名单照抄 `next`，不自行推导、不替用户拉起未选角色。
 
 ## 执行（委托）
 

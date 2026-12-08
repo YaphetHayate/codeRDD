@@ -1,10 +1,12 @@
-# dsh agent preset 模板 —— scripts/build-dsh-presets.mjs 使用。
-# 不要直接编辑生成产物（dsh/presets/*/agent.cordis.yml）：改本模板或对应 SKILL.md 后重跑生成器。
+# dsh 0.2.x agent preset 行树模板 —— scripts/build-dsh-presets.mjs 使用。
+# 不要直接编辑生成产物（dsh/presets/dsh-agent-presets.patch.yml）：改本模板或对应
+# SKILL.md 后重跑生成器；部署经 `--deploy <DSH_HOME>` 落到 <DSH_HOME>/cordis.patch.yml
+# （dsh 0.2.x home 级 patch 层；0.1.x 的 ~/.dsh/.agent-presets/<role>/ 目录机制已移除）。
 #
-# 骨架基于 dsh shipped standard preset。delegation 段是结构改动核心：
-# 裸 subagent 工具行全部移除、替换为缓存优先的 rdd-explore 工具行——
-# 本 preset 的会话不存在绕过 .rdd 探索缓存的派遣路径（装配层保证，非 prompt 约定）。
-# persona 段的 text 由生成器以各角色 SKILL.md 正文填充（见下方占位符行）。
+# 骨架基于 dsh shipped standard preset（packages/bundle/web-app/presets/standard.patch.yml）。
+# delegation 段是结构改动核心：裸 subagent 工具行全部移除、替换为缓存优先的 rdd-explore
+# 工具行——本 preset 的会话不存在绕过 .rdd 探索缓存的派遣路径（装配层保证，非 prompt 约定）。
+# persona 段的 prefix 由生成器以各角色 SKILL.md 正文填充（见下方占位符行）。
 
 # ── identity ────────────────────────────────────────────────────────────────
 
@@ -12,7 +14,7 @@
 - id: persona
   name: '@deepseek-ai/dsh-persona'
   config:
-    text: |-
+    prefix: |-
 __PERSONA__
 
 - id: agent-instructions
@@ -128,13 +130,14 @@ __PERSONA__
         # rdd_explore 工具与 CLI 承接；references 仍可经 read 工具读取。
         forbiddenSkills: ['rdd-engine', 'rdd-pm', 'rdd-cto', 'rdd-ux', 'rdd-dev', 'rdd-qa', 'rdd-eval', 'rdd-pse', 'rdd-auditor']
         # worker 是纯研究者：探索结果经结构化输出返回，落盘与注册全由插件可信
-        # 代码完成——因此不需要 write 工具，与任意会话沙箱模式正交。
-        toolFilter:
-          allow: ['read', 'read_image', 'glob', 'grep']
+        # 代码完成——worker 跑在插件注册的内置只读 Agent Preset 上（dsh 0.2.x：
+        # 子 agent 的 persona/工具来自 preset，per-start 的 toolFilter 已移除），
+        # 与任意会话沙箱模式正交。
+        agentPreset: rdd-explore-worker
 __ROLE_POLICY__
 
-    - id: workflow-worker-thread
-      name: '@deepseek-ai/dsh-workflow-worker-thread'
+    - id: workflow-ptc
+      name: '@deepseek-ai/dsh-workflow-ptc'
       config:
         provider: spawn
 

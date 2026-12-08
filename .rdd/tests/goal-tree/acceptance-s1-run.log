@@ -1,0 +1,74 @@
+﻿
+── S1-1 真实交付 run 形态（判据 1 数据面） ──
+PASS	S1-1.1	真实 run deliver-2026-12-02-ops-dashboard-project-home 聚合为 23 节点 / 深度 2
+		nodes=23；maxDepth=2；runs=62
+PASS	S1-1.2	真实分布：17 done + 6 pending 容器（claimed/reported/pruned 为 0），bridge 载荷在位
+		done=17 pending=6 claimed=0 reported=0 pruned=0；bridge.rounds=3
+PASS	S1-1.3	真实 planner 会话绑定在位（sessions/claims 边车可解析）
+		plannerSessionId=session-43213981-2b08-4b6a-b98d-e6fb9322b9b0；n3.claimSessionId=session-2810090f-515f-46b5-b469-d6d01c7c24f6
+
+── S1-2 规划者展开树：结构一眼可辨（判据 1 前半） ──
+PASS	S1-2.1	展开后 23 个节点全部出现且各恰一次（无遗漏/无重复行）
+		行 id 数=23；行元素=24；重复 id 差=1
+PASS	S1-2.2	结构编码可机读还原（R1 显式父指针），父边与真实 tree.json 逐条一致
+		encoding=R1 explicit-parent；父边不符=0
+PASS	S1-2.3	根/分支/叶子结构可辨：goal 根行、4 个任务容器行、1 个验收容器行、17 个工作节点行分层呈现
+		goal=1 sub=4 accept=1 work=17（唯一 id）
+PASS	S1-2.4	结构在真实数据下不是「只靠 padding 缩进」：data-depth 与父指针同时给出层级
+		带 data-depth=24/24；带 data-parent=24/24
+PASS	S1-2.5	长标题截断后全文可悬浮获得（真实 goal 全文在 title 上）
+		承载 goal 全文的悬浮元素=3
+
+── S1-3 状态、依赖阻塞与剪枝分布可读（判据 1 前半） ──
+PASS	S1-3.1	状态分布可从条带读出：✔17（done）+ ⏸2（依赖阻塞），claimed/reported 无伪计数
+		头部含 ✔17=true、⏸2=true；blocked 容器=1
+PASS	S1-3.2	依赖阻塞在结构上可读：n8 ← n2、n19 ← n8 两条依赖链，头部阻塞计数=2
+		真实阻塞节点=n8,n19；头部阻塞文本=⏸ 2
+PASS	S1-3.3	真实分布下状态视觉两两可分（done 成功色 vs pending 容器弱化色）
+		n5 签名={"glyph":"✔","tokens":["rdgt-slot","rdgt-st-done"],"markers":["data-status=done"]}；n2 签名={"glyph":"","tokens":["rdgt-taskHead"],"markers":["data-node-type=sub","data-status=pending"]}
+PASS	S1-3.4	pruned=0 时诚实呈现：不伪造剪枝行、不显示剪枝计数
+		pruned 行=无；pruned 计数显示=false
+
+── S1-4 只读铁律（判据 1 「无写操作入口」） ──
+PASS	S1-4.1	条带内零写操作入口（无 settle/prune/dispatch/claim 按钮、无表单控件）
+		按钮/链接=18（可疑=0）；表单控件=0；可点元素=18（应只剩展开/收起/详情类）
+PASS	S1-4.2	客户端 bundle 零写原语：只读 GET，无写方法/写端点
+		bundle 中大写写方法词=0
+PASS	S1-4.3	可点元素仅承担展开/收起/详情导航（无结构变更语义）
+		可点元素=18
+
+── S1-5 三种会话形态分档（判据 2） ──
+PASS	S1-5.1	规划者会话看全树（view=planner，23 行）
+		planner view=planner；行数=23
+PASS	S1-5.2	Worker 会话默认只见自己认领的那条节点（view=worker、1 行、不泄露他人节点）
+		worker view=worker；node=n3
+PASS	S1-5.3	Worker 默认视图：恰 1 行（n3）+ 任务/回报指引，且不出现他人节点 id
+		默认行=n3；泄露他人节点=0；含回报指引=true
+PASS	S1-5.4	Worker 手动展开整树后结构与规划者一致（23 行、同父边）
+		Worker 展开行=23；顺序一致=true；结构编码=R1 explicit-parent；父边数=23
+PASS	S1-5.5	与 run 无关的普通会话不渲染目标树（null）
+		unrelated pick=null
+
+── S1-6 一次 settle 后 ≤1 个轮询周期反映（判据 3 条带侧） ──
+PASS	S1-6.1	轮询周期=15s 常量 + 页面可见时立即刷新（无须手动操作）
+		15000ms 常量=true；visibilitychange=true
+PASS	S1-6.2	轮询拿到新载荷后：已展开树不重挂载、状态行与头部计数即时反映新结论
+		展开态保留=true；n5 状态签名变化=true；头部出现待裁定=true；done 计数 17→16、reported→1
+
+── S1-7 真实浏览器（1440x900 视口） ──
+PASS	S1-7.1	真实浏览器渲染出 23 个节点行（uniq 23）
+		uniqueRows=23；rowElements=24
+PASS	S1-7.2	1440x900 视口内无滚动找结构：条带卡片高度 ≤ 视口、页面无纵向溢出
+		cardHeight=609px；scrollHeight=900px；viewport=1440x900
+PASS	S1-7.3	无横向溢出（长标题以省略号收敛，不撑破条带）
+		scrollWidth=1440px
+PASS	S1-7.4	DSH token 在真实浏览器中实取生效（状态色 = --dsw-alias-state-* 解析值）
+		done=rgb(34, 197, 94) vs token=rgb(34, 197, 94)；pending=rgb(129, 133, 140) vs token=rgb(129, 133, 140)；cardBg=rgb(245, 246, 247) vs token=rgb(245, 246, 247)
+PASS	S1-7.5	条带内零写控件（无 form/input/textarea、无写操作按钮）
+		formControls=0；writeButtons=0
+PASS	S1-7.6	单一视觉体系：字体继承 DSH body 栈、卡片宽度取自 DSH composer token（≤760）
+		font=inherits；cardWidth=738px
+
+──────────────────────────────────────────────────────────
+S1 集成验收：总计 28 条，PASS=28  FAIL=0
+──────────────────────────────────────────────────────────

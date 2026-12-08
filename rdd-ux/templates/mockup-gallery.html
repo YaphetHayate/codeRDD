@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  RDD-UX 视觉稿方向对比框架（固定模板，请勿逐次重写）
+  RDD-UX 视觉稿方案对比框架（固定模板，请勿逐次重写）
 
   使用方式（二选一，由 UX 选择）：
     A. 解耦模式：UX 复制本文件为 index.html，并生成同目录 manifest.json。
@@ -9,23 +9,48 @@
        并把 manifest.json 内容粘贴进下方 <script id="rdd-manifest"> 标签。
        本模式双击即可打开，无需启动 server。
 
-  manifest.json 结构：
+  manifest.json 结构（方案对比页数据源，variants schema）：
     {
-      "title": "视觉稿方向对比",
-      "hint":  "选择最满意的方向后，在 CLI 中告知 UX（如\"选 B\"或\"选任务优先\"）",
+      "title": "视觉稿方案对比",
+      "hint":  "选择最满意的方案后，在会话中告知 UX（如\"选 B\"或\"选任务优先\"）",
       "variants": [
-        { "id":"a", "name":"A · 信息优先", "desc":"...", "type":"image", "src":"images/direction-a.png" },
-        { "id":"b", "name":"B · 任务优先", "desc":"...", "type":"html",   "src":"direction-b.html" }
+        { "id":"a", "name":"A · 信息优先", "desc":"...", "type":"html", "src":"direction-a.html",
+          "focus":"info-density", "base":"base/shop-16x9.png",
+          "skill": { "during_generation":"frontend-design", "pre_brief":"ui-ux-pro-max",
+                     "rulesets": { "frontend-design":"1.0.0@<pinned_ref>" }, "source":"policy" } },
+        { "id":"b", "name":"B · 任务优先", "desc":"...", "type":"image", "src":"images/direction-b.png" },
+        { "id":"a-control", "name":"A · 对照（无 skill）", "desc":"...", "type":"html", "src":"control-a.html",
+          "focus":"对照", "pair":"a",
+          "skill": { "during_generation":"", "pre_brief":"", "rulesets": {}, "source":"control" } }
       ]
     }
 
   type=image → 渲染 <img>；type=html → 渲染 <iframe>。两种卡片可混排。
+  base（可选）→ 卡片出现「对比基底」按钮：切换显示基底图（before）与方案稿（after），
+               用于"变更落在真实页面上的效果"对照。base 与 src 均为相对本文件的路径。
+
+  skill（可选）→ 本稿的 skill 留痕（#2 契约）。渲染规则：
+      · 有 skill.source === "control" → 对照卡（is-control 虚线边框、徽标「对照 · 无 skill」、
+        不渲染「选择此方案」、以「仅作参照 · 不可选」替代）；
+      · 否则若 skill.during_generation 非空 → 徽标「受 <during_generation> 工艺规则约束」；
+      · off / 未初始化态省略整键 → 无任何徽标，渲染与升级前逐字一致（零残留）。
+  pair（可选）→ 对照稿单向指向配对方向稿的 id。存在 pair 指向某方向稿时，两者被包进一个
+      配对容器（.pair-group，外层网格的一个网格项：说明带「对照验证：同一方向简报 · 同一模型」
+      + 并排/叠放切换，内含两张完整卡片）；悬空 pair（指向不存在的 id）按独立对照卡渲染、不丢弃。
+      分组只看 pair 引用、不依赖数组顺序；paired 稿不改变自身卡片形态。
+
+  注意：本模板只消费 variants schema（方案对比）。定稿索引是另一个文件
+  final-index.json（mockups schema，归档元数据），与本模板无关，勿混用。
+
+  内置能力：卡片选择（回会话告知）· 每稿「独立打开 ↗」（新窗口全屏查看单稿，
+  不受卡片尺寸压缩——多页/多状态稿以此独立浏览）· 对比基底（before/after）
+  · 网格/单列布局切换 · 全屏 · 对照模式配对容器（带 skill / 无 skill 并排，对照稿不可选）。
 -->
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>视觉稿方向对比</title>
+<title>视觉稿方案对比</title>
 <style>
   :root {
     --bg: #f4f5f7;
@@ -84,6 +109,37 @@
   @media (max-width: 1280px) { .gallery { grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 860px)  { .gallery { grid-template-columns: 1fr; } }
 
+  /* ---- 对照模式配对容器（外层网格的一个网格项，内含两张完整卡片） ---- */
+  /* 桌面 3 列网格下占两列，使每张卡与独立方向卡等宽（卡宽不一致 = iframe 视口不一致，
+     对比不公平）；2 列即整行；1 列 / 单列布局下占满整行。 */
+  .pair-group {
+    grid-column: span 2;
+    display: flex; flex-direction: column; gap: 10px;
+    min-width: 0;
+  }
+  @media (max-width: 860px) { .pair-group { grid-column: 1 / -1; } }
+  .gallery.layout-stack .pair-group { grid-column: 1 / -1; }
+
+  .pair-head {
+    display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    flex-wrap: wrap;
+    background: var(--surface); border: 1px dashed #c9cdd4; border-radius: var(--radius-sm);
+    padding: 8px 12px;
+  }
+  .pair-note { font-size: 12.5px; color: var(--text-sub); }
+  .pair-toggle {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-sub);
+    border-radius: var(--radius-sm); padding: 4px 10px; font-size: 12.5px;
+    cursor: pointer; transition: all .15s ease; white-space: nowrap;
+  }
+  .pair-toggle:hover { border-color: var(--primary); color: var(--primary); }
+  .pair-toggle.is-active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+
+  /* 单列布局下仍并排（可放大看细节），窄屏上下叠放 */
+  .pair-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: stretch; min-width: 0; }
+  .pair-panes.is-stack { grid-template-columns: 1fr; }
+  @media (max-width: 600px) { .pair-panes { grid-template-columns: 1fr; } }
+
   /* ---- 卡片 ---- */
   .variant {
     background: var(--surface);
@@ -95,6 +151,9 @@
     transition: border-color .15s ease, transform .15s ease;
   }
   .variant.is-selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft), var(--shadow); }
+  /* 对照卡（无 skill）：中性虚线边框作视觉区分，且不可选 */
+  .variant.is-control { border-style: dashed; border-color: #c9cdd4; box-shadow: none; }
+  .variant.is-control .variant-foot .pick { display: none; }
 
   .variant-head { padding: 14px 16px 10px; }
   .variant-name { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
@@ -102,6 +161,15 @@
     font-size: 11px; font-weight: 500; color: var(--text-mute);
     background: var(--bg); border: 1px solid var(--border);
     border-radius: 4px; padding: 1px 6px;
+  }
+  /* skill 留痕徽标（#2 契约）：受约束稿 / 对照稿 */
+  .variant-name .badge-skill { color: #3370ff; background: var(--primary-soft); border-color: #adc6ff; }
+  .variant-name .badge-control { color: #86909c; background: #f7f8fa; border-style: dashed; }
+  /* 对照卡「仅作参照 · 不可选」 */
+  .variant-foot .ref-note {
+    font-size: 12px; color: var(--text-mute);
+    border: 1px dashed var(--border); border-radius: var(--radius-sm);
+    padding: 5px 10px; user-select: none;
   }
   .variant-desc { margin: 6px 0 0; font-size: 12.5px; color: var(--text-sub); }
 
@@ -119,10 +187,22 @@
   .variant-media.is-image { display: flex; align-items: center; justify-content: center; padding: 12px; }
   .variant-media.is-image img { width: 100%; height: auto; max-height: 100%; object-fit: contain; }
 
+  /* 媒体角标：当前显示的是方案稿还是基底 */
+  .media-tag {
+    position: absolute; top: 10px; left: 10px; z-index: 3;
+    font-size: 11px; font-weight: 500; line-height: 1;
+    padding: 4px 8px; border-radius: 4px;
+    background: rgba(255,255,255,.92); border: 1px solid var(--border); color: var(--text-sub);
+  }
+  .media-tag.is-base { background: #fff7e6; border-color: #ffd591; color: #ad6800; }
+
   .variant-foot {
     padding: 10px 16px 14px;
     display: flex; gap: 8px; align-items: center; justify-content: space-between;
+    flex-wrap: wrap;
   }
+  .variant-foot .meta { font-size: 12px; color: var(--text-mute); flex: none; }
+  .variant-foot .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .variant-foot .pick {
     border: 1px solid var(--primary); background: var(--surface); color: var(--primary);
     border-radius: var(--radius-sm); padding: 6px 14px; font-size: 13px; cursor: pointer;
@@ -130,6 +210,18 @@
   }
   .variant-foot .pick:hover { background: var(--primary); color: #fff; }
   .variant.is-selected .variant-foot .pick { background: var(--primary); color: #fff; }
+  /* 独立打开 / 对比基底 */
+  .variant-foot .open, .variant-foot .base-toggle {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-sub);
+    border-radius: var(--radius-sm); padding: 6px 12px; font-size: 13px;
+    text-decoration: none; cursor: pointer; transition: all .15s ease;
+  }
+  .variant-foot .open:hover, .variant-foot .base-toggle:hover {
+    border-color: var(--primary); color: var(--primary);
+  }
+  .variant-foot .base-toggle.is-active {
+    background: #fff7e6; border-color: #ffd591; color: #ad6800;
+  }
 
   /* ---- 状态条 ---- */
   .statusbar {
@@ -155,7 +247,7 @@
 <body>
 
 <header class="topbar">
-  <h1 id="gallery-title">视觉稿方向对比</h1>
+  <h1 id="gallery-title">视觉稿方案对比</h1>
   <p class="hint" id="gallery-hint"></p>
   <div class="actions">
     <button class="btn" id="toggle-layout" title="切换网格 / 单列大图">网格 / 单列</button>
@@ -184,7 +276,9 @@
   var STATE = {
     manifest: null,
     selectedId: null,
-    layout: "grid"   // "grid" | "stack"
+    layout: "grid",        // "grid" | "stack"
+    baseShown: {},         // variantId → bool（当前是否显示基底）
+    pairStack: {}          // 配对容器 id → bool（当前是否叠放；缺省并排）
   };
 
   var els = {
@@ -226,14 +320,25 @@
     renderEmpty('<span class="err">无法载入对比数据。</span><br>' + msg + hint);
   }
 
-  function mediaHtml(variant) {
-    // type=image → <img> 等比居中；type=html → <iframe> 内嵌 mockup
+  // 媒体渲染：showBase=true 且 variant 带 base → 显示基底图（before），否则显示方案稿（after）
+  function mediaHtml(variant, showBase) {
+    var tag = "";
+    if (variant.base) {
+      tag = showBase
+        ? '<span class="media-tag is-base">基底 · before</span>'
+        : '<span class="media-tag">方案 · after</span>';
+    }
+    if (showBase && variant.base) {
+      // 基底恒为图片
+      return '<div class="variant-media is-image">' + tag
+        + '<img src="' + escAttr(variant.base) + '" alt="' + escAttr(variant.name) + ' 基底"></div>';
+    }
     if (variant.type === "image") {
-      return '<div class="variant-media is-image">'
+      return '<div class="variant-media is-image">' + tag
         + '<img src="' + escAttr(variant.src) + '" alt="' + escAttr(variant.name) + '"></div>';
     }
     if (variant.type === "html") {
-      return '<div class="variant-media">'
+      return '<div class="variant-media">' + tag
         + '<iframe src="' + escAttr(variant.src) + '" title="' + escAttr(variant.name)
         + '" loading="lazy" referrerpolicy="no-referrer"></iframe></div>';
     }
@@ -241,44 +346,140 @@
       + escAttr(variant.type) + "</code></p></div>";
   }
 
+  // 对照卡判定（#3 契约）：仅 skill.source === 'control' 的稿是对照稿
+  function isControlVariant(v) {
+    return Boolean(v.skill && v.skill.source === 'control');
+  }
+
   function cardHtml(v) {
-    var sel = (v.id === STATE.selectedId) ? " is-selected" : "";
-    var badge = v.focus ? ' <span class="badge">' + escAttr(v.focus) + "</span>" : "";
-    return '<section class="variant' + sel + '" data-id="' + escAttr(v.id) + '">'
+    var control = isControlVariant(v);
+    var sel = (!control && v.id === STATE.selectedId) ? " is-selected" : "";
+    var focusBadge = v.focus ? ' <span class="badge">' + escAttr(v.focus) + "</span>" : "";
+    // skill 徽标：真值守卫逐字 v.skill && v.skill.during_generation（#2 契约）
+    var skillBadge = (v.skill && v.skill.during_generation)
+      ? ' <span class="badge badge-skill">受 ' + escHtml(v.skill.during_generation) + " 工艺规则约束</span>"
+      : "";
+    var controlBadge = control ? ' <span class="badge badge-control">对照 · 无 skill</span>' : "";
+    var showBase = !!STATE.baseShown[v.id];
+    var baseBtn = v.base
+      ? '<button class="base-toggle' + (showBase ? " is-active" : "")
+        + '" data-action="base" title="切换 基底(before) / 方案(after)">对比基底</button>'
+      : "";
+    // 对照稿不进入定稿候选：不渲染「选择此方案」，代以「仅作参照 · 不可选」
+    var pickBtn = control
+      ? '<span class="ref-note">仅作参照 · 不可选</span>'
+      : '<button class="pick" data-action="pick">选择此方案</button>';
+    return '<section class="variant' + (control ? " is-control" : "") + sel + '" data-id="' + escAttr(v.id) + '">'
       + '<div class="variant-head">'
-      +   '<h2 class="variant-name">' + escHtml(v.name) + badge + "</h2>"
+      +   '<h2 class="variant-name">' + escHtml(v.name) + focusBadge + skillBadge + controlBadge + "</h2>"
       +   (v.desc ? '<p class="variant-desc">' + escHtml(v.desc) + "</p>" : "")
       + "</div>"
-      + mediaHtml(v)
+      + mediaHtml(v, showBase)
       + '<div class="variant-foot">'
-      +   '<span style="font-size:12px;color:var(--text-mute)">素材：' + escHtml(v.type || "?") + "</span>"
-      +   '<button class="pick" data-action="pick">选择此方向</button>'
+      +   '<span class="meta">素材：' + escHtml(v.type || "?") + (v.base ? " · 有基底" : "") + "</span>"
+      +   '<span class="tools">'
+      +     baseBtn
+      +     '<a class="open" href="' + escAttr(v.src) + '" target="_blank" rel="noopener" '
+      +        'title="新窗口全屏查看本稿">独立打开 ↗</a>'
+      +     pickBtn
+      +   "</span>"
       + "</div>"
       + "</section>";
+  }
+
+  // 配对容器：外层网格的一个网格项，内含两张完整卡片并排 + 并排/叠放切换
+  function pairGroupHtml(primary, cards) {
+    var pid = primary.id;
+    var stacked = !!STATE.pairStack[pid];
+    return '<div class="pair-group" data-pair="' + escAttr(pid) + '">'
+      + '<div class="pair-head">'
+      +   '<span class="pair-note">对照验证：同一方向简报 · 同一模型，仅差「设计决策」「工艺规则」两段</span>'
+      +   '<button class="pair-toggle' + (stacked ? " is-active" : "") + '" data-action="pair-layout" '
+      +      'title="切换 并排 / 叠放">并排 ⇄ 叠放</button>'
+      + "</div>"
+      + '<div class="pair-panes' + (stacked ? " is-stack" : "") + '">'
+      +   cards.map(cardHtml).join("")
+      + "</div>"
+      + "</div>";
+  }
+
+  // 按 pair 引用分组、不依赖数组顺序；无 pair 的 manifest 渲染路径与升级前一致
+  function buildGalleryHtml(variants) {
+    var byId = {};
+    variants.forEach(function (v) { byId[v.id] = v; });
+    var matesOf = {};
+    variants.forEach(function (v) {
+      if (v.pair && byId[v.pair]) {
+        if (!matesOf[v.pair]) matesOf[v.pair] = [];
+        matesOf[v.pair].push(v);
+      }
+    });
+
+    var used = {};
+    var out = [];
+    variants.forEach(function (v) {
+      if (used[v.id]) return;
+      var mates = (matesOf[v.id] || []).filter(function (m) { return !used[m.id]; });
+      if (mates.length) {
+        var cards = [v].concat(mates);
+        cards.forEach(function (c) { used[c.id] = true; });
+        out.push(pairGroupHtml(v, cards));
+        return;
+      }
+      if (isControlVariant(v) && v.pair && byId[v.pair]) {
+        // 对照稿先于配对稿出现：成组由配对稿负责（不在此渲染单卡，也不标记消费）
+        return;
+      }
+      used[v.id] = true;
+      out.push(cardHtml(v));
+    });
+    // 兜底：未被消费的稿（异常顺序等）按独立卡渲染——悬空 pair 不丢卡
+    variants.forEach(function (v) {
+      if (used[v.id]) return;
+      used[v.id] = true;
+      out.push(cardHtml(v));
+    });
+    return out.join("");
   }
 
   function render() {
     var m = STATE.manifest;
     if (!m) return;
-    if (els.title.textContent.trim() === "视觉稿方向对比") {
-      // 兜底标题：仅当模板默认值未被 manifest 覆盖时保留
-    }
     if (m.title) els.title.textContent = m.title;
     if (m.hint != null) els.hint.textContent = m.hint;
 
     var variants = (m.variants || []).filter(function (v) { return v && v.src; });
-    if (!variants.length) { renderEmpty("manifest 中没有可展示的方向。"); return; }
+    if (!variants.length) { renderEmpty("manifest 中没有可展示的方案。"); return; }
 
     els.gallery.className = "gallery" + (STATE.layout === "stack" ? " layout-stack" : "");
-    els.gallery.innerHTML = variants.map(cardHtml).join("");
+    els.gallery.innerHTML = buildGalleryHtml(variants);
     syncSelected();
+  }
+
+  function reRenderCard(id) {
+    var card = els.gallery.querySelector('.variant[data-id="' + cssEsc(id) + '"]');
+    var v = findVariant(id);
+    if (!card || !v) return;
+    // 只替换当前卡的媒体区与工具按钮状态，保留选择态
+    var media = card.querySelector(".variant-media");
+    var tmp = document.createElement("div");
+    tmp.innerHTML = mediaHtml(v, !!STATE.baseShown[id]);
+    media.replaceWith(tmp.firstElementChild);
+    var btn = card.querySelector('[data-action="base"]');
+    if (btn) btn.classList.toggle("is-active", !!STATE.baseShown[id]);
+  }
+
+  function findVariant(id) {
+    var vs = (STATE.manifest && STATE.manifest.variants) || [];
+    for (var i = 0; i < vs.length; i++) if (vs[i].id === id) return vs[i];
+    return null;
   }
 
   function selectVariant(id, name) {
     STATE.selectedId = id;
     syncSelected();
     els.statusText.innerHTML = '已记录选择：<strong>' + escHtml(name) + "</strong>"
-      + ' — 回到 CLI 告知 UX（如“选 ' + escHtml(id) + "”或“选" + escHtml(name) + '”）';
+      + ' — 回到会话告知 UX（如“选 ' + escHtml(id) + "”或“选" + escHtml(name) + '”）';
     els.statusbar.classList.add("is-visible");
   }
 
@@ -302,14 +503,36 @@
     });
   }
   function escAttr(s) { return escHtml(s).replace(/"/g, "&quot;"); }
+  function cssEsc(s) { return (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/"/g, '\\"'); }
 
   function bindEvents() {
     els.gallery.addEventListener("click", function (e) {
-      var btn = e.target.closest ? e.target.closest('[data-action="pick"]') : null;
+      var btn = e.target.closest ? e.target.closest("[data-action]") : null;
       if (!btn) return;
+      var action = btn.getAttribute("data-action");
+      if (action === "pair-layout") {
+        // 配对容器 并排 ⇄ 叠放（只切换本容器的 panes，不重排整页）
+        var group = btn.closest(".pair-group");
+        if (!group) return;
+        var pid = group.getAttribute("data-pair");
+        STATE.pairStack[pid] = !STATE.pairStack[pid];
+        var panes = group.querySelector(".pair-panes");
+        if (panes) panes.classList.toggle("is-stack", !!STATE.pairStack[pid]);
+        btn.classList.toggle("is-active", !!STATE.pairStack[pid]);
+        return;
+      }
       var card = btn.closest(".variant");
       if (!card) return;
-      selectVariant(card.getAttribute("data-id"), card.querySelector(".variant-name").textContent.trim());
+      var id = card.getAttribute("data-id");
+
+      if (action === "base") {
+        STATE.baseShown[id] = !STATE.baseShown[id];
+        reRenderCard(id);
+        return;
+      }
+      if (action === "pick") {
+        selectVariant(id, card.querySelector(".variant-name").textContent.trim());
+      }
     });
     els.statusClear.addEventListener("click", clearSelection);
 

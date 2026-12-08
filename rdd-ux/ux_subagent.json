@@ -1,9 +1,16 @@
 {
   "$schema": "ux-model-policy",
   "comment": "UX 视觉稿生成子代理的模型策略（单一真相源）。本文件不再预绑任何模型——方向预设（严谨/均衡/创意）是方向层属性，永远活在 mockup-generation.md 的方向定义库；本文件只回答一个问题：fork-join 派遣时执行器用什么模型。mode 状态机：uninitialized=首次触发时 UX 须征询用户同意（拒绝→inherit 全部跟随当前对话模型；允许→random 由 UX 每次派遣时自主分配，或 pinned 由用户点名）；inherit=全部跟随当前对话模型；random=每次派遣前从当前可用模型目录自主分配（跨 provider 优先，按方向画像就近匹配）；pinned=只用 pinned 清单内的模型。用户（运营端）可随时直接编辑本文件，UX 每次派遣前现读、不缓存、免重启；文件损坏或缺字段时安全回落为 uninitialized 重新征询。opencode 运行时经 rdd-engine/scripts/sync-ux-subagents.cmd 按当前 mode 物化执行器定义后需重启 opencode；dsh 运行时实时生效（rdd_models 工具 + workflow 派遣覆盖对）。详见 rdd-ux/references/mockup-generation.md「模型策略与运行时适配」。",
-  "mode": "uninitialized",
+  "mode": "random",
   "pinned": [],
-  "history": [],
+  "history": [
+    {
+      "time": "2026-12-07T07:05:00Z",
+      "decider": "user",
+      "mode": "random",
+      "reason": "goal-tree 树形可视化改造 fork-join 首次触发；用户选择「允许·随机分配」（按方向画像跨 provider 自主分配）"
+    }
+  ],
   "managed": [
     "ux-mockup-a",
     "ux-mockup-b",

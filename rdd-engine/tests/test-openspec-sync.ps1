@@ -118,7 +118,7 @@ function New-TestProject {
 }
 
 function New-TestArchive {
-    param([string]$Project, [string]$Name = '2026-11-01-engine-fixture', [string]$Lifecycle = 'completed', [string]$CtoDesign = '')
+    param([string]$Project, [string]$Name = '2026-11-01-engine-fixture', [string]$Lifecycle = 'completed', [string]$CtoDesign = '', [array]$ExtraTasks = @())
     $archivePath = Join-Path $Project ('.rdd/changes/archive/' + $Name)
     $overview = @(
         '# Engine fixture overview', '',
@@ -145,9 +145,33 @@ function New-TestArchive {
     }
     Write-Utf8NoBom (Join-Path $archivePath 'requirements/overview.md') ((($overview -join "`n")) + "`n")
     Write-Utf8NoBom (Join-Path $archivePath 'requirements/fi-item.md') ((($requirement -join "`n")) + "`n")
-    $taskJson = [ordered]@{ archive = $Name; generatedAt = '2026-11-01T00:00:00'; version = 1; tasks = @($task) }
+    $taskJson = [ordered]@{ archive = $Name; generatedAt = '2026-11-01T00:00:00'; version = 1; tasks = @(@($task) + @($ExtraTasks)) }
     Write-Utf8NoBom (Join-Path $archivePath 'task.json') ((($taskJson | ConvertTo-Json -Depth 8)) + "`n")
     return $archivePath
+}
+
+# tasks.md numbering is a position projection that openspec validate --strict
+# checks directly: the leading number must name the section's own index, items
+# must run 1..n in id order inside a section, and no number may repeat.
+function Get-TaskNumberingReport {
+    param([string]$Markdown)
+    $sectionNumber = 0
+    $sectionItems = 0
+    $seen = @()
+    $mismatches = @()
+    $gaps = @()
+    foreach ($line in @($Markdown -split "`r?`n")) {
+        if ($line -match '^## (\d+)\. ') { $sectionNumber = [int]$Matches[1]; $sectionItems = 0; continue }
+        if ($line -notmatch '^- \[[ x]\] (\d+)\.(\d+) ') { continue }
+        $groupNumber = [int]$Matches[1]
+        $itemNumber = [int]$Matches[2]
+        $sectionItems++
+        $seen += ($Matches[1] + "." + $Matches[2])
+        if ($groupNumber -ne $sectionNumber) { $mismatches += ($groupNumber.ToString() + "." + $itemNumber.ToString() + " under group " + $sectionNumber.ToString()) }
+        if ($itemNumber -ne $sectionItems) { $gaps += ($groupNumber.ToString() + "." + $itemNumber.ToString() + " expected " + $sectionNumber.ToString() + "." + $sectionItems.ToString()) }
+    }
+    $duplicates = @($seen | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    return @{ count = $seen.Count; mismatches = @($mismatches); gaps = @($gaps); duplicates = @($duplicates) }
 }
 
 # Child-process harness: the CLI exits the process on every outcome, so it must
@@ -397,6 +421,23 @@ try {
     Assert-True ($result.exit -eq 1 -and (Get-ErrorCode $result) -eq 'INVALID_COMMAND') 'S8.1 .cmd entry forwards argv and the JSON envelope' $result.raw
     $result = Invoke-Sync -SyncCommand 'stage' -Project $cmdProject
     Assert-True ($result.exit -eq 1 -and (Get-ErrorCode $result) -eq 'MISSING_ARCHIVE') 'S8.2 archive-bound commands require -Archive' $result.raw
+
+    # ===== S9: tasks.md numbering is a position projection (F1 / CTO D16) =====
+    # task.ids are deliberately out of document order and spread over phase and
+    # owner-key groups: the leading number must follow the POSITION, not task.id.
+    $numberProject = New-TestProject 's9-numbering' -WithOpenspec -Enabled
+    $numberTasks = @(
+        [ordered]@{ id = 7; title = 'Verify beta'; requirement = 'requirements/fi-item.md'; currentOwners = @('QA'); phase = 'VERIFY'; lifecycle = 'completed'; designDocs = @(); currentWorker = @(); remark = '' },
+        [ordered]@{ id = 3; title = 'Impl beta'; requirement = 'requirements/fi-item.md'; currentOwners = @('DEV'); phase = 'IMPL'; lifecycle = 'active'; designDocs = @(); currentWorker = @(); remark = '' },
+        [ordered]@{ id = 5; title = 'Impl gamma'; requirement = 'requirements/fi-item.md'; currentOwners = @('DEV'); phase = 'IMPL'; lifecycle = 'completed'; designDocs = @(); currentWorker = @(); remark = '' },
+        [ordered]@{ id = 9; title = 'Owner section delta'; requirement = 'requirements/fi-item.md'; currentOwners = @('CTO'); phase = $null; lifecycle = 'completed'; designDocs = @(); currentWorker = @(); remark = '' }
+    )
+    $numberArchive = New-TestArchive $numberProject -Name '2026-11-10-numbering-fixture' -Lifecycle 'active' -ExtraTasks $numberTasks
+    $result = Invoke-Sync -SyncCommand 'stage' -Project $numberProject -ArchivePath $numberArchive
+    $numbering = Get-TaskNumberingReport (Read-AnyText (Join-Path $numberArchive 'openspec/tasks.md'))
+    Assert-True ($result.exit -eq 0 -and $numbering.count -eq 5 -and $numbering.mismatches.Count -eq 0) 'S9.1 leading number equals the section (group) index' (($numbering.mismatches -join '; ') + ' count=' + $numbering.count)
+    Assert-True ($numbering.gaps.Count -eq 0) 'S9.2 item numbers run 1..n in task.id order inside every section' ($numbering.gaps -join '; ')
+    Assert-True ($numbering.duplicates.Count -eq 0) 'S9.3 every task number is unique across the whole file' ($numbering.duplicates -join '; ')
 
     # ===== summary =====
     $failed = @($script:Results | Where-Object { -not $_.ok })

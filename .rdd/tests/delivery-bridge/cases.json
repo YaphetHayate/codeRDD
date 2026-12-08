@@ -1,4 +1,4 @@
-﻿{
+{
     "feature":  "delivery-bridge",
     "status":  "active",
     "relatedCode":  [
@@ -28,9 +28,10 @@
                       ".rdd/tests/delivery-bridge/midrun-derive-qa-verify.ps1",
                       ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
                       "rdd-engine/tests/test-bridge-derive.ps1",
-                      "rdd-engine/tests/test-decision-ledger.ps1"
+                      "rdd-engine/tests/test-decision-ledger.ps1",
+                      ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1"
                  ],
-    "lastChange":  "2026-10-07-planner-midrun-derive",
+    "lastChange":  "2026-12-08-design-review-wake-alignment-fix",
     "cases":  [
                   {
                       "id":  "TC-B01",
@@ -3175,6 +3176,166 @@
                       "满位压力全程收口：integrate settle → [整体验收] graft（经释放位）→ §3 总结论：通过 → conclude achieved"
                     ],
                     "expected": "宽度 = 并发上限而非总量上限：全部 done 后结构收口节点（挂点 goal root 的 R1 链/验收点）立即可挂；fail 波/派生增员在收口期不再挤死预留位——bridge-acceptance 70 断言全绿（48 基线 + R1S 9 + W4 13）；goal-tree-gates 80/80、long-task-planning 95/95 交叉零回归"
+                  },
+                  {
+                    "id": "TC-B173",
+                    "title": "wake 形态 alignment blocking 翻 fail 并入 blocking——设计-需求对齐缺口不再被降级 deferred 放行到 IMPL",
+                    "type": "positive",
+                    "priority": "P0",
+                    "acceptance": "WA-AC-2",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:273",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "夹具 doc verdict=fail + severity=blocking/dimension=alignment；输入形状经 Convert-PSObjectToHashtable 归一为深 hashtable（与生产 Read-DesignReviewFile 同款读面，PS 5.1 的 PSCustomObject 喂 $obj['key'] 会静默取空）；被测 Get-DesignReviewVerdict 按 AST 抽取文本在独立 runspace 内运行",
+                    "steps": [
+                      "Get-DesignReviewVerdict -ReviewData <alignment blocking 夹具> -WakeShape 取样",
+                      "断言 verdict=fail、blocking 含 1 条 dimension=alignment 且 doc 归属 design/d1.md、deferred 为空",
+                      "负向对照：同一夹具喂「数组含 requirement_alignment 的缺陷参照实现」，必须得 pass + alignment 落 deferred——否则说明本用例无检出力"
+                    ],
+                    "expected": "审计员标 blocking 的 alignment 发现由引擎推导翻 fail 并进入返工注入面（blocking 清单），不再写进 state/debt.json 当 deferred 债务；负向对照必须失败，自证对 2026-12-08 缺陷形态有检出能力"
+                  },
+                  {
+                    "id": "TC-B174",
+                    "title": "wake 形态 change_map / completeness blocking 降级 deferred 且不翻 fail（规范行为保持）",
+                    "type": "positive",
+                    "priority": "P0",
+                    "acceptance": "WA-AC-3",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:285",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "两份夹具各自单维：doc verdict=fail + dimension=change_map / dimension=completeness 的 blocking finding",
+                    "steps": [
+                      "两次 -WakeShape 取样（change_map 夹具 / completeness 夹具）",
+                      "断言两次 verdict 均=pass、blocking 空、deferred 各含 1 条且 dimension 与夹具一致"
+                    ],
+                    "expected": "两维 blocking 降级为 deferred 债务（交 state/debt.json 老化升级），不翻 fail、不进 blocking——design-review.md §一 的收窄规范原样保持，本次修复未顺手扩大收窄范围"
+                  },
+                  {
+                    "id": "TC-B175",
+                    "title": "wake 形态 internal_consistency blocking 仍翻 fail 并入 blocking（既有语义保持）",
+                    "type": "positive",
+                    "priority": "P1",
+                    "acceptance": "WA-AC-4",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:293",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "夹具 doc verdict=fail + dimension=internal_consistency 的 blocking finding",
+                    "steps": [
+                      "-WakeShape 取样",
+                      "断言 verdict=fail、blocking 含 1 条 internal_consistency、deferred 空"
+                    ],
+                    "expected": "内部自相矛盾仍属四判据硬打回，不因数组改写回归；与 alignment 同批取样保证「补上 alignment 时没把内部一致性挤掉」"
+                  },
+                  {
+                    "id": "TC-B176",
+                    "title": "收窄按维度而非按文档：同 stage 内 alignment 入 blocking、change_map/completeness 入 deferred",
+                    "type": "boundary",
+                    "priority": "P1",
+                    "acceptance": "WA-AC-2/WA-AC-3",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:299",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "混装夹具：docA verdict=fail 带 alignment blocking；docB verdict=fail 带 change_map + completeness blocking（同一 stage S1）",
+                    "steps": [
+                      "-WakeShape 取样",
+                      "断言 verdict=fail、blocking 恰好 1 条且为 alignment、deferred 恰好 2 条"
+                    ],
+                    "expected": "收窄粒度落在维度而非文档/阶段：能救的缺口照常记账、最该拦的对齐缺口照常打回，同一条 stage 里两种处置并存不互相吞没"
+                  },
+                  {
+                    "id": "TC-B177",
+                    "title": "DebtBlockingDimensions 必须是 DesignReviewDims 契约枚举子集——同类错名再犯的静态护栏",
+                    "type": "negative",
+                    "priority": "P0",
+                    "acceptance": "WA-AC-1",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:240",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "按 AST 读取 $script:DebtBlockingDimensions 与 $script:DesignReviewDims 的数组字面量（不用正则，避免注释/字符串干扰）",
+                    "steps": [
+                      "断言数组含 'alignment'、不含 'requirement_alignment'",
+                      "断言数组元素逐个是 DesignReviewDims 枚举成员（子集不变量）",
+                      "断言数组无重复、DesignReviewDims 枚举本身未被改动（需求边界：不改契约枚举）",
+                      "负向对照：把 'alignment' 还原为 'requirement_alignment' 的缺陷参照数组必须同时触发前两条断言"
+                    ],
+                    "expected": "数组措辞被钉在契约枚举上：即使将来换成别的臆造词（非 requirement_alignment），子集不变量仍会判红；枚举未被扩大或收窄"
+                  },
+                  {
+                    "id": "TC-B178",
+                    "title": "legacy 形态不受数组改名影响：八组夹具输出与修复前实现逐字节一致，且 legacy 不收窄",
+                    "type": "negative",
+                    "priority": "P0",
+                    "acceptance": "WA-AC-5",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:323",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "八组夹具（单维 alignment / change_map / completeness / internal_consistency / cross_design、声明 fail 无 blocking、混装、纯 advisory）各跑 legacy（不带 -WakeShape）两遍：修复版实现 vs 缺陷参照实现",
+                    "steps": [
+                      "两次 legacy 取样的输出串逐字节比对（八组全部）",
+                      "断言 legacy 下 change_map blocking 仍翻 fail 并入 blocking（legacy 不收窄）",
+                      "断言 legacy 仍采信文档 verdict 声明（doc fail + 零 blocking → fail）",
+                      "断言 legacy 下 alignment blocking 同样翻 fail"
+                    ],
+                    "expected": "数组改动只作用在 wake 收窄分支：legacy 输出与修复前逐字节一致（旧 run / -Shape legacy / 缺键三类走同一路径），差分比对零差异"
+                  },
+                  {
+                    "id": "TC-B179",
+                    "title": "wake 判定接线：Get-DesignReviewVerdict 全部调用点显式传 -WakeShape 且形状判定按 bridge.shape 收紧",
+                    "type": "integration",
+                    "priority": "P1",
+                    "acceptance": "WA-AC-2",
+                    "codeRef": ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1:344",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "按 AST 收集 Get-DesignReviewVerdict 的全部 CommandAst 调用点；Test-WakeShapeBridge 由同源抽取文本在独立 runspace 内调用",
+                    "steps": [
+                      "断言每个调用点文本含 -WakeShape（当前 3 处：settle 门 / fail 波任务映射 / design-review submit）",
+                      "断言无调用点把 -WakeShape 写死为 $false",
+                      "断言 Test-WakeShapeBridge：shape=wake→true、shape=legacy→false、缺 shape 键→false、null bridge→false"
+                    ],
+                    "expected": "收窄在生产路径真的生效——不会出现「函数本身修好了但调用方没传 -WakeShape」的空转；缺键/legacy 一律不收紧，向后兼容"
+                  },
+                  {
+                    "id": "TC-B180",
+                    "title": "引擎端到端回归 DRW1~DRW3：wake 形态经 promulgate→deliver→settle→submit 全链的收窄语义",
+                    "type": "integration",
+                    "priority": "P0",
+                    "acceptance": "WA-AC-6",
+                    "codeRef": "rdd-engine/tests/test-bridge-design-review.ps1:997",
+                    "sourceChange": "2026-12-08-design-review-wake-alignment-fix",
+                    "status": "active",
+                    "crossFeature": [
+                      "auditor-role"
+                    ],
+                    "precondition": "生产默认组合 shape=wake + review_mode=subagent（既有套件对 promulgate 强制 -Shape legacy，wake 收窄分支此前零覆盖）",
+                    "steps": [
+                      "跑 rdd-engine/tests/test-bridge-design-review.ps1 全量",
+                      "DRW1：alignment blocking → submit 回 verdict=fail + blocking 清单 + fail 波注入 [alignment] 重做指针 + 不落 debt + 账本 gap_type=alignment",
+                      "DRW2：change_map/completeness blocking → verdict=pass + 零重做波 + debt open 两条 + 状态机 passed",
+                      "DRW3：internal_consistency blocking → 翻 fail + 不落债"
+                    ],
+                    "expected": "引擎回归套件全绿（含 DR1~DR7 / NR1~NR9 / SG1~SG6 历史用例），wake 收窄链路端到端闭合——单元契约（TC-B173~B179）与全链行为互为交叉印证"
                   }
                 ]
 }

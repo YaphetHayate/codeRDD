@@ -1,0 +1,16 @@
+﻿{
+    "archive":  "2026-01-01-legacy-archive",
+    "note":  "定稿稿索引（旧 schema 夹具：无 skill 留痕字段）",
+    "mockups":  [
+                    {
+                        "file":  "design/mockups/final.html",
+                        "requirement":  "#1 商品卡片",
+                        "title":  "商品卡片 定稿（= v1）",
+                        "spec":  "design/card-ux.md",
+                        "status":  "定稿（D1 决策留痕）",
+                        "notes":  [
+                                      "基底：shop-16x9.png"
+                                  ]
+                    }
+                ]
+}

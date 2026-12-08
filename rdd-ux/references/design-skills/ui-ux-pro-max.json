@@ -1,0 +1,110 @@
+{
+  "$schema": "ux-design-skill-rules",
+  "skill": "ui-ux-pro-max",
+  "ruleset_version": "1.0.0",
+  "pinned_ref": "ad81b313fe9708039bde40a286605540bab736e9",
+  "generated_at": "2026-12-08T02:20:00Z",
+  "generated_by": "DEV maintenance-time distillation",
+  "source_repo": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+  "reviewed_by": "pending-user-review",
+  "rules": [
+    {
+      "id": "ui-ux-pro-max/C-001",
+      "layer": "craft",
+      "usage": ["think", "inject"],
+      "text": "对比：正文与占位文本至少 4.5:1，大文本至少 3:1；交互元素保留 2–4px 可见焦点环，不要移除 focus ring。",
+      "source": "references/quick-reference.md#1. Accessibility (CRITICAL)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-002",
+      "layer": "craft",
+      "usage": ["think", "inject"],
+      "text": "键盘与读屏：Tab 顺序与视觉顺序一致；图标按钮有 aria-label；装饰图标对读屏隐藏；表单用 label for；标题 h1→h6 不跳级；信息不要只用颜色表达。",
+      "source": "references/quick-reference.md#1. Accessibility (CRITICAL)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-003",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "触控目标至少 44×44pt（Web 指针至少 24×24 CSS px 或记录例外），目标间距至少 8px；主要交互不要只依赖 hover。",
+      "source": "references/quick-reference.md#2. Touch & Interaction (CRITICAL)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-004",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "异步操作：提交中禁用按钮并显示加载态；错误靠近问题字段并给出恢复路径；按下有即时视觉反馈；手势交互必须提供可见替代控件。",
+      "source": "references/quick-reference.md#2. Touch & Interaction (CRITICAL)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-005",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "性能：图片用 WebP/AVIF 与响应式尺寸，非首屏 lazy load；声明 width/height 或 aspect-ratio 防 CLS；字体 font-display: swap/optional；第三方脚本 async/defer；50+ 列表虚拟化。",
+      "source": "references/quick-reference.md#3. Performance (HIGH)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-006",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "布局：viewport meta 不禁止缩放；移动优先并使用系统断点（375/768/1024/1440）；无横向滚动；正文至少 16px；移动行宽 35–60、桌面 60–75 字符；4/8pt 间距体系；固定栏给内容留安全偏移。",
+      "source": "references/quick-reference.md#5. Layout & Responsive (HIGH)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-007",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "排版与颜色：正文行高 1.5–1.75；类型比例一致；用语义色 token（primary/secondary/error/surface/on-surface）而非组件内裸 hex；深色模式用低饱和/更亮色调而非简单反色；数据列用等宽数字。",
+      "source": "references/quick-reference.md#6. Typography & Color (MEDIUM)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-008",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "动效：只动画 transform/opacity；进入用减速、离开用加速；退场约为入场的 60–70%；列表入场 30–50ms 递延；每视图最多 1–2 个关键动效；尊重 reduced-motion；状态变化可被新输入取消。",
+      "source": "references/quick-reference.md#7. Animation (MEDIUM)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-009",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "表单：每个输入有可见 label（不能只有 placeholder）；错误显示在字段下方并用 aria-describedby 关联；失焦后校验；失败提交保留已填值；多错误时提供可聚焦的错误摘要并链接到字段。",
+      "source": "references/quick-reference.md#8. Forms & Feedback (MEDIUM)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-010",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "导航：底部导航最多 5 项且带标签；主导航与次导航分层；当前项高亮；返回行为可预测并保留滚动/筛选状态；关键页面可深链；模态不用于主导航流程。",
+      "source": "references/quick-reference.md#9. Navigation Patterns (HIGH)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-011",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "数据可视化：图型匹配数据类型；不要只用红绿；提供表格替代或文本摘要；显示图例与单位；交互点可键盘到达且触控热区至少 44pt；空/错/加载态都有明确反馈。",
+      "source": "references/quick-reference.md#10. Charts & Data (LOW)"
+    },
+    {
+      "id": "ui-ux-pro-max/C-012",
+      "layer": "craft",
+      "usage": ["inject"],
+      "text": "图标与视觉：用真实 SVG 图标库（Heroicons、Lucide），不用 emoji 或 Unicode 字形替代图标；全产品同一套图标语言（线宽/圆角）；阴影/圆角/模糊与选定风格一致；每屏只有一个主 CTA。",
+      "source": "references/quick-reference.md#4. Style Selection (HIGH)"
+    },
+    {
+      "id": "ui-ux-pro-max/A-001",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "风格与产品类型匹配并在全站保持一致；调色板来自产品与行业语境（经 --design-system / --domain color 查询）；阴影、模糊、圆角等效果与选定风格一致，不随机混搭。",
+      "source": "references/quick-reference.md#4. Style Selection (HIGH)"
+    },
+    {
+      "id": "ui-ux-pro-max/A-002",
+      "layer": "aesthetic",
+      "usage": ["think", "inject"],
+      "text": "光/暗模式成对设计，保持品牌、对比与风格一致；主色只服务一个主 CTA，次级动作在视觉上从属。",
+      "source": "references/quick-reference.md#4. Style Selection (HIGH)"
+    }
+  ]
+}

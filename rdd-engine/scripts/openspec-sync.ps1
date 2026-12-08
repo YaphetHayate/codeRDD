@@ -426,7 +426,11 @@ function New-TasksMarkdown {
             $box = if ([string]$task.lifecycle -eq "completed") { "[x]" } else { "[ ]" }
             $owners = @($task.currentOwners | Where-Object { $_ } | ForEach-Object { [string]$_ })
             $ownerText = if ($owners.Count -gt 0) { $owners -join ", " } else { "unassigned" }
-            $lines += ("- " + $box + " " + [string]$task.id + "." + $itemNumber + " " + (Get-TaskTitle $task) + " - owner: " + $ownerText)
+            # The leading number is a POSITION projection (group.item), never
+            # task.id: openspec validate --strict rejects a task whose leading
+            # number points at another group ("Task 2.2 is under group 1"). The
+            # stable identity stays in task.json -- a phase migration renumbers.
+            $lines += ("- " + $box + " " + $sectionNumber + "." + $itemNumber + " " + (Get-TaskTitle $task) + " - owner: " + $ownerText)
         }
         $lines += ""
     }

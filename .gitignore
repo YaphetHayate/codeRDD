@@ -18,8 +18,14 @@ node_modules/
 .rdd/tips/
 
 # dsh session-lineage registry (machine-local: sidebar requirement-root session
-# ids per archive, written/read by start-role.ps1 dsh branch only)
+# ids per archive, written by rdd-flow init's write-time registration only) and
+# the -NoArchive -NoLineage opt-out sidecar (sessions that must never become a
+# requirement root; kept out of lineage.json so its bytes stay stable)
 .rdd/lineage.json
+.rdd/lineage-optout.json
+
+# design skills runtime data: third-party skill 本体 + 本仓验证用策略 / 安装回执（防框架仓意外携带）
+.rdd/design-skills/
 
 # rdd labs: experimental sandpads, machine-local (regenerate per experiment)
 .rdd/labs/
@@ -32,13 +38,22 @@ node_modules/
 
 .claude/settings.local.json
 
-# dsh plugin build output (produced inside the DSH workspace via the reverse junction)
+# dsh plugin build output
 dsh/dsh-rdd-explore/lib/
 # goal-tree plugin build output (tsc/bundle emissions — same rule as dsh-rdd-explore)
 dsh/rdd-goal-tree/lib/
+# build-time tsconfig copies (paths re-rooted onto the selected DSH checkout)
+dsh/rdd-goal-tree/tsconfig*.gen.json
+dsh/dsh-rdd-explore/tsconfig*.gen.json
 
 # node build output (installer dist/) and engine release tarballs (dist/engine/*.tgz, npm pack artifacts)
 dist/
 
 # engine/plugin release tarballs built via npm pack (e.g. rdd-engine.tgz)
 *.tgz
+
+# machine-local / generated droppings (excluded from the overall commit)
+.rdd/lint-out.txt
+.rdd/tmp-crops/
+.rdd/preset-models.json
+*.qa-staged.patch

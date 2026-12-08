@@ -500,6 +500,123 @@ try {
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Role', 'CTO')
     Assert-True ($r.json.success -eq $true) 'WK9t fresh session claim ok on segment 3 (7/7 total headroom)' ($r.raw)
 
+    # ================= WK-SN: settle-stakeholder feed discrimination (2026-11-01) =================
+    # PTC over-broadcast fix: a settle's stakeholder note reaches only holders
+    # whose stage DIRECTLY consumes the settled stage (Get-StageFeedConsumers:
+    # PM->all, CTO/UX->DEV, DEV->QA, QA->none). Parallel peers land in
+    # stakeholder_passive (status-visible, no push, no action nudge).
+    # The POSITIVE path (feed-relation holder still gets the note attempt) is
+    # the UNCHANGED Invoke-StartRolePush call — discrimination only prunes
+    # before it; constructible only under redo shapes needing a live dsh
+    # registry, left to dsh-environment runs (mechanism unchanged = no
+    # regression surface).
+    $archSN = Join-Path $Work '.rdd/changes/archive/wk-sn'
+    New-Item -ItemType Directory -Path (Join-Path $archSN 'requirements') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $archSN 'design') -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $archSN 'requirements/overview.md') "# wk-sn`n`nstakeholder 甄别测试归档。`n`n## 整体验收判据`n`n无整体判据（理由：wake 形状验收测试归档，显式声明）`n"
+    Write-Utf8NoBom (Join-Path $archSN 'requirements/t1.md') "# wk-sn 需求 1`n`n- **描述**：三线并行 DESIGN 需求`n- **验收标准**：见 overview.md`n"
+    Write-Utf8NoBom (Join-Path $archSN 'design/d1.md') "# 设计文档 1`n`n变更地图：`n`n- ``src/mod-a.py``  [新增] 模块 A`n`n[新增] 1 | [修改] 0 | [删除] 0`n"
+    $tasksSN = '[{"title":"WSN","requirement":"requirements/t1.md","currentOwners":["CTO","UX","QA"],"designDocs":[{"path":"design/d1.md","status":"ready"}]}]'
+    $tfSN = Join-Path $Work 'wk-sn-init.json'
+    Write-Utf8NoBom $tfSN $tasksSN
+    $r = Invoke-Flow @('-Command', 'init', '-Archive', '.rdd/changes/archive/wk-sn', '-TasksFile', 'wk-sn-init.json')
+    if ($r.json.success -ne $true) { throw "wk-sn init failed: $($r.raw)" }
+    $planSN = [ordered]@{ planned_at = '2026-11-01T00:00:00Z'; planner = 'test'; stages = @(
+        @{ id = 'S1'; goal = 'stage S1 目标'; milestone = 'S1 里程碑'; task_ids = @(1); batches = @(,@(1)); acceptance_point = @{ criteria_items = @('smoke: three-line design'); slice = 'runnable slice' } }
+    ); risks = @() }
+    $pfSN = Join-Path $Work 'wk-sn-plan.json'
+    Write-Utf8NoBom $pfSN ($planSN | ConvertTo-Json -Depth 8)
+    $r = Invoke-Bridge @('-Command', 'promulgate', '-TaskJson', '.rdd/changes/archive/wk-sn/task.json', '-PlanFile', $pfSN, '-NoPush', '-Shape', 'wake')
+    Assert-True ($r.json.success -eq $true) 'WK-SN0 promulgate ok (CTO+UX+QA three-line DESIGN)' ($r.raw)
+    $bSN = Read-BridgeJson 'deliver-wk-sn'
+    $ctoSN = [string]$bSN.tasks.'1'.stages.CTO
+    $uxSN = [string]$bSN.tasks.'1'.stages.UX
+    $qaSN = [string]$bSN.tasks.'1'.stages.QA
+    Assert-True (-not [string]::IsNullOrWhiteSpace($ctoSN) -and -not [string]::IsNullOrWhiteSpace($uxSN) -and -not [string]::IsNullOrWhiteSpace($qaSN)) 'WK-SN0 CTO/UX/QA slots all materialized' ($bSN | ConvertTo-Json -Depth 4 -Compress)
+
+    # liveness stub: claims sidecar dsh_session_id + /rdd-goal-tree/liveness -> alive
+    # （Get-ClaimLiveness 的 dsh 探针面——纯 CLI 测试环境无注册表，桩补这个证据面。
+    # 桩用 node 子进程：PS HttpListener 在部分受限环境不可用，node http 全平台可跑；
+    # 本仓库工具链（build-dsh-presets）已依赖 node，不算新增环境要求。）
+    $stubPortSN = 21871
+    $stubFileSN = Join-Path $env:TEMP ("wk-sn-liveness-stub-$([guid]::NewGuid().ToString('N').Substring(0,8)).mjs")
+    Write-Utf8NoBom $stubFileSN (@(
+        'import http from "node:http";'
+        "const srv = http.createServer((req, res) => {"
+        "  if (req.url.includes('rdd-goal-tree/liveness')) {"
+        '    res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ liveness: "alive" }));'
+        '  } else { res.writeHead(404); res.end("{}"); }'
+        '});'
+        "srv.listen($stubPortSN, '127.0.0.1');"
+    ) -join "`n")
+    $procSN = Start-Process -FilePath 'node' -ArgumentList @($stubFileSN) -WindowStyle Hidden -PassThru
+    $stubOkSN = $false
+    foreach ($i in 1..20) {
+        Start-Sleep -Milliseconds 200
+        if ($procSN.HasExited) { break }
+        try {
+            $probeSN = New-Object System.Net.WebClient
+            $probeSN.Proxy = $null
+            $null = $probeSN.DownloadString("http://127.0.0.1:$stubPortSN/rdd-goal-tree/liveness?probe=1")
+            $stubOkSN = $true
+            break
+        } catch {}
+    }
+    Assert-True ($stubOkSN) 'WK-SN1 liveness stub up (node)' ("port $stubPortSN, node pid $($procSN.Id)")
+    $env:DSH_WEB_URL = "http://127.0.0.1:$stubPortSN"
+    try {
+        $env:DSH_SESSION_ID = 'wk-sn-cto'
+        $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-sn', '-NodeId', $ctoSN, '-Role', 'CTO')
+        Assert-True ($r.json.success -eq $true) 'WK-SN1a CTO claim ok (session-bound)' ($r.raw)
+        $env:DSH_SESSION_ID = 'wk-sn-ux'
+        $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-sn', '-NodeId', $uxSN, '-Role', 'UX')
+        Assert-True ($r.json.success -eq $true) 'WK-SN1b UX claim ok (session-bound)' ($r.raw)
+        $env:DSH_SESSION_ID = 'wk-sn-qa'
+        $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-sn', '-NodeId', $qaSN, '-Role', 'QA')
+        Assert-True ($r.json.success -eq $true) 'WK-SN1c QA claim ok (session-bound)' ($r.raw)
+        Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+
+        # CTO settle: consumers(CTO)={DEV} — UX/QA are parallel peers -> passive, no note
+        $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-sn', '-Worker', 'CTO', '-CallbackFile', (New-Cb $ctoSN @('.rdd/changes/archive/wk-sn/design/d1.md')))
+        Assert-True ($r.json.success -eq $true) 'WK-SN2a CTO report ok' ($r.raw)
+        $r = Invoke-Bridge @('-Command', 'settle', '-RunId', 'deliver-wk-sn', '-NodeId', $ctoSN)
+        Assert-True ($r.json.success -eq $true) 'WK-SN2b CTO settle ok' ($r.raw)
+        Assert-True (@($r.json.data.stakeholder_notes).Count -eq 0) 'WK-SN2c CTO settle pushed ZERO stakeholder notes (parallel peers discriminated)' ($r.raw)
+        $passiveSN = @($r.json.data.stakeholder_passive) -join ' '
+        Assert-True ($passiveSN -match [regex]::Escape($uxSN) -and $passiveSN -match [regex]::Escape($qaSN)) 'WK-SN2d UX and QA both landed in stakeholder_passive (status-visible, no push)' ($passiveSN)
+
+        # UX settle (v2 deliverable gate passing shape): consumers(UX)={DEV} — QA still passive
+        $uxDocSN = Join-Path $Work '.rdd/changes/archive/wk-sn/design/f-ux.md'
+        Write-Utf8NoBom $uxDocSN (@(
+            '# 设计附件 — WSN', '',
+            '## 需求覆盖映射', '',
+            '| 需求 ID | 范围 | 定稿稿 |', '|---|---|---|', '| R1 | 全部 | final.html |', '',
+            '## 1. 定稿产物索引与基底声明', '',
+            '**基底声明**：真实截图（基底库自库命中）', '',
+            '## 7. 设计决策记录', '',
+            '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+        ) -join "`n")
+        $mockupsSN = Join-Path $Work '.rdd/changes/archive/wk-sn/design/mockups'
+        New-Item -ItemType Directory -Path $mockupsSN -Force | Out-Null
+        Write-Utf8NoBom (Join-Path $mockupsSN 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
+        $fiSN = @{ archive = 'wk-sn'; note = 'test'; mockups = @(
+            @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' }
+        ) }
+        Write-Utf8NoBom (Join-Path $mockupsSN 'final-index.json') ($fiSN | ConvertTo-Json -Depth 5)
+        $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-sn', '-Worker', 'UX', '-CallbackFile', (New-Cb $uxSN @('.rdd/changes/archive/wk-sn/design/f-ux.md')))
+        Assert-True ($r.json.success -eq $true) 'WK-SN3a UX report ok' ($r.raw)
+        $r = Invoke-Bridge @('-Command', 'settle', '-RunId', 'deliver-wk-sn', '-NodeId', $uxSN)
+        Assert-True ($r.json.success -eq $true) 'WK-SN3b UX settle ok (ux-deliverable-gate passing shape)' ($r.raw)
+        Assert-True (@($r.json.data.stakeholder_notes).Count -eq 0) 'WK-SN3c UX settle pushed ZERO stakeholder notes' ($r.raw)
+        $passive3SN = @($r.json.data.stakeholder_passive) -join ' '
+        Assert-True ($passive3SN -match [regex]::Escape($qaSN)) 'WK-SN3d QA still passive on UX settle' ($passive3SN)
+    } finally {
+        Remove-Item Env:\DSH_WEB_URL -ErrorAction SilentlyContinue
+        Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+        try { if ($procSN -and -not $procSN.HasExited) { Stop-Process -Id $procSN.Id -Force } } catch {}
+        try { Remove-Item $stubFileSN -Force -ErrorAction SilentlyContinue } catch {}
+    }
+
     $failed = @($Results | Where-Object { -not $_.ok })
     Write-Output ("=== wake-model bridge suite: {0}/{1} passed ===" -f ($Results.Count - $failed.Count), $Results.Count)
     if ($failed.Count -gt 0) { exit 1 }

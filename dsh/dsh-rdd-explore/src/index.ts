@@ -9,9 +9,24 @@
  * cosine) -> RRF fusion -> Top-K truncation. Results non-empty = HIT (the
  * relevance verdict is the interface's, deterministic and testable — read the
  * summaries by rank); empty = MISS and a worker subagent is dispatched through
- * the `ctx.subagents` service — so a preset that mounts this tool instead of
- * `tool-subagent` makes the cache the only exploration path the model can
- * take.
+ * the `ctx.subagents` service as a managed activation of the built-in
+ * read-only worker preset (`rdd-explore-worker`: `read`, `read_image`, `glob`,
+ * `grep` plus the worker persona — dsh 0.2.x composes a child's persona and
+ * tools from an Agent Preset, not from per-start fields) — so a preset that
+ * mounts this tool instead of `tool-subagent` makes the cache the only
+ * exploration path the model can take. The worker inherits host-mounted
+ * tools, so a `tools/pre-execute` guard denies its own call to this tool:
+ * a dispatched worker never dispatches (`workerSelfCallReason`).
+ *
+ * Preset default model (preset-default-model): before every dispatch the
+ * `rdd-explore-worker` entry of the two `preset-models.json` files
+ * (`~/.rdd/` and `<repoRoot>/.rdd/`, project over user — see
+ * ./_vendor/preset-models.ts) is read fresh and validated against the host's
+ * live model catalog (primary, then explicit fallback); a resolved route rides
+ * `startActivation({ agentOptions })` so the worker's FIRST request already
+ * runs on it. A configured-but-unavailable route fails the tool call with an
+ * actionable error and dispatches nothing; an unconfigured worker inherits its
+ * parent's route exactly as before.
  *
  * While the session runs, a periodic timer (Config `maintenanceIntervalMinutes`,
  * default 60, `0` disables) maintains the cache without any tool call: one
@@ -31,9 +46,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { SubagentResult, SubagentRun } from '@deepseek-ai/dsh-subagent'
-import { effectiveSandboxMode, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { ReasoningEffortId, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { SubagentActivation, SubagentResult } from '@deepseek-ai/dsh-subagent'
+import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+// Type-only: the registry's Context merge (ctx.agentPresets).
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import type { Session } from '@deepseek-ai/dsh-session'
 import {
   maintainCache,
   mergedFresh,
@@ -49,9 +69,71 @@ import { vectorRecaller } from './recallers/vector.js'
 import { buildDispatchPrompt } from './dispatch.js'
 import { appendQueryLog } from './query-log.js'
 import { registerModelsTool } from './models.js'
+import {
+  loadPresetModels,
+  projectPresetModelsFile,
+  resolvePresetModel,
+  userPresetModelsFile,
+  type CallConfigResolver,
+  type PresetModelsConfig,
+} from './_vendor/preset-models.js'
 
+/** Required services: the tool registry, the subagent runtime, the LLM catalog, and the Agent Preset registry (the worker preset). */
 export const name = 'rdd-explore'
-export const inject = ['tools', 'subagents', 'llm']
+export const inject = ['tools', 'subagents', 'llm', 'agentPresets']
+
+/** Id of the worker Agent Preset this plugin registers (Config `agentPreset` default). */
+export const WORKER_PRESET_ID = 'rdd-explore-worker'
+
+/**
+ * Default persona prefix of the built-in worker preset. The dispatch prompt
+ * (./dispatch.ts) carries the task-specific protocol; this prefix fixes the
+ * worker's standing role between dispatches.
+ */
+export const WORKER_PERSONA_PREFIX
+  = 'You are the rdd-engine code-exploration worker (rdd-explore): a pure researcher with read-only tools '
+    + '(read, read_image, glob, grep). You never write, edit, or register anything yourself — the harness persists '
+    + 'and registers your structured result. Answer with the structured result the task asks for.'
+
+/**
+ * The built-in worker preset: `tool-fs` with its mutating rows off (`read` +
+ * `read_image` only) plus `glob`/`grep`, mirroring row-for-row the read-only
+ * `toolFilter.allow` least-privilege baseline the dsh 0.1.x start request
+ * carried. The tool executors are root-composed (`tool-executor-native`), so
+ * the preset lists no executor.
+ * @param personaPrefix - `@deepseek-ai/dsh-persona` prefix of the worker.
+ * @returns the preset definition handed to `ctx.agentPresets.register`.
+ */
+export function workerPresetDefinition(personaPrefix: string): PresetDefinition {
+  return {
+    id: WORKER_PRESET_ID,
+    name: 'RDD Explore Worker',
+    description: 'Read-only code-exploration worker dispatched by the rdd_explore tool (read, read_image, glob, grep).',
+    order: 1000,
+    plugins: [
+      { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: personaPrefix } },
+      { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs', config: { write: false, edit: false, applyPatch: false } },
+      { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
+    ],
+  }
+}
+
+/**
+ * The session's explicit sandbox-mode override: the LAST `sandbox/mode` event
+ * on its own log — the fold `@deepseek-ai/dsh-sandbox-policy` projects — or
+ * undefined when the session never appended one (the read half the 0.1.x
+ * `effectiveSandboxMode` provided).
+ * @param session - the session whose override is read.
+ * @returns the override, or undefined when none is recorded.
+ */
+export function sessionSandboxOverride(session: Session): SandboxMode | undefined {
+  const events = session.ownEvents()
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event !== undefined && event.type === 'sandbox/mode') return event.data.mode
+  }
+  return undefined
+}
 
 /** This package's root on disk (lib/../) — anchors the vendored guide candidate. */
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -95,10 +177,18 @@ export interface Config {
    * (cross-platform, and the recommended mode for dsh).
    */
   registerMode?: 'worker' | 'plugin'
-  /** Per-child persona shadowing the deployment persona. */
-  persona?: string
-  /** Per-child tool filter forwarded to the provider. */
-  toolFilter?: { allow?: string[]; deny?: string[] }
+  /**
+   * Agent Preset id the exploration worker runs as (dsh 0.2.x: a spawned
+   * child's persona and tools come from a preset, not per-start fields). The
+   * plugin registers the built-in read-only `rdd-explore-worker` preset at
+   * load unless the deployment already declares that id; point this at your
+   * own preset to change the worker's composition — `registerMode: 'worker'`
+   * REQUIRES a preset carrying `write` plus a shell, since the worker then
+   * writes artifacts and registers through the engine CLI itself.
+   */
+  agentPreset?: string
+  /** `@deepseek-ai/dsh-persona` prefix of the built-in worker preset; ignored when `agentPreset` names a foreign preset. */
+  workerPersona?: string
   /**
    * Skill names the `skill` tool refuses to load in this composition. The
    * catalog still lists them (skill-filesystem has no per-skill filter), so
@@ -137,6 +227,13 @@ export interface Config {
    * actually serves instead of a statically configured list.
    */
   modelsToolName?: string
+  /**
+   * Absolute user-level preset-models file override (preset-default-model).
+   * Default `~/.rdd/preset-models.json`; the project-level file is always
+   * `<repoRoot>/.rdd/preset-models.json`. The `rdd-explore-worker` entry
+   * decides the worker's model for every dispatch; read fresh per dispatch.
+   */
+  presetModelsFile?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -145,17 +242,14 @@ export const Config: z<Config> = z.object({
   engineRoot: z.string(),
   repoRoot: z.string(),
   registerMode: z.union(['worker', 'plugin'] as const).default('plugin'),
-  persona: z.string(),
-  // Preserve omission; Schemastery's `{ allow: [] }` default would deny every tool.
-  toolFilter: z.object({
-    allow: z.array(z.string()).default(undefined as unknown as string[]),
-    deny: z.array(z.string()).default(undefined as unknown as string[]),
-  }).default(undefined as unknown as { allow: string[]; deny: string[] }),
+  agentPreset: z.string().default(WORKER_PRESET_ID),
+  workerPersona: z.string(),
   forbiddenSkills: z.array(z.string()).default(undefined as unknown as string[]),
   writePrefixes: z.array(z.string()).default(undefined as unknown as string[]),
   sessionReadOnly: z.boolean().default(undefined as unknown as boolean),
   maintenanceIntervalMinutes: z.number().step(1).min(0).default(60),
   modelsToolName: z.string().default('rdd_models'),
+  presetModelsFile: z.string(),
 })
 
 /**
@@ -179,6 +273,80 @@ export function isAllowedWrite(cwd: string, filePath: string, prefixes: readonly
 /** Normalize one configured write prefix to forward-slash form without a trailing slash. */
 function normalizePrefix(prefix: string): string {
   return prefix.replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+/**
+ * The pre-execute denial for the exploration worker calling its own cache
+ * tool. A preset composes its own rows OVER the Host's, so the worker
+ * inherits every host-mounted tool — including this one. The dispatch prompt
+ * embeds the caller-side protocol ("the first step is always a search"), so
+ * without a guard a worker that follows it queries the cache, misses again
+ * (nothing is registered until the worker finishes), and dispatches another
+ * worker that does the same: a chain of nested explorations, each waiting on
+ * the next. Prompt wording cannot close that; the decision point can.
+ * @param call - the tool about to run and the calling Agent's recorded preset
+ *   (`null` when its Session recorded none).
+ * @param guard - the cache tool's model-facing name and the worker preset id.
+ * @returns the model-facing denial reason, or undefined when this is not the
+ *   worker's self-call.
+ */
+export function workerSelfCallReason(
+  call: { readonly tool: string; readonly callerPreset: string | null },
+  guard: { readonly cacheTool: string; readonly workerPreset: string },
+): string | undefined {
+  if (call.tool !== guard.cacheTool || call.callerPreset !== guard.workerPreset) return undefined
+  return `you are the "${guard.workerPreset}" exploration worker yourself: "${guard.cacheTool}" is the cache query that dispatched you, `
+    + 'and a worker never dispatches another worker (the protocol\'s caller-side "search first" step does not apply to you). '
+    + 'Explore the code directly with read / glob / grep and deliver the structured result the task asks for; do not retry this call.'
+}
+
+/** The route fields of `agentOptions` the subagent start accepts for one worker. */
+export interface WorkerModelOptions {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: ReasoningEffortId
+}
+
+/**
+ * Load the two preset-models files for one worker dispatch (preset-default-model):
+ * the user level (Config `presetModelsFile` override, else
+ * `~/.rdd/preset-models.json`) and the project level under the repository that
+ * owns `.rdd/`. Read fresh every time — no cache — so an edit applies to the
+ * very next dispatch without restarting the host (R14).
+ * @param repoRoot - repository root owning `.rdd/`.
+ * @param userFile - user-level file override (tests), else the default location.
+ * @returns the merged configuration.
+ */
+export function loadWorkerPresetModels(repoRoot: string, userFile?: string | undefined): PresetModelsConfig {
+  return loadPresetModels({
+    userFile: userFile ?? userPresetModelsFile(),
+    projectFile: projectPresetModelsFile(repoRoot),
+  })
+}
+
+/**
+ * Resolve the worker preset's model for one dispatch against the live model
+ * catalog (primary, then explicit fallback). The worker stays on its parent's
+ * route — the pre-feature behavior — when no entry exists or the entry says
+ * `"default"`; otherwise it runs on the configured route from its first request.
+ * @param config - the merged configuration (see {@link loadWorkerPresetModels}).
+ * @param resolver - the host's `ctx.llm` availability oracle.
+ * @returns the `agentOptions` route to pin the worker on, or undefined to inherit.
+ * @throws PresetModelsError when a configured route and its fallback are both
+ *   rejected — the caller must NOT dispatch; the model receives the actionable text.
+ */
+export async function resolveWorkerModelOptions(
+  config: PresetModelsConfig,
+  resolver: CallConfigResolver | undefined,
+): Promise<WorkerModelOptions | undefined> {
+  const resolution = await resolvePresetModel(config, WORKER_PRESET_ID, resolver)
+  if (resolution.kind !== 'pinned') return undefined
+  const { provider, model, reasoningEffort } = resolution.selection
+  return {
+    provider,
+    model,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) },
+  }
 }
 
 /** One ranked cache candidate projected for the model (schema-shaped). */
@@ -321,15 +489,15 @@ function textOf(result: SubagentResult): string {
 }
 
 /**
- * Collect and release one foreground worker run without letting disposal
- * replace an independent result failure, mirroring `tool-subagent`'s
- * foreground settlement.
- * @param run - the started run.
+ * Collect and release one caller-delivered worker activation without letting
+ * disposal replace an independent result failure (the runtime settles `result`
+ * after teardown; `stopReason` decides success before the payload is read).
+ * @param activation - the started activation.
  * @returns the worker's terminal result (text output and structured payload).
  */
-async function settleWorkerRun(run: SubagentRun): Promise<SubagentResult> {
+async function settleWorkerRun(activation: SubagentActivation): Promise<SubagentResult> {
   const [execution] = await Promise.allSettled([
-    run.result.then((result): SubagentResult => {
+    activation.result.then((result): SubagentResult => {
       const error = stopReasonError(result)
       if (error !== undefined) {
         const diagnostic = result.diagnostic === undefined ? '' : `\nDiagnostic: ${result.diagnostic}`
@@ -340,7 +508,7 @@ async function settleWorkerRun(run: SubagentRun): Promise<SubagentResult> {
       return result
     }),
   ])
-  const [disposal] = await Promise.allSettled([Promise.resolve().then(() => run.dispose())])
+  const [disposal] = await Promise.allSettled([Promise.resolve().then(() => activation.dispose())])
   if (execution.status === 'rejected') {
     if (disposal.status === 'rejected') {
       throw new AggregateError(
@@ -403,12 +571,38 @@ function structuredPayloadOf(result: SubagentResult): ExplorationPayload {
 }
 
 /**
- * Register the tool: cache query first, worker dispatch on miss or force.
- * @param ctx - registrant context carrying the tool and subagent services.
+ * Register the worker preset, the policy hooks, the maintenance timer, and the
+ * tool: cache query first, worker dispatch on miss or force. An async
+ * generator apply: the preset registration is awaited (an unknown or broken
+ * preset must fail the load, not the first dispatch) and its disposer yielded.
+ * @param ctx - registrant context carrying the tool, subagent, LLM, and preset-registry services.
  * @param config - deployment configuration.
  */
-export function apply(ctx: Context, config: Config): void {
+export async function* apply(ctx: Context, config: Config): AsyncGenerator<() => Promise<void>> {
   const toolName = config.toolName ?? 'rdd_explore'
+  const registerMode = config.registerMode ?? 'plugin'
+  const workerPresetId = config.agentPreset ?? WORKER_PRESET_ID
+  if (registerMode === 'worker' && workerPresetId === WORKER_PRESET_ID) {
+    throw new Error(
+      `rdd-explore: registerMode "worker" has the worker write artifacts and register through the engine CLI, `
+      + `but the built-in "${WORKER_PRESET_ID}" preset is read-only — point config.agentPreset at a preset carrying write tools plus a shell`,
+    )
+  }
+  if (workerPresetId === WORKER_PRESET_ID) {
+    // A deployment that declares the same id (cordis:preset row, another
+    // plugin) owns the worker's composition; registering again rejects.
+    // The registry rejects a duplicate id BEFORE its first await, so the
+    // refusal is observable without `agentPresets.list()`: list() audits every
+    // declared definition and waits for the Host Loader to settle, which never
+    // happens while this row's own activation is what the Loader is waiting on
+    // (a preset subtree mounting this plugin would deadlock the boot).
+    try {
+      yield await ctx.agentPresets.register(workerPresetDefinition(config.workerPersona ?? WORKER_PERSONA_PREFIX))
+    } catch (error: unknown) {
+      if (!(error instanceof Error) || !error.message.startsWith('Duplicate agent preset')) throw error
+      ctx.logger.info(`rdd-explore: agent preset "${WORKER_PRESET_ID}" is already declared; the deployment's definition is the worker preset`)
+    }
+  }
 
   // The live model catalog rides beside the exploration tool: dispatch-time
   // model selection (the RDD UX fork-join, or any delegation that assigns
@@ -426,42 +620,53 @@ export function apply(ctx: Context, config: Config): void {
     ? config.writePrefixes.map(normalizePrefix)
     : undefined
   const sessionReadOnly = config.sessionReadOnly === true
-  if (forbidden !== undefined || writePrefixes !== undefined || sessionReadOnly) {
-    // All three policies enforce at the decision point; prompt clauses are
-    // not enforcement. Seeding happens here so the SAME call's policy
-    // resolution (inside the tool body, after pre-execute) already folds it.
-    ctx.on('tools/pre-execute', (exec, next) => {
-      const session = exec.agent?.session
-      if (sessionReadOnly && session !== undefined && effectiveSandboxMode(session.events) === undefined) {
-        setSandboxMode(session, 'read-only')
-      }
-      const args = exec.arguments
-      const fields = typeof args === 'object' && args !== null && !Array.isArray(args)
-        ? args as { name?: unknown; file_path?: unknown }
-        : undefined
-      if (forbidden !== undefined && exec.name === 'skill' && typeof fields?.name === 'string' && forbidden.has(fields.name)) {
-        return Promise.resolve({
-          kind: 'deny' as const,
-          reason: `skill "${fields.name}" is forbidden in this session: rdd-* capabilities are not carried by skill loading — `
-          + 'role bodies are already in the persona, exploration goes through the rdd_explore tool, '
-          + 'flow/handoff/goal-tree run through the engine CLI invoked via shell, and protocols are read directly '
-          + 'from rdd-engine/references/ (start with capability-manifest.md). Do not retry skill loading.',
-        })
-      }
-      if (
-        writePrefixes !== undefined && (exec.name === 'write' || exec.name === 'edit')
-        && typeof fields?.file_path === 'string' && session !== undefined
-        && !isAllowedWrite(session.header.cwd ?? process.cwd(), fields.file_path, writePrefixes)
-      ) {
-        return Promise.resolve({
-          kind: 'deny' as const,
-          reason: `"${fields.file_path}" is outside this role's write whitelist (${writePrefixes.join(', ')}); `
-          + 'this session produces only its own artifacts under those prefixes',
-        })
-      }
-      return next()
-    })
-  }
+  // All policies enforce at the decision point; prompt clauses are not
+  // enforcement. The hook is always registered: the worker self-call guard
+  // below is unconditional, while the three session policies keep their
+  // configured-or-absent behavior. Seeding happens here so the SAME call's
+  // policy resolution (inside the tool body, after pre-execute) already folds it.
+  const selfCallGuard = { cacheTool: toolName, workerPreset: workerPresetId }
+  ctx.on('tools/pre-execute', (exec, next) => {
+    const session = exec.agent?.session
+    // A dispatched worker never dispatches: deny the worker's own call to the
+    // cache tool before any session policy runs (the name check first keeps
+    // the preset lookup off every other tool call).
+    if (session !== undefined && exec.name === toolName) {
+      const reason = workerSelfCallReason(
+        { tool: exec.name, callerPreset: ctx.agentPresets.presetForSession(session) },
+        selfCallGuard,
+      )
+      if (reason !== undefined) return Promise.resolve({ kind: 'deny' as const, reason })
+    }
+    if (sessionReadOnly && session !== undefined && sessionSandboxOverride(session) === undefined) {
+      setSandboxMode(session, 'read-only')
+    }
+    const args = exec.arguments
+    const fields = typeof args === 'object' && args !== null && !Array.isArray(args)
+      ? args as { name?: unknown; file_path?: unknown }
+      : undefined
+    if (forbidden !== undefined && exec.name === 'skill' && typeof fields?.name === 'string' && forbidden.has(fields.name)) {
+      return Promise.resolve({
+        kind: 'deny' as const,
+        reason: `skill "${fields.name}" is forbidden in this session: rdd-* capabilities are not carried by skill loading — `
+        + 'role bodies are already in the persona, exploration goes through the rdd_explore tool, '
+        + 'flow/handoff/goal-tree run through the engine CLI invoked via shell, and protocols are read directly '
+        + 'from rdd-engine/references/ (start with capability-manifest.md). Do not retry skill loading.',
+      })
+    }
+    if (
+      writePrefixes !== undefined && (exec.name === 'write' || exec.name === 'edit')
+      && typeof fields?.file_path === 'string' && session !== undefined
+      && !isAllowedWrite(session.header.cwd ?? process.cwd(), fields.file_path, writePrefixes)
+    ) {
+      return Promise.resolve({
+        kind: 'deny' as const,
+        reason: `"${fields.file_path}" is outside this role's write whitelist (${writePrefixes.join(', ')}); `
+        + 'this session produces only its own artifacts under those prefixes',
+      })
+    }
+    return next()
+  })
 
   // --- Periodic cache maintenance ------------------------------------------
   // One freshness pass plus one sweep per interval, no tool call required —
@@ -666,16 +871,26 @@ export function apply(ctx: Context, config: Config): void {
         return { outcome: 'candidates', query: args.query, candidates, rankMeta: metaView } satisfies ToolValue
       }
 
-      // 3. Dispatch the worker through the subagent service. Plugin mode runs
-      // a pure researcher: the structured output carries the payload, and the
-      // plugin (trusted code) owns every cache mutation afterwards.
+      // 3. Dispatch the worker through the subagent service as a managed
+      // activation of the worker preset, delivered to the caller (no parent
+      // completion notice). Plugin mode runs a pure researcher: the structured
+      // output carries the payload, and the plugin (trusted code) owns every
+      // cache mutation afterwards.
       // MISS (or forced bypass): log the dispatch DECISION before the worker
       // starts — the log records that a dispatch was triggered, never the
       // worker's completion. `forced` stays distinct from `miss`: it bypassed
       // a possibly non-empty cache, so it is excluded from the hit-rate
       // denominator (forced -> keys always empty).
       await appendQueryLog(explorationDir, args.query, args.force_dispatch === true ? 'forced' : 'miss', [], logRecallers)
-      const registerMode = config.registerMode ?? 'plugin'
+      // Preset default model (preset-default-model): resolve the worker's
+      // configured route BEFORE the dispatch. A malformed file or a route the
+      // live catalog rejects (and no usable fallback) throws here — the tool
+      // answers the actionable error and NO worker starts, never a worker on
+      // the wrong model. Unconfigured / "default" keeps the inherited route.
+      const workerModel = await resolveWorkerModelOptions(
+        loadWorkerPresetModels(repoRoot, config.presetModelsFile),
+        ctx.llm,
+      )
       const prompt = await buildDispatchPrompt({
         query: args.query,
         repoRoot,
@@ -683,17 +898,20 @@ export function apply(ctx: Context, config: Config): void {
         artifactsDir,
         engineRoot,
         registerMode,
+        cacheToolName: toolName,
       })
-      const run: SubagentRun = await ctx.subagents.start(config.provider ?? 'spawn', {
+      const activation: SubagentActivation = await ctx.subagents.startActivation({
+        provider: config.provider ?? 'spawn',
         label: `rdd-explore: ${args.query.slice(0, 60)}`,
         prompt: [{ type: 'text', text: prompt }] as ContentBlock[],
         parent,
         signal: exec.signal,
+        delivery: 'caller',
+        agentPreset: workerPresetId,
+        ...(workerModel === undefined ? {} : { agentOptions: workerModel }),
         ...(registerMode !== 'worker' ? { outputSchema: EXPLORATION_OUTPUT_SCHEMA } : {}),
-        ...(config.persona !== undefined ? { persona: config.persona } : {}),
-        ...(config.toolFilter !== undefined ? { toolFilter: config.toolFilter } : {}),
       })
-      const result = await settleWorkerRun(run)
+      const result = await settleWorkerRun(activation)
       const report = textOf(result)
 
       // 4. Plugin-mode persistence from the structured payload: artifacts

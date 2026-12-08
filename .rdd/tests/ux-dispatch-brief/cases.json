@@ -1,0 +1,351 @@
+{
+  "feature": "ux-dispatch-brief",
+  "status": "active",
+  "relatedCode": [
+    "rdd-ux/references/mockup-generation.md",
+    "rdd-ux/SKILL.md",
+    "rdd-ux/references/design-skills/index.json",
+    "rdd-ux/references/design-skills/frontend-design.json",
+    "rdd-engine/scripts/sync-ux-subagents.ps1",
+    "rdd-ux/templates/mockup-gallery.html"
+  ],
+  "testCode": [
+    ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1",
+    ".rdd/tests/ux-dispatch-brief/brief-adapter.ps1"
+  ],
+  "lastChange": "2026-12-07-ux-design-skill-injection",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "off 态派遣简报逐字一致：方案简报块逐行保留原契约行且顺序不变，新增段须标注 on-only（零残留）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-2.7",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:142",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "冻结基线 fixtures/brief-off-baseline.md 取样自改动前的「方案简报」围栏块（子代理实际收到的 dispatch 模板）",
+      "steps": [
+        "取 mockup-generation.md「方案简报」围栏块原文",
+        "按序比对冻结基线（子序列匹配：允许中间纯增，不允许改写/删除/乱序）",
+        "若块内含「设计决策」或「工艺规则」段，核对邻近是否标注 on-only 条件"
+      ],
+      "expected": "基线 16 行全部按序仍在；升级段带 on 态条件标注，off 态派遣简报与现状逐字一致"
+    },
+    {
+      "id": "TC-002",
+      "title": "manifest variants schema 基线键集只增不减（id/name/desc/type/src/focus/base 全在，留痕键只能可选新增）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:155",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "冻结基线 fixtures/manifest-variant-baseline-keys.json 登记改动前 7 个 variants 键",
+      "steps": ["取 mockup-generation.md 中 variants schema 块的首个记录键集", "与基线键集比对"],
+      "expected": "7 个基线键全部仍在（新增 skill 留痕键不得替换或删除基线键）"
+    },
+    {
+      "id": "TC-003",
+      "title": "final-index mockups schema 基线键集只增不减（file/requirement/title/spec/status/notes 全在）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:162",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "冻结基线 fixtures/final-index-mockup-baseline-keys.json 登记改动前 6 个 mockups 键",
+      "steps": ["取 final-index.json（mockups schema）块的首个记录键集", "与基线键集比对"],
+      "expected": "6 个基线键全部仍在；留痕键只可可选新增"
+    },
+    {
+      "id": "TC-004",
+      "title": "旧 schema 消费方不报错：gallery 仍按基线键取值；skill 不是渲染前提（#3 起合法渲染徽标，但过滤仍仅要求 src 且用真值守卫）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:169",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "steps": [
+        "扫描 mockup-gallery.html 对 v.<key> 的消费面",
+        "取 variants 过滤表达式",
+        "检查模板不含 v.skill 强制判断"
+      ],
+      "expected": "基线 7 键仍全部被消费；过滤仍为 v && v.src；出现 v.skill 时必须是真值守卫（v.skill && …），不得以 v.skill 作为渲染/过滤前提（#3 徽标与对照卡判定合法，VERIFY n10 收窄）"
+    },
+    {
+      "id": "TC-005",
+      "title": "默认方向定义库三方案主变量互不相同（差异化机械代理锚；用户目测项由 S2 集成验收判据 4 覆盖）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:182",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "steps": ["解析方向定义库三条「主变量」行", "校验条数 ≥3 且两两不同"],
+      "expected": "A/B/C 主变量（信息密度+布局 / 信息层级+焦点 / 视觉气质+配色）互不相同；注入不改变方向主变量"
+    },
+    {
+      "id": "TC-006",
+      "title": "分层真相源合法可审计：ID/层/usage/source/text 齐全唯一，美学层归类存在，craft 层无渐变/禁色类美学立场",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:189",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "#1 已交付 rdd-ux/references/design-skills/*.json（规则分层真相源）",
+      "steps": [
+        "逐 skill 读记录，校验每条规则 id 形如 <skill>/<C|A>-NNN、layer∈{craft,aesthetic}、usage⊆{think,inject,detect}、source/text 非空、id 唯一",
+        "校验每个 skill 至少一条 aesthetic 规则",
+        "校验 craft 层规则文本不含 渐变/禁色/某色/强制风格，含渐变者必须归 aesthetic"
+      ],
+      "expected": "分层归属合法且机械可判（R8 禁止运行时 LLM 判定归属），craft 注入不会携带方向相关美学禁令"
+    },
+    {
+      "id": "TC-007",
+      "title": "单稿与迭代轮路径锚点存在：无分歧空间→直接单稿，迭代流程与 final-v1/v2 版本保留段仍在",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:224",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": [],
+      "steps": ["在 SKILL.md 执行骨架与 mockup-generation.md 中定位单稿分支锚点", "定位迭代流程与 final-v1/final-v2 版本保留"],
+      "expected": "两处锚点仍在（升级不得以牺牲单稿/迭代分支为代价把简报改造局限在 fork-join）"
+    },
+    {
+      "id": "TC-008",
+      "title": "注入预算可测量且在 #1 契约预算内：工艺层 craft∧inject ≤25 条 / ≤2000 字符（Layers totals）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-2.6",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:234",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "#1 读侧 CLI 可用（ux-skill-policy.cmd -Command Layers -Json）",
+      "steps": ["调用 Layers -Skill frontend-design -Layer craft -Usage inject -Json", "校验 rules 数与 totals.chars 在预算内"],
+      "expected": "注入量机械可测（totals）且不超过 R9 成本分档的契约预算"
+    },
+    {
+      "id": "TC-009",
+      "title": "两层拆分优先级声明成立：美学立场让位方向主变量、默认 skill 美学层不进简报；方向 C 冲突反例机械可判",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:252",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "steps": [
+        "核验文档「美学让位方向 / 默认 skill 美学层永不进简报」声明",
+        "核验 frontend-design craft∧inject 集合无渐变/禁色/强制风格条目"
+      ],
+      "expected": "方向 C（体验优先，可含渐变）时简报不携带「禁渐变」类美学规则；冲突判定依据分层真相源而非运行时临判"
+    },
+    {
+      "id": "TC-010",
+      "title": "on 态简报含「设计决策」段：布局 / 焦点 / 品牌调性各至少一条且非占位",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:263",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「设计决策」段（gating 锚）；composer 存在时按实测，否则按文档契约锚",
+      "steps": [
+        "定位方案简报模板中的「设计决策」段与三要素标签",
+        "composer 存在时：compose on/b，校验 designDecisions.layout/focus/brandTone 非空且非占位"
+      ],
+      "expected": "设计决策三要素逐项存在且有实际内容（布局平庸的根因在简报）"
+    },
+    {
+      "id": "TC-015",
+      "title": "on 态简报含「工艺规则」段：逐条「ID + text」与分层真相源 craft∧inject 逐字一致、无自由发挥",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:285",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「工艺规则」段（gating 锚）",
+      "steps": [
+        "确认 frontend-design craft∧inject 规则集非空",
+        "composer 存在时：比对注入集合的 id 与 text 与真相源逐条相等（不漏注入、不夹带真相源外规则）",
+        "composer 缺席时：校验模板声明 ID+text 逐条原样写入"
+      ],
+      "expected": "每条注入规则可追溯到 #1 分层真相源的具体 ID 与原文（可审计），运行时无自由发挥空间"
+    },
+    {
+      "id": "TC-020",
+      "title": "工艺规则段不含美学层规则：注入集合无 /A- 编号，方向 C 简报 aestheticRules 为空（禁渐变不入）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:312",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "steps": [
+        "校验 craft∧inject 集合不含 aesthetic 编号（/A-NNN）",
+        "composer 存在时：compose on/c，校验 aestheticRules 为空",
+        "composer 缺席时：校核工艺规则段范围不出现美学条目且让位声明仍在"
+      ],
+      "expected": "方向 C（体验优先）简报不携带任何美学立场规则，方向主变量不被技能立场覆盖"
+    },
+    {
+      "id": "TC-025",
+      "title": "美学层仅按需挂载：风格信号命中 / 用户覆盖选中 apple-design 时才内联（在真相源 inject 范围内）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:342",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「工艺规则」段；apple-design 美学层 inject 条目数由真相源给出",
+      "steps": [
+        "校验文档声明美学层仅在风格信号/用户覆盖选中时内联",
+        "composer 存在时：compose on/a -Skill apple-design -SignalSkill apple-design，比对 aestheticRules 集合与真相源 aesthetic∧inject"
+      ],
+      "expected": "apple-design 美学立场不被默认挂载；命中风格信号时按真相源集合内联（验收边界「仅在该需求明确要求该风格时」）"
+    },
+    {
+      "id": "TC-030",
+      "title": "三路简报：工艺规则段逐字一致（共享质量层常量），主变量互不相同（方向仍是唯一变量，R6）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:364",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「工艺规则」段（gating 锚）；composer 缺席时降级为文档契约锚",
+      "steps": [
+        "composer 存在时：对 a/b/c 三路 compose，比对 craftRules 签名一致性与 mainVariable 互异",
+        "composer 缺席时：校核文档声明工艺规则为三路共享常量（共享/常量/三路/逐字一致）"
+      ],
+      "expected": "注入不破坏 fork-join 差异化：skill 是常量、方向是唯一变量；三路不收敛成同一种「得体极简」"
+    },
+    {
+      "id": "TC-035",
+      "title": "manifest variants 每条记录含 skill 留痕字段且为可选，值语义对应当次派遣生效的 during_generation skill",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:391",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "manifest variants schema 出现含 skill 的留痕键（gating 锚，未交付则 skip）",
+      "steps": ["定位 variants schema 的 skill 留痕键", "校验可选标注", "校验留痕值语义声明引用生效 skill / during_generation"],
+      "expected": "on 态每稿留痕「受哪个 skill 的工艺规则约束」；off 态省略或为空，不产生新增必填字段"
+    },
+    {
+      "id": "TC-040",
+      "title": "final-index mockups 每条记录含 skill 留痕字段且为可选，与 manifest 同源同值",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:403",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "final-index mockups schema 出现含 skill 的留痕键（gating 锚）",
+      "steps": ["定位 mockups schema 的 skill 留痕键", "校验可选标注与 final-index 段落的留痕语义"],
+      "expected": "定稿索引同样记录所用 skill；两种 schema 的留痕语义同源（manifest 与 final-index 不打架）"
+    },
+    {
+      "id": "TC-045",
+      "title": "旧 schema 向后兼容：无留痕字段的 manifest / final-index 记录仍含全部基线键、可解析、不触发新增必填校验",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:415",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "夹具 fixtures/old-manifest-no-trace.json 与 fixtures/old-final-index-no-trace.json（改动前形态，无 skill 键）",
+      "steps": ["解析两份旧夹具", "校验覆盖全部基线键", "校验留痕字段标注为可选（非必填）"],
+      "expected": "off 态与历史归档的旧 schema 记录照常被读取，gallery/工具不报错"
+    },
+    {
+      "id": "TC-050",
+      "title": "单稿（无分歧空间）与迭代轮（final-v2/v3）同样使用升级后的简报，不只在 fork-join 生效",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:432",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "简报升级段已交付（gating 锚）",
+      "steps": ["核验单稿锚点邻近的流程声明引用简报升级段", "核验迭代流程声明引用简报升级段"],
+      "expected": "单稿与迭代轮走同一升级后简报（设计决策 + 工艺规则同样生效）"
+    },
+    {
+      "id": "TC-055",
+      "title": "成本口径可机械执行：token 增幅测量方法与阈值有声明，且按声明口径实测增幅不超过阈值",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.6",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:442",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "测量方法与阈值由 CTO 在设计中给定（阈值可按实测修订，但方法必须可机械执行）",
+      "steps": [
+        "composer 存在时：读取 budget.method/threshold/offChars/onChars 并实测增幅比",
+        "composer 缺席时：核验文档给出 token 增幅测量方法，且 Layers totals 可作为审计输入"
+      ],
+      "expected": "on 态（非对照）单轮派遣 token 相对 off 态增幅不超过声明阈值（提议值 ≤50%，修订须留测量方法）"
+    },
+    {
+      "id": "TC-060",
+      "title": "显式 during_generation=none 守卫：工艺规则段整段省略、注入面视同 off、不触发零规则 fail-loud，留痕写空串",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:475",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「工艺规则」段（gating 锚）；none 是 #1 契约允许的显式取值（模块 moments 不适用时的用户意图）",
+      "steps": [
+        "核验文档「显式 none 守卫」声明：段省略 + 注入面视同 off",
+        "核验守卫语义：不触发零规则 fail-loud（显式关闭 ≠ 配置错误）",
+        "核验留痕口径：显式 none 时 during_generation 写空串"
+      ],
+      "expected": "用户显式关闭注入时不报错、不派错任务，留痕与注入面语义一致（边界：不把「用户主动不要」当故障）"
+    },
+    {
+      "id": "TC-065",
+      "title": "零规则 fail-loud：during_generation 非 none 但 craft∧inject 为空 → 中止派遣、不派子代理、提示改选（不静默产出无约束稿）",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1:488",
+      "sourceChange": "2026-12-07-ux-design-skill-injection",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "precondition": "简报块含「工艺规则」段；该边界由运行时 -SignalSkill / -OverrideSkill 选中无 inject 行的 skill 触发",
+      "steps": [
+        "核验文档「零规则 fail-loud」声明（totals.rules == 0）",
+        "核验动作：中止派遣 / 不派任何子代理",
+        "核验触发条件限定「非 none」，与显式 none 守卫互斥"
+      ],
+      "expected": "不会在「声称受 skill 约束」却拿不到任何工艺规则时静默生成；与 #1「on 而缺 skill」fail-loud 分工一致（验收 1 的反面）"
+    }
+  ]
+}
