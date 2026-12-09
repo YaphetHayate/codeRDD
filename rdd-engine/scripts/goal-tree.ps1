@@ -1764,15 +1764,16 @@ function Invoke-Start {
 
 # === Command: graft ===
 
-function Invoke-Graft {
-    param([string]$RunDir)
-
-    if ([string]::IsNullOrWhiteSpace($Parent)) { Write-ErrorResult "MISSING_PARENT" "-Parent (parent node id) is required" 1 }
+function Read-GraftTasks {
+    # Task payload ingestion: -TasksFile wins over inline -Tasks (both carry the
+    # same JSON array). Returns the parsed array (a single task collapses to one
+    # element; every consumer iterates with foreach / @()).
+    param([string]$TasksFile, [string]$Tasks, [string]$RepoRoot)
 
     $tasksJson = $null
     if (-not [string]::IsNullOrWhiteSpace($TasksFile)) {
         $tf = $TasksFile
-        if (-not [System.IO.Path]::IsPathRooted($tf)) { $tf = Join-Path $repoRoot $tf }
+        if (-not [System.IO.Path]::IsPathRooted($tf)) { $tf = Join-Path $RepoRoot $tf }
         if (-not (Test-Path -LiteralPath $tf -PathType Leaf)) { Write-ErrorResult "TASKS_FILE_NOT_FOUND" "Tasks file not found: $tf" 1 }
         $tasksJson = [System.IO.File]::ReadAllText($tf, [System.Text.Encoding]::UTF8)
     }
@@ -1780,55 +1781,299 @@ function Invoke-Graft {
         $tasksJson = $Tasks
     }
     if ([string]::IsNullOrWhiteSpace($tasksJson)) { Write-ErrorResult "MISSING_TASKS" "-Tasks (inline JSON array) or -TasksFile is required" 1 }
-
     $inputTasks = ConvertFrom-Json $tasksJson
     if ($inputTasks -isnot [array]) { $inputTasks = @($inputTasks) }
     if ($inputTasks.Count -eq 0) { Write-ErrorResult "EMPTY_TASKS" "Graft batch is empty" 1 }
-    foreach ($t in $inputTasks) {
-        if ([string]::IsNullOrWhiteSpace([string]$t.title)) { Write-ErrorResult "INVALID_TASK" "Every grafted task requires a non-empty title" 1 }
-        if ([string]::IsNullOrWhiteSpace([string]$t.task)) { Write-ErrorResult "INVALID_TASK" "Every grafted task requires a non-empty task body (title: $($t.title))" 1 }
-        # --- role identifier format check (engine-generic; vocabulary authority lives in references/investigation-roles.md) ---
-        $tRole = ''
-        if ($null -ne $t.PSObject.Properties['role'] -and $null -ne $t.role) { $tRole = [string]$t.role }
-        if ($tRole.Trim() -ne '') {
-            if ($tRole.Length -gt 64 -or $tRole -CNotMatch '^[a-z0-9]+(-[a-z0-9]+)*$') {
-                Write-ErrorResult "ROLE_INVALID" "task '$($t.title)' role '$tRole' must be kebab-case ^[a-z0-9]+(-[a-z0-9]+)*$ and <=64 chars (the engine checks format only — role vocabulary is defined by the role cards, not validated here)" 1
-            }
-        }
-        # --- ref / depends_on structural contract (opaque pointer <=128; node-id strings) ---
-        $tRef = ''
-        if ($null -ne $t.PSObject.Properties['ref'] -and $null -ne $t.ref) { $tRef = [string]$t.ref }
-        if ($tRef.Length -gt 128) {
-            Write-ErrorResult "REF_TOO_LONG" "task '$($t.title)' ref exceeds 128 chars (got $($tRef.Length)); ref is an opaque pointer, keep it short" 1
-        }
-        if ($null -ne $t.PSObject.Properties['depends_on'] -and $null -ne $t.depends_on) {
-            foreach ($d in @(ConvertTo-NodeIdList $t.depends_on)) {
-                if ($d -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
-                    Write-ErrorResult "DEP_TARGET_INVALID" "task '$($t.title)' depends_on entry '$d' is not a valid node id" 1
-                }
-            }
-        }
-        # --- probe falsification duty (task-dispatch-guide R5): structural contract missing at dispatch time ---
-        $tType = if ($null -ne $t.PSObject.Properties['type']) { [string]$t.type } else { '' }
-        if ($tType -eq 'goal') {
-            Write-ErrorResult "GOAL_GRAFT_FORBIDDEN" "task '$($t.title)' declares type=goal; the goal root is created only by 'start -GoalRoot' (unclaimable conclude anchor) and can never be a graft payload" 1
-        }
-        if ($tType -eq 'probe') {
-            $tDuty = ''
-            if ($null -ne $t.PSObject.Properties['falsification_duty'] -and $null -ne $t.falsification_duty) { $tDuty = [string]$t.falsification_duty }
-            if ([string]::IsNullOrWhiteSpace($tDuty)) {
-                Write-ErrorResult "GRAFT_FALSIFICATION_REQUIRED" "task '$($t.title)' declares type=probe; a non-empty falsification_duty is required so the falsification obligation travels with the node and the worker reconciles extras.probe against it (task-dispatch-guide R5). Fix the task and re-graft." 1
-            }
-        }
-        # --- coverage manifest contract (task-dispatch-guide R1) ---
-        if ($tType -eq 'sweep') {
-            if ($null -eq $t.PSObject.Properties['manifest'] -or $null -eq $t.manifest) {
-                Write-ErrorResult "GRAFT_MANIFEST_REQUIRED" "task '$($t.title)' declares type=sweep; a manifest {granularity, cells} is required so coverage can be reconciled at settle/conclude (task-dispatch-guide R1)" 1
-            }
-            $cellProblems = @(Test-CoverageCells $t.manifest.cells)
-            if ($cellProblems.Count -gt 0) { Write-ErrorResult "GRAFT_MANIFEST_INVALID" "task '$($t.title)' manifest cells invalid: $($cellProblems -join '; ')" 1 }
+    return $inputTasks
+}
+
+function Assert-GraftTaskPayload {
+    # ONE task's structural contract, checked before the run lock is taken:
+    # title/task body, the engine-generic role id format (kebab-case, vocabulary
+    # authority = references/investigation-roles.md), the ref pointer length and
+    # depends_on node-id shape, the type=goal refusal, the probe falsification
+    # obligation (task-dispatch-guide R5) and the sweep coverage manifest (R1).
+    param($Task)
+
+    if ([string]::IsNullOrWhiteSpace([string]$Task.title)) { Write-ErrorResult "INVALID_TASK" "Every grafted task requires a non-empty title" 1 }
+    if ([string]::IsNullOrWhiteSpace([string]$Task.task)) { Write-ErrorResult "INVALID_TASK" "Every grafted task requires a non-empty task body (title: $($Task.title))" 1 }
+    $tRole = ''
+    if ($null -ne $Task.PSObject.Properties['role'] -and $null -ne $Task.role) { $tRole = [string]$Task.role }
+    if ($tRole.Trim() -ne '') {
+        if ($tRole.Length -gt 64 -or $tRole -CNotMatch '^[a-z0-9]+(-[a-z0-9]+)*$') {
+            Write-ErrorResult "ROLE_INVALID" "task '$($Task.title)' role '$tRole' must be kebab-case ^[a-z0-9]+(-[a-z0-9]+)*$ and <=64 chars (the engine checks format only — role vocabulary is defined by the role cards, not validated here)" 1
         }
     }
+    $tRef = ''
+    if ($null -ne $Task.PSObject.Properties['ref'] -and $null -ne $Task.ref) { $tRef = [string]$Task.ref }
+    if ($tRef.Length -gt 128) {
+        Write-ErrorResult "REF_TOO_LONG" "task '$($Task.title)' ref exceeds 128 chars (got $($tRef.Length)); ref is an opaque pointer, keep it short" 1
+    }
+    if ($null -ne $Task.PSObject.Properties['depends_on'] -and $null -ne $Task.depends_on) {
+        foreach ($d in @(ConvertTo-NodeIdList $Task.depends_on)) {
+            if ($d -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+                Write-ErrorResult "DEP_TARGET_INVALID" "task '$($Task.title)' depends_on entry '$d' is not a valid node id" 1
+            }
+        }
+    }
+    $tType = if ($null -ne $Task.PSObject.Properties['type']) { [string]$Task.type } else { '' }
+    if ($tType -eq 'goal') {
+        Write-ErrorResult "GOAL_GRAFT_FORBIDDEN" "task '$($Task.title)' declares type=goal; the goal root is created only by 'start -GoalRoot' (unclaimable conclude anchor) and can never be a graft payload" 1
+    }
+    if ($tType -eq 'probe') {
+        $tDuty = ''
+        if ($null -ne $Task.PSObject.Properties['falsification_duty'] -and $null -ne $Task.falsification_duty) { $tDuty = [string]$Task.falsification_duty }
+        if ([string]::IsNullOrWhiteSpace($tDuty)) {
+            Write-ErrorResult "GRAFT_FALSIFICATION_REQUIRED" "task '$($Task.title)' declares type=probe; a non-empty falsification_duty is required so the falsification obligation travels with the node and the worker reconciles extras.probe against it (task-dispatch-guide R5). Fix the task and re-graft." 1
+        }
+    }
+    if ($tType -eq 'sweep') {
+        if ($null -eq $Task.PSObject.Properties['manifest'] -or $null -eq $Task.manifest) {
+            Write-ErrorResult "GRAFT_MANIFEST_REQUIRED" "task '$($Task.title)' declares type=sweep; a manifest {granularity, cells} is required so coverage can be reconciled at settle/conclude (task-dispatch-guide R1)" 1
+        }
+        $cellProblems = @(Test-CoverageCells $Task.manifest.cells)
+        if ($cellProblems.Count -gt 0) { Write-ErrorResult "GRAFT_MANIFEST_INVALID" "task '$($Task.title)' manifest cells invalid: $($cellProblems -join '; ')" 1 }
+    }
+}
+
+function Get-GraftLayerContext {
+    # wake-model shape layering flags (goal-tree-wake-model §3.2; fires only when
+    # manifest.shape = 'wake'). The tree is a static WBS: containers (type=sub/
+    # accept) are the planner-owned WBS layer, role slots hang off containers and
+    # are engine-materialized — the planner grafts containers only, the bridge
+    # materializes slots. A pm slot is the one slot allowed at the goal root (the
+    # 分解者 worker of a bridge run). Legacy runs (shape absent / 'legacy') keep
+    # the free-form graft semantics byte-for-byte.
+    param($Manifest, $ParentNode)
+
+    $isRoot = [string]$ParentNode.type -eq 'goal'
+    $isContainer = @('sub', 'accept') -contains [string]$ParentNode.type
+    return @{
+        is_wake_shape       = ((Test-PropPresent $Manifest 'shape') -and [string]$Manifest.shape -eq 'wake')
+        parent_is_root      = $isRoot
+        parent_is_container = $isContainer
+        parent_is_pm_slot   = ($isContainer -eq $false -and $isRoot -eq $false -and [string]$ParentNode.role -eq 'pm')
+    }
+}
+
+function Assert-WakeGraftLayer {
+    # wake-shape payload layering + the dep layer rule, one loop over the batch
+    # (containers hang under the goal root / another container / the PM slot and
+    # never declare a role; work units hang under containers; wake_max sanity;
+    # dependency edges live on the WBS layer only).
+    param($Tasks, $Layer, $Tree, [string]$Parent, $CliDeps)
+
+    foreach ($t in $Tasks) {
+        $tType = if ($null -ne $t.PSObject.Properties['type']) { [string]$t.type } else { '' }
+        $tRole = ''
+        if ($null -ne $t.PSObject.Properties['role'] -and $null -ne $t.role) { $tRole = [string]$t.role }
+        $tIsContainer = (@('sub', 'accept') -contains $tType)
+        $tTitle = [string]$t.title
+        if ($tIsContainer) {
+            if ($tRole.Trim() -ne '') {
+                Write-ErrorResult "GRAFT_LAYER_INVALID" "Container task '$tTitle' (type=$tType) must not declare a role — containers are the unclaimable WBS layer (goal-tree-wake-model §3.1)" 1
+            }
+            if (-not ($Layer.parent_is_root -or $Layer.parent_is_container -or $Layer.parent_is_pm_slot)) {
+                Write-ErrorResult "GRAFT_LAYER_INVALID" "Container task '$tTitle' (type=$tType) may only hang under the goal root, another container, or the PM slot; parent $Parent is none of these" 1
+            }
+        }
+        elseif (-not $Layer.parent_is_container) {
+            # work unit (role slot / probe / sweep): lives under a container; the
+            # single exception is the PM slot itself, which hangs at the root
+            if (-not ($Layer.parent_is_root -and $tRole.Trim() -eq 'pm')) {
+                Write-ErrorResult "ROLE_LAYER_LOCKED" "Work task '$tTitle' must hang under a container node (type=sub/accept); the role-slot layer is engine-materialized (goal-tree-wake-model §3.2). Parent $Parent is not a container." 1
+            }
+        }
+        if ($null -ne $t.PSObject.Properties['wake_max'] -and $null -ne $t.wake_max) {
+            $wm = 0
+            if (-not [int]::TryParse([string]$t.wake_max, [ref]$wm) -or $wm -lt 1 -or $wm -gt 1000) {
+                Write-ErrorResult "WAKE_MAX_INVALID" "task '$tTitle' wake_max must be an integer 1..1000" 1
+            }
+        }
+        $tDepsList = @()
+        if ($null -ne $t.PSObject.Properties['depends_on'] -and $null -ne $t.depends_on) { $tDepsList = @(ConvertTo-NodeIdList $t.depends_on) }
+        foreach ($d in @(($tDepsList + $CliDeps) | Select-Object -Unique)) {
+            $depNode = Find-Node $Tree $d
+            if ($null -eq $depNode) {
+                Write-ErrorResult "DEP_TARGET_NOT_FOUND" "task '$tTitle' depends_on '$d' — node not found in tree" 1
+            }
+            elseif (-not (@('sub', 'accept') -contains [string]$depNode.type)) {
+                Write-ErrorResult "DEP_LAYER_MISMATCH" "task '$tTitle' depends_on '$d' — wake-shape dependency edges live on the WBS layer (type=sub/accept containers only); role-level ordering is derived from the container route" 1
+            }
+        }
+    }
+}
+
+function Assert-GraftBudget {
+    # 宽度预算只计在途（并发面）子节点: prune 作废该分支并释放宽度, done 同样释放
+    # (width-done-release) —— 宽度是并发上限, 不是总量上限: 运行期增员会吃掉颁布时
+    # 给验收链预留的槽位, 但 run 收口时全部 done、在途并发面 = 0, 结构收口节点应
+    # 立即可挂（挡 done 是把并发上限错用成总量上限）。
+    param($Manifest, $Tree, $ParentNode, [int]$Incoming, [string]$Parent)
+
+    $activeChildren = 0
+    foreach ($cid in @($ParentNode.children)) {
+        $cnode = Find-Node $Tree ([string]$cid)
+        if ($null -ne $cnode -and @('pending', 'claimed', 'reported') -contains [string]$cnode.status) { $activeChildren++ }
+    }
+    if (($activeChildren + $Incoming) -gt [int]$Manifest.budget.node_width) {
+        Write-ErrorResult "WIDTH_EXCEEDED" "Graft would exceed node_width $($Manifest.budget.node_width): parent $Parent has $activeChildren in-flight children (pending/claimed/reported; done/pruned release their slots), incoming $Incoming" 1
+    }
+    if ((@($Tree.nodes).Count + $Incoming) -gt [int]$Manifest.budget.max_nodes) {
+        Write-ErrorResult "NODES_EXCEEDED" "Graft would exceed max_nodes $($Manifest.budget.max_nodes): tree already has $(@($Tree.nodes).Count) nodes, incoming $Incoming. Consider concluding with budget_exhausted." 1
+    }
+}
+
+function Get-GraftTaskFields {
+    # Per-task derived fields, CLI-level defaults folded in (per-task
+    # depends_on / ref win when present), plus the wake-model fields: the payload
+    # wake_max is the ONLY thing stamped at graft time (a per-node override — the
+    # run default resolves at runtime so 'budget -SetWakeMax' raises reach every
+    # unpinned slot); contexts carry neither quota nor duty.
+    param($Task, $CliDeps, $CliRef, [bool]$IsWakeShape)
+
+    $role = ''
+    if ($null -ne $Task.PSObject.Properties['role'] -and $null -ne $Task.role) { $role = [string]$Task.role }
+    $gType = if ($null -ne $Task.PSObject.Properties['type']) { [string]$Task.type } else { '' }
+    $falsificationDuty = ''
+    if ($gType -eq 'probe' -and $null -ne $Task.PSObject.Properties['falsification_duty'] -and $null -ne $Task.falsification_duty) { $falsificationDuty = [string]$Task.falsification_duty }
+    $deps = @($CliDeps)
+    if ($null -ne $Task.PSObject.Properties['depends_on'] -and $null -ne $Task.depends_on) { $deps = @(ConvertTo-NodeIdList $Task.depends_on) }
+    $ref = $CliRef
+    if ($null -ne $Task.PSObject.Properties['ref'] -and $null -ne $Task.ref -and -not [string]::IsNullOrWhiteSpace([string]$Task.ref)) { $ref = ([string]$Task.ref).Trim() }
+    $wakeMax = $null
+    $nodeDuty = $null
+    $isContainer = (@('sub', 'accept') -contains $gType)
+    if ($IsWakeShape -and -not $isContainer) {
+        if ($null -ne $Task.PSObject.Properties['wake_max'] -and $null -ne $Task.wake_max) { $wakeMax = [int]$Task.wake_max }
+        if ($null -ne $Task.PSObject.Properties['duty'] -and $null -ne $Task.duty -and -not [string]::IsNullOrWhiteSpace([string]$Task.duty)) { $nodeDuty = ([string]$Task.duty).Trim() }
+        # role-label fallback（写时规范化）: 显式 duty 缺省而 role 非空时补 duty =
+        # role.ToLower()——与桥接自动槽 graft 时的规则对齐, 使插件显示层的
+        # duty → role 回退只兜存量节点; 容器是结构层, 永不带 duty。
+        if ($null -eq $nodeDuty -and -not [string]::IsNullOrWhiteSpace($role)) { $nodeDuty = $role.Trim().ToLower() }
+    }
+    return [pscustomobject]@{
+        role = $role; type = $gType; falsificationDuty = $falsificationDuty; deps = $deps; ref = $ref
+        wakeMax = $wakeMax; duty = $nodeDuty
+    }
+}
+
+function New-GraftNodeRecord {
+    # The engine node record for one grafted task (fixed field order — tree.json
+    # stays byte-stable). Pure construction: the caller appends it to the tree.
+    param($Task, [string]$NewId, [string]$Parent, [int]$Round, $Fields)
+
+    return [ordered]@{
+        id              = $NewId
+        parent          = $Parent
+        title           = [string]$Task.title
+        task            = [string]$Task.task
+        type            = if ($Fields.type.Trim() -ne '') { $Fields.type.Trim() } else { $null }
+        role            = if ($Fields.role.Trim() -ne '') { $Fields.role.Trim() } else { $null }
+        falsification_duty = if ($Fields.falsificationDuty.Trim() -ne '') { $Fields.falsificationDuty.Trim() } else { $null }
+        depends_on      = @($Fields.deps)
+        ref             = $Fields.ref
+        status          = "pending"
+        created_round   = $Round
+        claimed_by      = $null
+        claimed_at      = $null
+        steal_count     = 0
+        reported_at     = $null
+        settled_at      = $null
+        settled_note    = $null
+        pruned_at       = $null
+        pruned_reason   = $null
+        last_verdict    = $null
+        last_confidence = $null
+        wake_count      = 0
+        wake_max        = $Fields.wakeMax
+        duty            = $Fields.duty
+        ledger_refs     = @()
+        note            = if ($Task.note) { [string]$Task.note } else { $null }
+        children        = @()
+    }
+}
+
+function Write-GraftSweepSidecar {
+    # sweep tasks get a frozen coverage sidecar (declared cells, statuses
+    # pending; the worker fills it via report). Returns $true when one was
+    # written so the caller can report sweep_manifests.
+    param($Task, [string]$NewId, [string]$RunDir)
+
+    $tType = if ($null -ne $Task.PSObject.Properties['type']) { [string]$Task.type } else { '' }
+    if ($tType -ne 'sweep') { return $false }
+    $granularity = @{}
+    if ($null -ne $Task.manifest.PSObject.Properties['granularity'] -and $null -ne $Task.manifest.granularity) {
+        $granularity = Convert-PSObjectToHashtable $Task.manifest.granularity
+    }
+    $cells = @()
+    foreach ($c in @($Task.manifest.cells)) {
+        $ivArr = @($c.interval)
+        $cells += [ordered]@{
+            id        = [string]$c.id
+            interval  = @([string]$ivArr[0], [string]$ivArr[1])
+            modality  = if ($null -ne $c.PSObject.Properties['modality']) { [string]$c.modality } else { '' }
+            scope     = @(Convert-ToSafeArray $c.scope)
+        }
+    }
+    $sidecar = [ordered]@{
+        manifest_version = 1
+        node_id          = $NewId
+        run_id           = $RunId
+        type             = 'sweep'
+        declared         = [ordered]@{
+            domain_ref  = 'run'
+            granularity = $granularity
+            cells       = $cells
+        }
+        filled     = @{}
+        updated_at = Get-UtcNowIso
+    }
+    $null = Write-NodeManifest $RunDir $sidecar
+    return $true
+}
+
+function Assert-GraftDependencyGraph {
+    # dependency graph mechanical validation (whole resulting tree, atomic
+    # reject). goal nodes never participate in depends_on (goal-tree-goal-root —
+    # catches both per-task payloads and the CLI -DependsOn default, existing
+    # targets included).
+    param($Tree)
+
+    $edgeMap = Get-TreeEdgeMap $Tree
+    $depProblems = @(Test-DependencyGraph $edgeMap)
+    if ($depProblems.Count -gt 0) {
+        Write-ErrorResult "DEP_GRAPH_INVALID" "graft rejected (nothing written): $($depProblems -join '; ')" 1
+    }
+    $goalDepProblems = @(Test-GoalDepExclusivity $Tree)
+    if ($goalDepProblems.Count -gt 0) {
+        Write-ErrorResult "DEP_GOAL_FORBIDDEN" "graft rejected (nothing written): $($goalDepProblems -join '; ')" 1
+    }
+}
+
+function New-GraftResponseData {
+    # The graft response payload: the created nodes (a light projection — duty /
+    # wake fields stay tree-side) plus the batch census the planner reads.
+    param($Created, [int]$Round, $Tree, $Manifest, [int]$SweepManifestCount, $LockInfo)
+
+    return @{
+        run_id     = $RunId
+        grafted    = @($Created | ForEach-Object { @{ id = $_.id; title = $_.title; parent = $_.parent; status = $_.status; type = $_.type; role = $_.role; depends_on = @($_.depends_on); ref = $_.ref } })
+        count      = $Created.Count
+        round      = $Round
+        nodes_used = "$(@($Tree.nodes).Count)/$($Manifest.budget.max_nodes)"
+        sweep_manifests = $SweepManifestCount
+        lock       = $LockInfo
+    }
+}
+
+function Invoke-Graft {
+    param([string]$RunDir)
+
+    if ([string]::IsNullOrWhiteSpace($Parent)) { Write-ErrorResult "MISSING_PARENT" "-Parent (parent node id) is required" 1 }
+
+    $inputTasks = Read-GraftTasks -TasksFile $TasksFile -Tasks $Tasks -RepoRoot $repoRoot
+    foreach ($t in $inputTasks) { Assert-GraftTaskPayload $t }
 
     $lockInfo = Enter-RunLock $RunDir
     try {
@@ -1848,84 +2093,9 @@ function Invoke-Graft {
         $cliDeps = @(ConvertTo-NodeIdList $DependsOn)
         $cliRef = if ([string]::IsNullOrWhiteSpace($Ref)) { $null } else { $Ref.Trim() }
 
-        # --- wake-model shape layering (goal-tree-wake-model §3.2; fires only when
-        #     manifest.shape = 'wake'). The tree is a static WBS: containers
-        #     (type=sub/accept) are the planner-owned WBS layer, role slots hang
-        #     off containers and are engine-materialized — the planner grafts
-        #     containers only, the bridge materializes slots. A pm slot is the one
-        #     slot allowed at the goal root (the 分解者 worker of a bridge run).
-        #     Dependency edges live on the WBS layer: dep targets must be
-        #     containers. Legacy runs (shape absent / 'legacy') keep the free-form
-        #     graft semantics byte-for-byte.
-        $isWakeShape = ((Test-PropPresent $manifest 'shape') -and [string]$manifest.shape -eq 'wake')
-        $parentIsRoot      = [string]$parentNode.type -eq 'goal'
-        $parentIsContainer = (@('sub', 'accept') -contains [string]$parentNode.type)
-        $parentIsPmSlot    = ($parentIsContainer -eq $false -and $parentIsRoot -eq $false -and [string]$parentNode.role -eq 'pm')
-        if ($isWakeShape) {
-            foreach ($t in $inputTasks) {
-                $tType = if ($null -ne $t.PSObject.Properties['type']) { [string]$t.type } else { '' }
-                $tRole = ''
-                if ($null -ne $t.PSObject.Properties['role'] -and $null -ne $t.role) { $tRole = [string]$t.role }
-                $tIsContainer = (@('sub', 'accept') -contains $tType)
-                $tTitle = [string]$t.title
-                if ($tIsContainer) {
-                    if ($tRole.Trim() -ne '') {
-                        Write-ErrorResult "GRAFT_LAYER_INVALID" "Container task '$tTitle' (type=$tType) must not declare a role — containers are the unclaimable WBS layer (goal-tree-wake-model §3.1)" 1
-                    }
-                    if (-not ($parentIsRoot -or $parentIsContainer -or $parentIsPmSlot)) {
-                        Write-ErrorResult "GRAFT_LAYER_INVALID" "Container task '$tTitle' (type=$tType) may only hang under the goal root, another container, or the PM slot; parent $Parent is none of these" 1
-                    }
-                }
-                else {
-                    # work unit (role slot / probe / sweep): lives under a container;
-                    # the single exception is the PM slot itself, which hangs at the root
-                    if (-not $parentIsContainer) {
-                        if ($parentIsRoot -and $tRole.Trim() -eq 'pm') { }
-                        else {
-                            Write-ErrorResult "ROLE_LAYER_LOCKED" "Work task '$tTitle' must hang under a container node (type=sub/accept); the role-slot layer is engine-materialized (goal-tree-wake-model §3.2). Parent $Parent is not a container." 1
-                        }
-                    }
-                }
-                # wake payload sanity + dep layer rule
-                if ($null -ne $t.PSObject.Properties['wake_max'] -and $null -ne $t.wake_max) {
-                    $wm = 0
-                    if (-not [int]::TryParse([string]$t.wake_max, [ref]$wm) -or $wm -lt 1 -or $wm -gt 1000) {
-                        Write-ErrorResult "WAKE_MAX_INVALID" "task '$tTitle' wake_max must be an integer 1..1000" 1
-                    }
-                }
-                $tDepsList = @()
-                if ($null -ne $t.PSObject.Properties['depends_on'] -and $null -ne $t.depends_on) { $tDepsList = @(ConvertTo-NodeIdList $t.depends_on) }
-                foreach ($d in @(($tDepsList + $cliDeps) | Select-Object -Unique)) {
-                    $depNode = Find-Node $tree $d
-                    if ($null -eq $depNode) {
-                        Write-ErrorResult "DEP_TARGET_NOT_FOUND" "task '$tTitle' depends_on '$d' — node not found in tree" 1
-                    }
-                    elseif (-not (@('sub', 'accept') -contains [string]$depNode.type)) {
-                        Write-ErrorResult "DEP_LAYER_MISMATCH" "task '$tTitle' depends_on '$d' — wake-shape dependency edges live on the WBS layer (type=sub/accept containers only); role-level ordering is derived from the container route" 1
-                    }
-                }
-            }
-        }
-
-        $incoming = @($inputTasks).Count
-        # 宽度预算只计在途（并发面）子节点:prune 的语义就是作废该分支并释放宽度,
-        # 否则 rejected-delivery 反复回收(prune+重graft)会被已剪枝节点永久挤占预算;
-        # done 同样释放(width-done-release,宽度缺陷④):宽度 = 并发分支上限,done =
-        # 并发已结束——运行期增员(派生 PM/fail 波重做链头)会吃掉颁布时给验收链
-        # ([集成/联调]→[整体验收],挂点 goal root)的 +2 预留,但 run 收口时全部
-        # done、在途并发面 = 0,结构收口节点应立即可挂(挡 done 是把并发上限错用
-        # 成总量上限)。
-        $activeChildren = 0
-        foreach ($cid in @($parentNode.children)) {
-            $cnode = Find-Node $tree ([string]$cid)
-            if ($null -ne $cnode -and @('pending', 'claimed', 'reported') -contains [string]$cnode.status) { $activeChildren++ }
-        }
-        if (($activeChildren + $incoming) -gt [int]$manifest.budget.node_width) {
-            Write-ErrorResult "WIDTH_EXCEEDED" "Graft would exceed node_width $($manifest.budget.node_width): parent $Parent has $activeChildren in-flight children (pending/claimed/reported; done/pruned release their slots), incoming $incoming" 1
-        }
-        if ((@($tree.nodes).Count + $incoming) -gt [int]$manifest.budget.max_nodes) {
-            Write-ErrorResult "NODES_EXCEEDED" "Graft would exceed max_nodes $($manifest.budget.max_nodes): tree already has $(@($tree.nodes).Count) nodes, incoming $incoming. Consider concluding with budget_exhausted." 1
-        }
+        $layer = Get-GraftLayerContext -Manifest $manifest -ParentNode $parentNode
+        if ($layer.is_wake_shape) { Assert-WakeGraftLayer -Tasks $inputTasks -Layer $layer -Tree $tree -Parent $Parent -CliDeps $cliDeps }
+        Assert-GraftBudget -Manifest $manifest -Tree $tree -ParentNode $parentNode -Incoming (@($inputTasks).Count) -Parent $Parent
 
         $created = @()
         $sweepManifestCount = 0
@@ -1933,108 +2103,16 @@ function Invoke-Graft {
         $round = [int]$roundState.open_round
         foreach ($t in $inputTasks) {
             $newId = Get-NextNodeId $tree
-            $gRole = ''
-            if ($null -ne $t.PSObject.Properties['role'] -and $null -ne $t.role) { $gRole = [string]$t.role }
-            $gType = if ($null -ne $t.PSObject.Properties['type']) { [string]$t.type } else { '' }
-            $gDuty = ''
-            if ($gType -eq 'probe' -and $null -ne $t.PSObject.Properties['falsification_duty'] -and $null -ne $t.falsification_duty) { $gDuty = [string]$t.falsification_duty }
-            $gDeps = $cliDeps
-            if ($null -ne $t.PSObject.Properties['depends_on'] -and $null -ne $t.depends_on) { $gDeps = @(ConvertTo-NodeIdList $t.depends_on) }
-            $gRef = $cliRef
-            if ($null -ne $t.PSObject.Properties['ref'] -and $null -ne $t.ref -and -not [string]::IsNullOrWhiteSpace([string]$t.ref)) { $gRef = ([string]$t.ref).Trim() }
-            # --- wake-model fields (goal-tree-wake-model §4): payload wake_max is
-            #     the ONLY thing stamped at graft time — an explicit per-node
-            #     override. The run default is resolved at runtime (claim / redo /
-            #     outline) so 'budget -SetWakeMax' raises actually reach every slot
-            #     that did not pin its own ceiling. Containers carry no quota.
-            $gWakeMax = $null
-            $gNodeDuty = $null
-            $gIsContainerTask = (@('sub', 'accept') -contains $gType)
-            if ($isWakeShape -and -not $gIsContainerTask) {
-                if ($null -ne $t.PSObject.Properties['wake_max'] -and $null -ne $t.wake_max) { $gWakeMax = [int]$t.wake_max }
-                if ($null -ne $t.PSObject.Properties['duty'] -and $null -ne $t.duty -and -not [string]::IsNullOrWhiteSpace([string]$t.duty)) { $gNodeDuty = ([string]$t.duty).Trim() }
-            }
-            $node = [ordered]@{
-                id              = $newId
-                parent          = $Parent
-                title           = [string]$t.title
-                task            = [string]$t.task
-                type            = if ($gType.Trim() -ne '') { $gType.Trim() } else { $null }
-                role            = if ($gRole.Trim() -ne '') { $gRole.Trim() } else { $null }
-                falsification_duty = if ($gDuty.Trim() -ne '') { $gDuty.Trim() } else { $null }
-                depends_on      = @($gDeps)
-                ref             = $gRef
-                status          = "pending"
-                created_round   = $round
-                claimed_by      = $null
-                claimed_at      = $null
-                steal_count     = 0
-                reported_at     = $null
-                settled_at      = $null
-                settled_note    = $null
-                pruned_at       = $null
-                pruned_reason   = $null
-                last_verdict    = $null
-                last_confidence = $null
-                wake_count      = 0
-                wake_max        = $gWakeMax
-                duty            = $gNodeDuty
-                ledger_refs     = @()
-                note            = if ($t.note) { [string]$t.note } else { $null }
-                children        = @()
-            }
+            $fields = Get-GraftTaskFields -Task $t -CliDeps $cliDeps -CliRef $cliRef -IsWakeShape ([bool]$layer.is_wake_shape)
+            $node = New-GraftNodeRecord -Task $t -NewId $newId -Parent $Parent -Round $round -Fields $fields
             $tree.nodes += ,$node
             $parentNode.children = @($parentNode.children) + $newId
             $created += $node
-            foreach ($dep in @($gDeps)) { $graftedDeps += @{ node = $newId; target = $dep } }
-
-            # sweep tasks get a frozen coverage sidecar (statuses pending; worker fills via report)
-            $tType = if ($null -ne $t.PSObject.Properties['type']) { [string]$t.type } else { '' }
-            if ($tType -eq 'sweep') {
-                $granularity = @{}
-                if ($null -ne $t.manifest.PSObject.Properties['granularity'] -and $null -ne $t.manifest.granularity) {
-                    $granularity = Convert-PSObjectToHashtable $t.manifest.granularity
-                }
-                $cells = @()
-                foreach ($c in @($t.manifest.cells)) {
-                    $ivArr = @($c.interval)
-                    $cells += [ordered]@{
-                        id        = [string]$c.id
-                        interval  = @([string]$ivArr[0], [string]$ivArr[1])
-                        modality  = if ($null -ne $c.PSObject.Properties['modality']) { [string]$c.modality } else { '' }
-                        scope     = @(Convert-ToSafeArray $c.scope)
-                    }
-                }
-                $sidecar = [ordered]@{
-                    manifest_version = 1
-                    node_id          = $newId
-                    run_id           = $RunId
-                    type             = 'sweep'
-                    declared         = [ordered]@{
-                        domain_ref  = 'run'
-                        granularity = $granularity
-                        cells       = $cells
-                    }
-                    filled     = @{}
-                    updated_at = Get-UtcNowIso
-                }
-                Write-NodeManifest $RunDir $sidecar
-                $sweepManifestCount++
-            }
+            foreach ($dep in @($fields.deps)) { $graftedDeps += @{ node = $newId; target = $dep } }
+            if (Write-GraftSweepSidecar -Task $t -NewId $newId -RunDir $RunDir) { $sweepManifestCount++ }
         }
 
-        # --- dependency graph mechanical validation (whole resulting tree, atomic reject) ---
-        $edgeMap = Get-TreeEdgeMap $tree
-        $depProblems = @(Test-DependencyGraph $edgeMap)
-        if ($depProblems.Count -gt 0) {
-            Write-ErrorResult "DEP_GRAPH_INVALID" "graft rejected (nothing written): $($depProblems -join '; ')" 1
-        }
-        # goal nodes never participate in depends_on (goal-tree-goal-root; catches both
-        # per-task payloads and the CLI -DependsOn default, existing targets included)
-        $goalDepProblems = @(Test-GoalDepExclusivity $tree)
-        if ($goalDepProblems.Count -gt 0) {
-            Write-ErrorResult "DEP_GOAL_FORBIDDEN" "graft rejected (nothing written): $($goalDepProblems -join '; ')" 1
-        }
+        Assert-GraftDependencyGraph -Tree $tree
 
         Write-TreeFile $RunDir $tree
 
@@ -2044,15 +2122,7 @@ function Invoke-Graft {
 
         return @{
             success = $true
-            data    = @{
-                run_id     = $RunId
-                grafted    = @($created | ForEach-Object { @{ id = $_.id; title = $_.title; parent = $_.parent; status = $_.status; type = $_.type; role = $_.role; depends_on = @($_.depends_on); ref = $_.ref } })
-                count      = $created.Count
-                round      = $round
-                nodes_used = "$(@($tree.nodes).Count)/$($manifest.budget.max_nodes)"
-                sweep_manifests = $sweepManifestCount
-                lock       = $lockInfo
-            }
+            data    = (New-GraftResponseData -Created $created -Round $round -Tree $tree -Manifest $manifest -SweepManifestCount $sweepManifestCount -LockInfo $lockInfo)
         }
     }
     finally {

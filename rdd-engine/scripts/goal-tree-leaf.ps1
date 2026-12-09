@@ -1005,6 +1005,180 @@ function Invoke-Next {
 
 # === Command: claim ===
 
+function Test-ClaimRotatedOut {
+    # ROTATED_OUT gate (wake-rotation): a session that served an OLD segment of
+    # this node may never re-enter a LATER segment — the rotation exists
+    # precisely to retire its stale context. Sessions of the CURRENT segment and
+    # brand-new sessions pass untouched. Fail-open on missing roster (generic
+    # non-bridge runs, CLI shells).
+    param([string]$RunDir, $Node)
+
+    $mySession = if ([string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
+    if ($null -eq $mySession) { return }
+    $curSegment = 1
+    if ($null -ne $Node.segment) { $curSegment = [int]$Node.segment }
+    $rosterPath = Join-Path $RunDir "sessions.json"
+    if (-not (Test-Path -LiteralPath $rosterPath -PathType Leaf)) { return }
+    try {
+        $rosterObj = [System.IO.File]::ReadAllText($rosterPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($row in @($rosterObj.sessions)) {
+            if ($null -eq $row) { continue }
+            if ([string]$row.node -ne [string]$Node.id) { continue }
+            if ([string]$row.session_id -ne $mySession) { continue }
+            $rowSeg = 1
+            if ($null -ne $row.segment) { $rowSeg = [int]$row.segment }
+            if ($rowSeg -lt $curSegment) {
+                Write-ErrorResult "ROTATED_OUT" "Session $mySession served segment $rowSeg of node $($Node.id) and was rotated out (segment now $curSegment) — stale-context sessions never re-enter a later segment. The node's next handoff goes to a fresh same-role session (wake-rotation)." 1
+            }
+        }
+    } catch {}
+}
+
+function Assert-ClaimNodeLayer {
+    # goal root (goal-tree-goal-root): the original requirement's final objective
+    # — an unclaimable conclude anchor, never a work unit, on both claim paths
+    # (-Steal included). WBS container (goal-tree-wake-model §3.1): the
+    # requirement decomposition layer, never a work unit.
+    param($Node)
+
+    if ([string]$Node.type -eq 'goal') {
+        Write-ErrorResult "GOAL_NODE_NOT_CLAIMABLE" "Node $($Node.id) is the goal root (type=goal — the original requirement's final objective and conclude anchor): it is never claimable. Pick a sub-requirement node from next instead." 1
+    }
+    if (@('sub', 'accept') -contains [string]$Node.type) {
+        Write-ErrorResult "CONTAINER_NODE_NOT_CLAIMABLE" "Node $($Node.id) is a WBS container (type=$($Node.type)): containers are the requirement decomposition layer and never claimable. Claim its role slots via next." 1
+    }
+}
+
+function Add-ClaimDutyBackfill {
+    # role-label fallback（写时规范化）: 声明了 role 却没有 duty 的工作节点,
+    # claim 时补 duty = role.ToLower()——与桥接自动槽 graft 时的规则对齐,
+    # 使插件显示层的 duty → role 回退只兜存量节点。调用点放在 Steal/pending 分叉
+    # 之前（两条 claim 路径共用一处）, 且在各拒绝门之后——被拒走 exit 不落盘
+    # （Write-TreeFile 在 wake 门之后）。wake 形状门控: duty 是 wake 模型字段,
+    # legacy 形状 run 的数据模型与行为逐字节不变。
+    param($Manifest, $Node)
+
+    if ([string]$Manifest.shape -ne 'wake') { return }
+    $claimRole = [string]$Node.role
+    if ([string]::IsNullOrWhiteSpace([string]$Node.duty) -and -not [string]::IsNullOrWhiteSpace($claimRole)) {
+        $Node.duty = $claimRole.Trim().ToLower()
+    }
+}
+
+function Invoke-ClaimSteal {
+    # -Steal recovers a node stuck in 'claimed': the edge is re-homed (claimed_by
+    # / steal_count tick, fresh clock) while wake accounting stays untouched —
+    # the next claim is the wake. Only 'claimed' is stealable (reported/done are
+    # never re-consumed; pending claims normally).
+    param($Node, [string]$Worker)
+
+    if ($Node.status -ne "claimed") {
+        Write-ErrorResult "STEAL_REQUIRES_CLAIMED" "-Steal only recovers nodes stuck in 'claimed' state; node $($Node.id) is '$($Node.status)'." 1
+    }
+    $Node.claimed_by = $Worker
+    $Node.claimed_at = Get-UtcNowIso
+    $Node.steal_count = [int]$Node.steal_count + 1
+}
+
+function Invoke-ClaimPending {
+    # Normal claim path: state gate -> dependency gate -> two-tier wake gates ->
+    # the claimed mutation. This claim IS a wake (segment + cross-segment total).
+    # Returns the prune note (deps satisfied via pruned targets) for the
+    # response's dep_note.
+    param($Tree, $Node, $Manifest, [string]$Worker)
+
+    if ($Node.status -ne "pending") {
+        Write-ErrorResult "NODE_NOT_CLAIMABLE" "Node $($Node.id) is '$($Node.status)'; only pending nodes can be claimed (reported/done nodes are never re-consumed; stuck claimed nodes need -Steal)." 1
+    }
+    # --- dependency gate: unsatisfied depends_on blocks the claim (deterministic feedback with sources) ---
+    $pruneNote = $null
+    $depState = Get-NodeBlockedDeps $Tree $Node
+    if ($depState.blocked.Count -gt 0) {
+        Write-ErrorResult "NODE_BLOCKED_BY_DEPS" "Node $($Node.id) is blocked by unsatisfied dependencies: [$($depState.blocked -join ', ')] (current status: $(($depState.blocked | ForEach-Object { $tn = Find-Node $Tree $_; if ($tn) { "$_" + '=' + $tn.status } else { "$_=missing" } }) -join ', ')). Wait for those nodes to settle (done) or be pruned, or pick another node via next." 1
+    }
+    if ($depState.via_prune.Count -gt 0) {
+        # pruned targets satisfy the gate but are surfaced loudly, never silently
+        $pruneNote = "deps satisfied via pruned targets: [$($depState.via_prune -join ', ')] (prune discharges the obligation — visible, not silent)"
+    }
+    # --- two-tier wake gates (wake-rotation, goal-tree-wake-model §4.2 v2):
+    #     the SEGMENT ceiling rotates at handoff (auto-dispatch opens a fresh
+    #     same-role session); the cross-segment TOTAL is the adjudication point
+    #     and gates every entry.
+    $wakeTotal = 0
+    if ($null -ne $Node.wake_total) { $wakeTotal = [int]$Node.wake_total }
+    elseif ($null -ne $Node.wake_count) { $wakeTotal = [int]$Node.wake_count }
+    $totalMax = if ($null -ne $Node.wake_total_max) { [int]$Node.wake_total_max } elseif ($null -ne $Manifest.budget.wake_total_max) { [int]$Manifest.budget.wake_total_max } else { 6 }
+    if (($wakeTotal + 1) -gt $totalMax) {
+        $dutyTextT = if ($Node.duty) { " (duty=$($Node.duty))" } else { "" }
+        Write-ErrorResult "WAKE_TOTAL_EXCEEDED" "Node $($Node.id)$dutyTextT has burned its cross-segment wake TOTAL [$wakeTotal/$totalMax] — multiple independent sessions failed here, which is hard evidence the REQUIREMENT (not the worker) is the problem. This is the adjudication point: (a) escalate to the user with the wake trail, (b) split the requirement and re-plan via PM, (c) explicit debt-pass waiver with user consent, or raise the total with 'goal-tree budget -SetWakeTotalMax <n> -UserVerdict <ruling>' (raise-only, user-approved)." 1
+    }
+    # --- wake quota gate (goal-tree-wake-model §4.2): this claim IS a wake ---
+    $wakeMax = if ($null -ne $Node.wake_max) { [int]$Node.wake_max } elseif ($null -ne $Manifest.budget.wake_max) { [int]$Manifest.budget.wake_max } else { 3 }
+    if (([int]$Node.wake_count + 1) -gt $wakeMax) {
+        $dutyText = if ($Node.duty) { " (duty=$($Node.duty))" } else { "" }
+        Write-ErrorResult "WAKE_QUOTA_EXCEEDED" "Node $($Node.id)$dutyText has burned its segment wake quota [$([int]$Node.wake_count)/$wakeMax] — every wake counts against the segment, regardless of mode. Segment exhaustion is a ROTATION point, not a stop: the next handoff auto-dispatches a fresh same-role session (wake-rotation). For a manual continuation use 'goal-tree rotate' (reopen the segment) or redo/reset -Duty <new> (new duty segment); raising the ceiling needs 'goal-tree budget -SetWakeMax <n> -UserVerdict <ruling>'." 1
+    }
+    $Node.status = "claimed"
+    $Node.claimed_by = $Worker
+    $Node.claimed_at = Get-UtcNowIso
+    $Node.wake_count = [int]$Node.wake_count + 1
+    $Node.wake_total = $wakeTotal + 1
+    if ($null -eq $Node.segment) { $Node.segment = 1 }
+    return $pruneNote
+}
+
+function Write-ClaimSidecar {
+    # dsh session binding (additive sidecar; the DSH GoalTreeBar joins it to
+    # show a worker session its own node instead of the whole tree). Absent
+    # outside dsh shells (plain CLI usage writes dsh_session_id=null).
+    # planner-claim-guard: 代跑（$OnBehalf）不占用 worker 身份——绑定落 null，
+    # 执行者仅记 actor_session_id/on_behalf_of 留痕（视图与复用面零劫持）。
+    param([string]$RunDir, $Node, $OnBehalf, [bool]$Stole)
+
+    $claimsDir = Join-Path (Get-StateDir $RunDir) "claims"
+    New-Item -ItemType Directory -Path $claimsDir -Force | Out-Null
+    $claimRecord = [ordered]@{
+        format_version = 1
+        run_id         = $RunId
+        node_id        = [string]$Node.id
+        worker         = [string]$Worker
+        dsh_session_id = if ($OnBehalf -or [string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
+        claimed_at     = [string]$Node.claimed_at
+        stolen         = [bool]$Stole
+    }
+    if ($OnBehalf) {
+        $claimRecord['actor_session_id'] = if ([string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
+        $claimRecord['on_behalf_of'] = [string]$OnBehalfOf
+    }
+    [System.IO.File]::WriteAllText((Join-Path $claimsDir "$([string]$Node.id).json"), (ConvertTo-Json $claimRecord -Depth 4), $script:Utf8NoBom)
+}
+
+function New-ClaimResponseData {
+    # The claim response payload: identity echo + the callback contract at the
+    # point of use (worker friction: verdict enums live only in planner-side
+    # docs — workers guessed 'pass' and burned 3 invalid report attempts.
+    # Mirror of the enforced schema in Test-CallbackStructure).
+    param([int]$OpenRound, [bool]$Stole, $Node, $PruneNote, $LockInfo)
+
+    return @{
+        run_id  = $RunId
+        round   = $OpenRound
+        stolen  = $Stole
+        node    = (Convert-NodeToPublicView $Node)
+        dep_note = $(if ($PruneNote) { $PruneNote } else { $null })
+        callback_contract = @{
+            verdict     = "done | failed | inconclusive (structural failures keep the node claimed — no transition)"
+            confidence  = "number in [0,1] (out-of-range is clamped with a note)"
+            summary     = "non-empty text: what was delivered"
+            citations   = "@({ ref, locator }) — ref must be a real path under the run's RefRoots; out-of-range citations fail the range check (never silently dropped)"
+            next_suggestion = "string, required (may be empty)"
+            extras      = "optional domain fields, passed through unvalidated"
+        }
+        report_next = "goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -CallbackFile <path-to-callback.json>"
+        lock    = $LockInfo
+    }
+}
+
 function Invoke-Claim {
     param([string]$RunDir)
 
@@ -1028,140 +1202,26 @@ function Invoke-Claim {
         $node = Find-Node $tree $NodeId
         if ($null -eq $node) { Write-ErrorResult "NODE_NOT_FOUND" "Node not found: $NodeId" 2 }
 
-        # --- ROTATED_OUT gate (wake-rotation): a session that served an OLD
-        #     segment of this node may never re-enter a LATER segment — the
-        #     rotation exists precisely to retire its stale context. Sessions
-        #     of the CURRENT segment and brand-new sessions pass untouched.
-        #     Fail-open on missing roster (generic non-bridge runs, CLI shells).
-        $mySession = if ([string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
-        if ($null -ne $mySession) {
-            $curSegment = 1
-            if ($null -ne $node.segment) { $curSegment = [int]$node.segment }
-            $rosterPath = Join-Path $RunDir "sessions.json"
-            if (Test-Path -LiteralPath $rosterPath -PathType Leaf) {
-                try {
-                    $rosterObj = [System.IO.File]::ReadAllText($rosterPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-                    foreach ($row in @($rosterObj.sessions)) {
-                        if ($null -eq $row) { continue }
-                        if ([string]$row.node -ne [string]$node.id) { continue }
-                        if ([string]$row.session_id -ne $mySession) { continue }
-                        $rowSeg = 1
-                        if ($null -ne $row.segment) { $rowSeg = [int]$row.segment }
-                        if ($rowSeg -lt $curSegment) {
-                            Write-ErrorResult "ROTATED_OUT" "Session $mySession served segment $rowSeg of node $($node.id) and was rotated out (segment now $curSegment) — stale-context sessions never re-enter a later segment. The node's next handoff goes to a fresh same-role session (wake-rotation)." 1
-                        }
-                    }
-                } catch {}
-            }
-        }
-
-        if ([string]$node.type -eq 'goal') {
-            # goal root (goal-tree-goal-root): the original requirement's final objective —
-            # an unclaimable conclude anchor, never a work unit, on both claim paths (-Steal included).
-            Write-ErrorResult "GOAL_NODE_NOT_CLAIMABLE" "Node $NodeId is the goal root (type=goal — the original requirement's final objective and conclude anchor): it is never claimable. Pick a sub-requirement node from next instead." 1
-        }
-        if (@('sub', 'accept') -contains [string]$node.type) {
-            # WBS container (goal-tree-wake-model §3.1): the requirement decomposition
-            # layer — a container is the planner's subtitle, never a work unit.
-            Write-ErrorResult "CONTAINER_NODE_NOT_CLAIMABLE" "Node $NodeId is a WBS container (type=$($node.type)): containers are the requirement decomposition layer and never claimable. Claim its role slots via next." 1
-        }
+        Test-ClaimRotatedOut -RunDir $RunDir -Node $node
+        Assert-ClaimNodeLayer -Node $node
+        Add-ClaimDutyBackfill -Manifest $manifest -Node $node
 
         if ($Steal) {
-            if ($node.status -ne "claimed") {
-                Write-ErrorResult "STEAL_REQUIRES_CLAIMED" "-Steal only recovers nodes stuck in 'claimed' state; node $NodeId is '$($node.status)'." 1
-            }
-            $node.claimed_by = $Worker
-            $node.claimed_at = Get-UtcNowIso
-            $node.steal_count = [int]$node.steal_count + 1
+            Invoke-ClaimSteal -Node $node -Worker $Worker
             $stole = $true
+            $pruneNote = $null
         }
         else {
-            if ($node.status -ne "pending") {
-                Write-ErrorResult "NODE_NOT_CLAIMABLE" "Node $NodeId is '$($node.status)'; only pending nodes can be claimed (reported/done nodes are never re-consumed; stuck claimed nodes need -Steal)." 1
-            }
-            # --- dependency gate: unsatisfied depends_on blocks the claim (deterministic feedback with sources) ---
-            $depState = Get-NodeBlockedDeps $tree $node
-            if ($depState.blocked.Count -gt 0) {
-                Write-ErrorResult "NODE_BLOCKED_BY_DEPS" "Node $NodeId is blocked by unsatisfied dependencies: [$($depState.blocked -join ', ')] (current status: $(($depState.blocked | ForEach-Object { $tn = Find-Node $tree $_; if ($tn) { "$_" + '=' + $tn.status } else { "$_=missing" } }) -join ', ')). Wait for those nodes to settle (done) or be pruned, or pick another node via next." 1
-            }
-            if ($depState.via_prune.Count -gt 0) {
-                # pruned targets satisfy the gate but are surfaced loudly, never silently
-                $pruneNote = "deps satisfied via pruned targets: [$($depState.via_prune -join ', ')] (prune discharges the obligation — visible, not silent)"
-            }
-            # --- two-tier wake gates (wake-rotation, goal-tree-wake-model §4.2 v2):
-            #     this claim IS a wake. The SEGMENT ceiling rotates at handoff
-            #     (auto-dispatch opens a fresh same-role session); the
-            #     cross-segment TOTAL is the adjudication point and gates every entry.
-            $wakeTotal = 0
-            if ($null -ne $node.wake_total) { $wakeTotal = [int]$node.wake_total }
-            elseif ($null -ne $node.wake_count) { $wakeTotal = [int]$node.wake_count }
-            $totalMax = if ($null -ne $node.wake_total_max) { [int]$node.wake_total_max } elseif ($null -ne $manifest.budget.wake_total_max) { [int]$manifest.budget.wake_total_max } else { 6 }
-            if (($wakeTotal + 1) -gt $totalMax) {
-                $dutyTextT = if ($node.duty) { " (duty=$($node.duty))" } else { "" }
-                Write-ErrorResult "WAKE_TOTAL_EXCEEDED" "Node $NodeId$dutyTextT has burned its cross-segment wake TOTAL [$wakeTotal/$totalMax] — multiple independent sessions failed here, which is hard evidence the REQUIREMENT (not the worker) is the problem. This is the adjudication point: (a) escalate to the user with the wake trail, (b) split the requirement and re-plan via PM, (c) explicit debt-pass waiver with user consent, or raise the total with 'goal-tree budget -SetWakeTotalMax <n> -UserVerdict <ruling>' (raise-only, user-approved)." 1
-            }
-            # --- wake quota gate (goal-tree-wake-model §4.2): this claim IS a wake ---
-            $wakeMax = if ($null -ne $node.wake_max) { [int]$node.wake_max } elseif ($null -ne $manifest.budget.wake_max) { [int]$manifest.budget.wake_max } else { 3 }
-            if (([int]$node.wake_count + 1) -gt $wakeMax) {
-                $dutyText = if ($node.duty) { " (duty=$($node.duty))" } else { "" }
-                Write-ErrorResult "WAKE_QUOTA_EXCEEDED" "Node $NodeId$dutyText has burned its segment wake quota [$([int]$node.wake_count)/$wakeMax] — every wake counts against the segment, regardless of mode. Segment exhaustion is a ROTATION point, not a stop: the next handoff auto-dispatches a fresh same-role session (wake-rotation). For a manual continuation use 'goal-tree rotate' (reopen the segment) or redo/reset -Duty <new> (new duty segment); raising the ceiling needs 'goal-tree budget -SetWakeMax <n> -UserVerdict <ruling>'." 1
-            }
-            $node.status = "claimed"
-            $node.claimed_by = $Worker
-            $node.claimed_at = Get-UtcNowIso
-            $node.wake_count = [int]$node.wake_count + 1
-            $node.wake_total = $wakeTotal + 1
-            if ($null -eq $node.segment) { $node.segment = 1 }
+            $pruneNote = Invoke-ClaimPending -Tree $tree -Node $node -Manifest $manifest -Worker $Worker
             $stole = $false
         }
 
         Write-TreeFile $RunDir $tree
-
-        # --- dsh session binding (additive sidecar; the DSH GoalTreeBar joins it
-        #     to show a worker session its own node instead of the whole tree).
-        #     Absent outside dsh shells (plain CLI usage writes dsh_session_id=null).
-        #     planner-claim-guard: 代跑（$onBehalf）不占用 worker 身份——绑定落 null，
-        #     执行者仅记 actor_session_id/on_behalf_of 留痕（视图与复用面零劫持）。
-        $claimsDir = Join-Path (Get-StateDir $RunDir) "claims"
-        New-Item -ItemType Directory -Path $claimsDir -Force | Out-Null
-        $claimRecord = [ordered]@{
-            format_version = 1
-            run_id         = $RunId
-            node_id        = [string]$node.id
-            worker         = [string]$Worker
-            dsh_session_id = if ($onBehalf -or [string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
-            claimed_at     = [string]$node.claimed_at
-            stolen         = [bool]$stole
-        }
-        if ($onBehalf) {
-            $claimRecord['actor_session_id'] = if ([string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { $null } else { [string]$env:DSH_SESSION_ID }
-            $claimRecord['on_behalf_of'] = [string]$OnBehalfOf
-        }
-        [System.IO.File]::WriteAllText((Join-Path $claimsDir "$([string]$node.id).json"), (ConvertTo-Json $claimRecord -Depth 4), $script:Utf8NoBom)
+        Write-ClaimSidecar -RunDir $RunDir -Node $node -OnBehalf $onBehalf -Stole $stole
 
         return @{
             success = $true
-            data    = @{
-                run_id  = $RunId
-                round   = $openRound
-                stolen  = $stole
-                node    = (Convert-NodeToPublicView $node)
-                dep_note = $(if ($pruneNote) { $pruneNote } else { $null })
-                # callback contract at the point of use (worker friction: verdict
-                # enums live only in planner-side docs — workers guessed 'pass'
-                # and burned 3 invalid report attempts. Mirror of the enforced
-                # schema in Test-CallbackStructure, claim-time visibility.)
-                callback_contract = @{
-                    verdict     = "done | failed | inconclusive (structural failures keep the node claimed — no transition)"
-                    confidence  = "number in [0,1] (out-of-range is clamped with a note)"
-                    summary     = "non-empty text: what was delivered"
-                    citations   = "@({ ref, locator }) — ref must be a real path under the run's RefRoots; out-of-range citations fail the range check (never silently dropped)"
-                    next_suggestion = "string, required (may be empty)"
-                    extras      = "optional domain fields, passed through unvalidated"
-                }
-                report_next = "goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -CallbackFile <path-to-callback.json>"
-                lock    = $lockInfo
-            }
+            data    = (New-ClaimResponseData -OpenRound $openRound -Stole $stole -Node $node -PruneNote $pruneNote -LockInfo $lockInfo)
         }
     }
     finally {

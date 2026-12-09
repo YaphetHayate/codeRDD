@@ -55,6 +55,7 @@ import type { TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { pickGoalTreeView } from './view-picker.js'
+import { roleLabelOf } from './role-label.js'
 import { SessionBadgeHover, SessionBadgeMark, SessionNodeMark } from './session-badges.js'
 import { DETAIL_CSS, NODE_DETAIL_KIND, nodeDetailAddress, nodeDetailRect, registerNodeDetailTab } from './node-detail.js'
 
@@ -438,6 +439,13 @@ interface GoalTreeNodeView {
   settledAt?: string | null
   prunedAt?: string | null
   duty?: string | null
+  /**
+   * The node's declared role (engine tree.json `role`, e.g. 'UX' / 'CTO').
+   * Optional like the fields above — an old host half's wire predates it — and
+   * the display falls back duty → role (role-label fallback), so a manually
+   * grafted node without a duty still shows its real role instead of `?`.
+   */
+  role?: string | null
   depth: number
 }
 
@@ -1460,9 +1468,11 @@ function nodeBlockedBy(node: GoalTreeNodeView): string[] {
   return Array.isArray(node.blockedBy) ? node.blockedBy : []
 }
 
+// role-label fallback: duty wins, role is the last resort (a manually grafted
+// node may carry role without duty); both blank degrades to the existing '?'.
 function roleLabel(node: GoalTreeNodeView): string {
-  const duty = node.duty ?? ''
-  return duty === '' ? '?' : duty.toUpperCase()
+  const source = roleLabelOf(node.duty, node.role)
+  return source === null ? '?' : source.toUpperCase()
 }
 
 function isGoalTreeNode(value: GoalTreeNodeView | undefined): value is GoalTreeNodeView {
@@ -1510,7 +1520,7 @@ function BridgeSlot({ node, taskId, stage, t, onOpenNode }: {
       data-node-type={node.type ?? undefined}
       aria-level={(node.depth ?? 0) + 1}
       aria-label={label}
-      title={`${node.id} · ${node.title}${blocked.length > 0 ? ` · ${t('blocked')} ← ${blocked.join('+')}` : ''}`}
+      title={`${node.id} · ${role} · ${node.title}${blocked.length > 0 ? ` · ${t('blocked')} ← ${blocked.join('+')}` : ''}`}
       onClick={() => { onOpenNode(node) }}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenNode(node) } }}
     >

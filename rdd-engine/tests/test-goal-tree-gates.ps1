@@ -52,6 +52,14 @@ function Write-TempJson { param([string]$Name, $Obj)
     return $p
 }
 
+function Get-TreeNode { param([string]$RunId, [string]$NodeId)
+    # Authoritative node record for assertions the CLI responses do not echo
+    # (graft's response projection carries no duty — the tree file is the truth).
+    $p = Join-Path $Work ".rdd/goal-trees/$RunId/state/tree.json"
+    $t = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
+    return (@($t.nodes) | Where-Object { $_.id -eq $NodeId } | Select-Object -First 1)
+}
+
 function New-Callback { param([string]$NodeId, $Extras = $null, [string]$Ref = 'notes.md')
     $cb = [ordered]@{
         node_id = $NodeId; verdict = 'done'; confidence = 0.8; summary = 'unit-test callback'
@@ -580,6 +588,91 @@ try {
     $pg2 = $r.data.grafted[0].id
     $r = Invoke-GoalTree @('-Command','prune','-RunId','gate-pg','-NodeId',$pg2,'-Reason','test: falsified')
     Assert-True ($r.success -eq $true) 'PG4 pending node prunes without the gate (normal falsify/abandon path)'
+
+    # ===== Scenario RW (role-label fallback): graft/claim duty backfill =====
+    # A manually grafted work node (role declared, no duty) used to keep duty
+    # null, so the strip role chip read `?` and the detail identity band dropped
+    # its role chip. The engine now normalizes at WRITE time — graft and claim
+    # fill duty = role.ToLower() inside the wake-shape gate, exactly what the
+    # bridge auto-slot already does at graft time. Pinned here: the fill, the
+    # explicit-duty precedence, the container exemption, the legacy-shape
+    # invariance, the claim-time fill for an already-stored role-only node, and
+    # the -Duty alignment it implies (same-duty redo no longer switches segment;
+    # the redo ledger records the now-known duty).
+    # Two fixture constraints: (a) the wake layout needs a goal root (type=goal)
+    # — containers hang under it, role slots under the containers, which the
+    # layer gate enforces; (b) the engine's generic role format gate only admits
+    # kebab-case lowercase roles, so an upper-case role exercises the lowering
+    # only on the claim path (a stored/hand-carried node), never through graft.
+    $rwGoalFile = Join-Path $Work 'rw-goal.txt'
+    [System.IO.File]::WriteAllText($rwGoalFile, 'role label fallback goal', (New-Object System.Text.UTF8Encoding($false)))
+    $null = Invoke-GoalTree @('-Command','start','-RunId','gate-rw','-Goal','role label fallback','-RefRoots','.','-Shape','wake','-GoalRoot','-GoalFile',$rwGoalFile)
+    $null = Invoke-GoalTree @('-Command','round-start','-RunId','gate-rw')
+    $tf = Write-TempJson 'rw-c1.json' @(@{ title='task one'; task='container body'; type='sub' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent','n1','-TasksFile',$tf)
+    $rwc = $r.data.grafted[0].id
+    Assert-True ($r.success -eq $true -and $null -eq (Get-TreeNode 'gate-rw' $rwc).duty) 'RW1 wake container carries no duty (structure stays duty-less)'
+    $tf = Write-TempJson 'rw-c2.json' @(@{ title='task two'; task='c2'; type='sub'; role='ux' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent','n1','-TasksFile',$tf)
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'GRAFT_LAYER_INVALID') 'RW1b container declaring a role is still rejected (container layer gate unchanged)'
+    $tf = Write-TempJson 'rw-c3.json' @(@{ title='task three'; task='c3'; type='sub'; duty='ignored-on-containers' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent','n1','-TasksFile',$tf)
+    $rwc2 = $r.data.grafted[0].id
+    Assert-True ($r.success -eq $true -and $null -eq (Get-TreeNode 'gate-rw' $rwc2).duty) 'RW1c container never gets a duty even when the payload declares one'
+
+    # graft: role without duty -> duty = role.ToLower() (bridge auto-slot parity)
+    $tf = Write-TempJson 'rw1.json' @(@{ title='ux slot'; task='ux writeback'; role='ux' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent',$rwc,'-TasksFile',$tf)
+    $rwUx = $r.data.grafted[0].id
+    $rwUxNode = Get-TreeNode 'gate-rw' $rwUx
+    Assert-True ($r.success -eq $true -and $rwUxNode.role -eq 'ux' -and $rwUxNode.duty -eq 'ux') 'RW2 graft role without duty fills duty = role (the bridge auto-slot rule)'
+    $tf = Write-TempJson 'rw2.json' @(@{ title='cto slot'; task='cto review'; role='cto'; duty='custom-review' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent',$rwc,'-TasksFile',$tf)
+    Assert-True ($r.success -eq $true -and (Get-TreeNode 'gate-rw' $r.data.grafted[0].id).duty -eq 'custom-review') 'RW2b an explicit duty wins over the role fallback'
+    # legacy shape: the same payload keeps duty null (zero data-model change)
+    $null = Invoke-GoalTree @('-Command','start','-RunId','gate-rw-legacy','-Goal','legacy','-RefRoots','.')
+    $null = Invoke-GoalTree @('-Command','round-start','-RunId','gate-rw-legacy')
+    $tf = Write-TempJson 'rw3.json' @(@{ title='legacy slot'; task='t'; role='ux' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw-legacy','-Parent','n1','-TasksFile',$tf)
+    $rwLegacy = $r.data.grafted[0].id
+    Assert-True ($r.success -eq $true -and $null -eq (Get-TreeNode 'gate-rw-legacy' $rwLegacy).duty) 'RW3 legacy shape graft leaves duty null'
+    $r = Invoke-GoalTreeLeaf @('-Command','claim','-RunId','gate-rw-legacy','-NodeId',$rwLegacy,'-Worker','ux')
+    Assert-True ($r.success -eq $true -and $null -eq $r.data.node.duty) 'RW3b legacy shape claim leaves duty null (zero data-model change)'
+
+    # claim backfill: a STORED node carrying role without duty (the pre-backfill
+    # / manually-grafted shape the display fallback exists for) gets the duty at
+    # claim time. The fixture nulls the duty the graft just filled and upper-cases
+    # the role — reproducing both the on-disk shape and the normalization the
+    # claim write performs (graft can never carry an upper-case role).
+    $tf = Write-TempJson 'rw4.json' @(@{ title='qa slot'; task='qa verify'; role='qa' })
+    $r = Invoke-GoalTree @('-Command','graft','-RunId','gate-rw','-Parent',$rwc,'-TasksFile',$tf)
+    $rwQa = $r.data.grafted[0].id
+    $treePath = Join-Path $Work '.rdd/goal-trees/gate-rw/state/tree.json'
+    $treeObj = Get-Content -LiteralPath $treePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($n in @($treeObj.nodes)) { if ($n.id -eq $rwQa) { $n.duty = $null; $n.role = 'QA' } }
+    [System.IO.File]::WriteAllText($treePath, (ConvertTo-Json $treeObj -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
+    $r = Invoke-GoalTreeLeaf @('-Command','claim','-RunId','gate-rw','-NodeId',$rwQa,'-Worker','qa')
+    Assert-True ($r.success -eq $true -and $r.data.node.duty -eq 'qa') 'RW4 claim backfills duty = role lower-cased on a stored role-only node'
+    # a container is never backfilled either (claim refuses it before the fill)
+    $r = Invoke-GoalTreeLeaf @('-Command','claim','-RunId','gate-rw','-NodeId',$rwc,'-Worker','qa')
+    Assert-True ($r.success -eq $false -and $r.error.code -eq 'CONTAINER_NODE_NOT_CLAIMABLE' -and $null -eq (Get-TreeNode 'gate-rw' $rwc).duty) 'RW4b a refused container claim writes no duty (fill sits behind the rejections)'
+
+    # -Duty alignment (consequence of the fill): with duty now known, a redo
+    # naming the SAME duty is not a segment switch any more (the bridge auto-slot
+    # always behaved this way); the ledger records the honest duty.
+    $cf = Write-TempJson 'rw-cb.json' (New-Callback $rwQa)
+    $r = Invoke-GoalTreeLeaf @('-Command','report','-RunId','gate-rw','-Worker','qa','-CallbackFile',$cf)
+    Assert-True ($r.success -eq $true -and $r.data.accepted -eq $true) 'RW5 report accepted (the backfilled duty does not disturb reporting)'
+    $segBefore = [int](Get-TreeNode 'gate-rw' $rwQa).segment
+    $r = Invoke-GoalTree @('-Command','redo','-RunId','gate-rw','-NodeId',$rwQa,'-Worker','qa','-FailureRef','qa: rework round','-Duty','qa')
+    $segAfter = [int](Get-TreeNode 'gate-rw' $rwQa).segment
+    Assert-True ($r.success -eq $true -and $r.data.duty_switched -eq $false) 'RW6 same-duty redo no longer switches the segment (bridge auto-slot alignment)'
+    Assert-True ($segBefore -eq $segAfter) 'RW6b same-duty redo leaves the segment counter unchanged'
+    $redoEntry = @(Get-Content -LiteralPath (Join-Path $Work '.rdd/goal-trees/gate-rw/state/ledger.jsonl') -Encoding UTF8 |
+        Where-Object { $_.Trim() -ne '' } |
+        ForEach-Object { $_ | ConvertFrom-Json } |
+        Where-Object { $_.type -eq 'redo' })[0]
+    Assert-True ($null -ne $redoEntry -and $redoEntry.duty -eq 'qa') 'RW6c the redo ledger records the backfilled duty'
 
     # ===== Scenario S (conclude-signoff): the user-signature valve =====
     # conclude is the one irreversible terminal transition; without a signature

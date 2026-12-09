@@ -353,6 +353,8 @@ await pipeline(pendingNodes, [
 & "$rdd\scripts\goal-tree-leaf.cmd" -Command status -RunId <id> [-NodeId <nodeId>]
 ```
 
+**角色标签回退（role-label fallback，写时补 `duty`）**：wake 形状 run 里，`graft` 的任务条目若声明了 `role` 却未显式给 `duty`，新节点自动落 `duty = role.Trim().ToLower()`；`goal-tree-leaf claim` 对**已存在的**「有 role、无 duty」节点（早于本次补齐的存量 payload / 手工 graft 节点）在认领时同样补写 `duty`——与桥接自动槽 graft 时即设 duty 的行为对齐。两处同一谓词、同一规范化，且仅在 `manifest.shape = wake` 生效：容器（`type=sub/accept`）永不带 duty（结构层），legacy 形状 run 的数据模型与行为逐字节不变，显式 `duty` 恒优先于 role 回退。**对齐后果（预期收敛，非回归）**：这类节点 claim 后 `duty` 已有值，因此 `redo/reset -Duty <同角色>` 由「换段 +1」变为「不换段」（同 duty = 同一职责段；强制换段走 `rotate`），`-Duty <不同角色>` 仍换段；redo 账本的 `duty` 字段由 `null` 变为角色小写（消费者按 `type=redo` 跳过）。插件显示层另有 `duty → role` 的回退兜存量节点（状态文件不手改，装新版插件刷新即正确显示）。
+
 **身份门（planner-claim-guard）**：claim 的会话绑定（边车 `dsh_session_id`）语义是「执行这条命令的会话」，而插件条带的 worker 视图与 dispatch/repush 的会话复用都以它作真源。因此**执行者是本 run 规划者会话**时（`state/planner.json` 的 `dsh_session_id`），claim/steal 必须显式 `-OnBehalfOf <label>` 声明代跑，否则硬拒 `PLANNER_CANNOT_CLAIM`——认领是 worker 自己的第一动作，规划者要动节点走 dispatch/reclaim。**代跑声明不占用 worker 身份**：边车 `dsh_session_id` 落 null、执行者另记 `actor_session_id` + `on_behalf_of`（留痕但不劫持 worker 视图，也不成为重推的复用目标）。规划者会话不存在或非 dsh shell（`planner.json.dsh_session_id` 为 null）时本门不生效（纯 CLI / legacy run 逐字节不变）。
 
 ### 错误码约定

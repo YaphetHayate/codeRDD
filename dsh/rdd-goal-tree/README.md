@@ -36,7 +36,7 @@ Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可�
 
 1. **L1 并行化**（`aggregateOneRun`）：run 之间 `Promise.all`；run 内 manifest/tree/round-log/planner/claims 并发读；全部节点的 doc-link stat 与 mockup 目录游走并发解析（`mockupsByArchive` 缓存 in-flight Promise，阶段链兄弟节点共享同一次游走）。输出与串行管线一致（同视图、同排序、同容错）。
 2. **L2 缓存 + liveness 捷径**：per-run 聚合缓存，键 = `manifest.json`/`state/tree.json`/`state/round-log.jsonl`/`state/planner.json`/`state/claims/*` 的 mtime+size 指纹（任一变化才重聚合），2s TTL 防抖 floor（窗口内直接复用缓存对象，零 stat）；缓存只覆盖 run 状态文件——归档侧文档/视觉稿的出现随下一次 tree.json 写入（claim/settle/prune/graft 必写）生效。节点键 liveness 探针改直读 `state/claims/<node>.json` 副车（不再全量聚合）；`state/ledger.jsonl` 与统一决策账本 `decisions.jsonl` 每次现读（不进指纹，追加即生效）——决策账本自 planner-midrun-derive 起位于**归档根** `.rdd/changes/archive/<归档名>/`（旧 run 目录位置仅作 legacy 兜底），路径经该 run 的 `bridge.json` → `archive_rel` 解析：watcher 必须读引擎实际写入的同一份账本，否则 AutoMode 升级投递会静默断链。
-3. **L3 载荷瘦身**：`/runs` 默认只返回摘要——run 级标量全保留（state/census/budget/updatedAt），节点只带 census 字段（`id/title/type/status/claimedBy/claimSessionId/blockedBy/parent/depth`，视图门控与树列表所需），重字段（task 全文/docs/verdict/confidence）仅「有**活跃** claim 会话的 run」（claim 副车会话在 agents 注册表存活——worker 视图要渲染；历史 claim/死会话的 run 一律 slim）或 `?run=<runId>` 详情表单返回；响应加 `detail: true|false` 标记。**老客户端仍可用**（所读字段全在，slim 节点只是树列表 tooltip 退化到标题）；新客户端对展开的 slim run 经 `&run=` 回填详情（`useRunDetail`，按 runId 校验防串树——旧宿主应答全量列表时安全降级）。
+3. **L3 载荷瘦身**：`/runs` 默认只返回摘要——run 级标量全保留（state/census/budget/updatedAt），节点只带 census 字段（`id/title/type/status/claimedBy/claimSessionId/blockedBy/parent/depth/role`，视图门控与树列表所需；`role` 是角色芯片 duty 缺失回退的源，必须随 slim 下发），重字段（task 全文/docs/verdict/confidence）仅「有**活跃** claim 会话的 run」（claim 副车会话在 agents 注册表存活——worker 视图要渲染；历史 claim/死会话的 run 一律 slim）或 `?run=<runId>` 详情表单返回；响应加 `detail: true|false` 标记。**老客户端仍可用**（所读字段全在，slim 节点只是树列表 tooltip 退化到标题）；新客户端对展开的 slim run 经 `&run=` 回填详情（`useRunDetail`，按 runId 校验防串树——旧宿主应答全量列表时安全降级）。
 
 构建环境修复（挂账⑤）：包内 devDependencies 固定 `typescript@5.9.3` + `@types/node`（此前检出链回退到 DSH checkout 的 tsc 6.x，报 `baseUrl` 弃用），host tsconfig 加 `"types": ["node"]`。
 
@@ -64,6 +64,16 @@ Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可�
 **客户端服务**：`inject` 由 `['slots','locale','sidebarRight']` 增 `'sidebarRightTabs'`（tab 类型注册）与 `'uiWorkspace'`（会话跳转）。载体两阶段注册：`sidebarRightTabs.register({id:'@coderrdd/dsh-rdd-goal-tree/node-detail', kind:'rdd-goal-tree-node', patterns:['dsh-resource://rdd-goal-tree/**'], canOpen, title})` + keyed `sidebar.right.pane.tab`（同一 id）。样式并入同一张注入样式表（`rdgt-` 命名空间、不依赖 `.rdgt-dock` 祖先）。
 
 **边界**：旧宿主无 `/node` → 浮窗显示「当前宿主不支持节点详情，请升级宿主或插件」；节点/字段缺失一律显式空态（不出现 `undefined` / `NaN`）；宿主半边新增的 `/node` 聚合零写、零新依赖；条带既有 `report` digest 的 160 字 / 8 chip 预算逐字节不变（详情另有全文与 64 chip 预算）。
+
+## 角色芯片回退 role + 引擎补 duty（v0.13.0，role-label-fallback）
+
+症状：规划者中途用 `goal-tree graft -TasksFile` 补的工作节点（有 `role`、无 `duty`）在条带/桥接视图的角色芯片显示「?」，在节点详情浮窗的身份带角色芯片整段消失——看起来像「角色未知」。根因三层叠加：显示层只认 `duty`、`role` 不在 wire 上、通用 `graft`/`claim` 不补 `duty`（只有桥接自动槽会在 graft 时设 `duty = role.ToLower()`）。
+
+1. **显示层回退链**（`src/client/role-label.ts` 纯解析器 `roleLabelOf(duty, role)`，无依赖、可直接单测）：`duty` 非空用 `duty`（既有桥接节点显示零变化），否则用 `role`，两者都空返回 `null` 由调用方保持原有「?」降级。条带 `roleLabel` 取回退值后大写（`UX`/`CTO`），浮窗身份带末级回退取小写（与引擎补写后的 `duty` 一致）；`BridgeSlot` 的 hover `title` 增一段角色（`id · 角色 · 标题`），`bridge.slotAria` 的 `{role}` 占位因此自动正确。
+2. **wire**：`nodes[].role` 上 wire（slim 白名单同步包含——短标量，与 `duty` 同量级），随聚合载荷、`/node` 详情载荷、浮窗 seed 三条路径下发；客户端镜像 `role?: string | null` 可选，旧宿主缺字段经 `??`/`?.` 退化为现状「?」，不出现 `undefined`。
+3. **引擎写时规范化**：wake 形状下 `goal-tree graft`（显式 duty 缺省且 role 非空 → `duty = role.Trim().ToLower()`，显式 duty 恒优先）与 `goal-tree-leaf claim`（对已存在的「有 role 无 duty」节点，在容器/goal 根拒绝之后、Steal/pending 分叉之前补写）对齐桥接自动槽规则；容器（`type=sub/accept`）永不带 duty，legacy 形状 run 行为逐字节不变。存量 run 不迁移不回改——装新版插件刷新即正确显示；`redo/reset -Duty <同角色>` 对这类节点由「换段」变为「不换段」（同 duty = 同一职责段，强制换段走 `rotate`），redo 账本 `duty` 由 `null` 变为角色小写（消费者按 `type=redo` 跳过）。
+
+> 部署：moleme 等既有 run 需重装新版插件 tarball（`dsh plugin --profile web add dsh-rdd-goal-tree.tgz`）并重启 profile，宿主半边与浏览器半边同版后角色芯片即正确显示。
 
 ## 会话绑定与视图（v0.3.0，按会话角色收敛）
 

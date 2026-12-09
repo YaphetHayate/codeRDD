@@ -27,7 +27,9 @@
         "rdd-engine/references/goal-tree-guide.md",
         "rdd-engine/references/task-dispatch-guide.md",
         "dsh/rdd-goal-tree/src/client/view-picker.ts",
+        "dsh/rdd-goal-tree/src/client/role-label.ts",
         "dsh/rdd-goal-tree/src/client/index.tsx",
+        "dsh/rdd-goal-tree/src/client/node-detail.tsx",
         "dsh/rdd-goal-tree/src/goaltrees.ts",
         "dsh/rdd-goal-tree/src/index.ts",
         "scripts/build-dsh-goal-tree.mjs",
@@ -41,13 +43,15 @@
         ".rdd/tests/goal-tree/node-detail-float-harness.mjs",
         ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs",
         ".rdd/tests/goal-tree/tree-detail-integration-n14.mjs",
+        ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs",
+        ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1",
         "rdd-engine/tests/test-goal-tree-gates.ps1",
         "dsh/rdd-goal-tree/tests/smoke.mjs"
       ],
-      "activeCount": 114,
+      "activeCount": 129,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-goal-tree-display-ux"
+      "lastUpdated": "2026-12-09",
+      "lastChange": "2026-12-09-goal-tree-duty-missing-qmark"
     },
     {
       "feature": "delivery-bridge",

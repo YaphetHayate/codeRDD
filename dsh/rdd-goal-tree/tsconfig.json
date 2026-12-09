@@ -22,5 +22,5 @@
       "@deepseek-ai/dsh-llm": ["../../../dsh/deepseek-harness-master/packages/llm/llm/lib/types/index.d.ts"]
     }
   },
-  "include": ["src/index.ts", "src/watcher.ts", "src/goaltrees.ts", "src/badges.ts", "src/lineage.ts", "src/rdd-api.ts", "src/sweeper.ts", "src/_vendor/preset-models.ts", "src/client/view-picker.ts"]
+  "include": ["src/index.ts", "src/watcher.ts", "src/goaltrees.ts", "src/badges.ts", "src/lineage.ts", "src/rdd-api.ts", "src/sweeper.ts", "src/_vendor/preset-models.ts", "src/client/view-picker.ts", "src/client/role-label.ts"]
 }

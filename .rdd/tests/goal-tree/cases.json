@@ -2046,6 +2046,294 @@
                       "crossFeature":  [
 
                                        ]
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染规划者条带并展开桥接视图",
+                                    "读取 n20 角色芯片文本 / aria-label / title"
+                                ],
+                      "id":  "TC-294",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 UX（大写）；aria-label 与 hover 均含 UX",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:176",
+                      "precondition":  "桥接 run 夹具：n20 有 role=UX、duty 为空、status=pending",
+                      "title":  "条带桥接视图：pending 未认领的 role-only 节点角色芯片显示 role 大写，aria-label 与 hover 含角色名",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "读取 n21 角色芯片与 aria/title"
+                                ],
+                      "id":  "TC-295",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 CTO；aria-label 与 hover 含 CTO",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:177",
+                      "precondition":  "夹具 n21 有 role=CTO、duty 为空、status=claimed",
+                      "title":  "条带桥接视图：claimed 进行中的 role-only 节点角色芯片显示 role 大写（aria-label/hover 同步）",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "读取 n22 角色芯片与 aria/title"
+                                ],
+                      "id":  "TC-296",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 QA；aria-label 与 hover 含 QA",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:178",
+                      "precondition":  "夹具 n22 有 role=QA、duty 为空、status=reported",
+                      "title":  "条带桥接视图：reported 待裁定的 role-only 节点角色芯片显示 role 大写（aria-label/hover 同步）",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "读取 n23 角色芯片与 aria/title"
+                                ],
+                      "id":  "TC-297",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 DEV；aria-label 与 hover 含 DEV",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:179",
+                      "precondition":  "夹具 n23 有 role=DEV、duty 为空、status=done",
+                      "title":  "条带桥接视图：done 已结算的 role-only 节点角色芯片显示 role 大写（aria-label/hover 同步）",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "读取 n24 角色芯片与 aria"
+                                ],
+                      "id":  "TC-298",
+                      "type":  "regression",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 ACCESSIBILITY（duty 大写），不含 UX——既有桥接自动槽显示零变化",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:196",
+                      "precondition":  "夹具 n24 有 role=UX 且显式 duty=accessibility",
+                      "title":  "显式 duty 恒优先：桥接自动槽显示不被 role 覆盖（回归守护）",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "读取 n25 角色芯片与 title"
+                                ],
+                      "id":  "TC-299",
+                      "type":  "boundary",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片显示 ?；hover 含 ?；不出现由其他字段猜测的角色名",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:208",
+                      "precondition":  "夹具 n25 无 role、无 duty、status=pending",
+                      "title":  "role 与 duty 均为空的纯通用工作节点维持「?」显示（不猜角色）",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-1",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "检查 role-only 节点芯片与整棵渲染树文本"
+                                ],
+                      "id":  "TC-300",
+                      "type":  "boundary",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "芯片退化为 ?；渲染面无 undefined 字面、无空白芯片",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:230",
+                      "precondition":  "聚合载荷移除全部节点的 role 字段（模拟旧宿主应答）",
+                      "title":  "旧宿主 wire（无 role 字段）退化为原有「?」显示，渲染面不出现 undefined 字面",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-2",
+                      "steps":  [
+                                    "经 sidebar.right.pane.tab 注册打开 n20 详情",
+                                    "读取身份带角色芯片与阶段芯片"
+                                ],
+                      "id":  "TC-301",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "身份带角色芯片文本为 ux（与引擎补写后 duty 一致）；无阶段芯片，其余分区正常",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:249",
+                      "precondition":  "夹具 n20 有 role=UX、duty 为空；无 stage",
+                      "title":  "节点详情浮窗：role-only 节点身份带显示角色芯片，缺 stage 仅省略阶段芯片",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-2",
+                      "steps":  [
+                                    "分别打开 n25 与 n24 详情",
+                                    "读取身份带角色芯片"
+                                ],
+                      "id":  "TC-302",
+                      "type":  "boundary",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "n25 无角色芯片（空态）；n24 角色芯片显示 accessibility（与条带一致）",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:264",
+                      "precondition":  "夹具 n25 无 role/duty；n24 显式 duty=accessibility",
+                      "title":  "节点详情浮窗：无角色节点不显示角色芯片（空态不猜角色）；显式 duty 节点显示 duty",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-3",
+                      "steps":  [
+                                    "graft 容器（无 role）",
+                                    "graft role=ux 无 duty 槽",
+                                    "graft role=cto + 显式 duty=custom-review 槽",
+                                    "graft 声明 duty 的容器"
+                                ],
+                      "id":  "TC-303",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "role-only 槽 duty=ux；显式 duty 槽 duty=custom-review；两个容器 duty 均为 null",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1:100",
+                      "precondition":  "wake 形状 run：容器 n2 挂在 goal 根下，role 槽挂在容器下",
+                      "title":  "引擎 graft：wake 形状条目 role 有、duty 无 → 新节点 duty = role 小写；显式 duty 恒优先；容器永不补 duty",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-3",
+                      "steps":  [
+                                    "goal-tree-leaf claim 该节点",
+                                    "claim 容器节点"
+                                ],
+                      "id":  "TC-304",
+                      "type":  "positive",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "claim 后 duty=qa（小写规范化）；容器返回 CONTAINER_NODE_NOT_CLAIMABLE 且 duty 仍为 null（补写位于拒绝门之后）",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1:125",
+                      "precondition":  "落盘节点 duty=null、role=QA（复现存量的 role-only 形状）",
+                      "title":  "引擎 claim：对存量「有 role、无 duty」节点补 duty = role 小写；容器认领被拒且不落 duty",
+                      "priority":  "P0"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-3",
+                      "steps":  [
+                                    "graft role=ux 无 duty 槽",
+                                    "claim 该槽"
+                                ],
+                      "id":  "TC-305",
+                      "type":  "regression",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "graft 后 duty=null；claim 后 duty 仍为 null",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1:136",
+                      "precondition":  "legacy 形状 run（未声明 shape=wake）",
+                      "title":  "引擎 legacy 形状零变化：graft 不补 duty、claim 不补 duty（数据模型与行为逐字节不变）",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-4",
+                      "steps":  [
+                                    "读取两节点 claim 后的 wake_count/wake_total/segment",
+                                    "report 后执行 redo -Duty qa",
+                                    "读取 segment 与 redo 账本 duty"
+                                ],
+                      "id":  "TC-306",
+                      "type":  "regression",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "两节点记账三元组一致（1/1/1）；redo duty_switched=false 且 segment 不变；redo 账本 duty=qa",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1:153",
+                      "precondition":  "同一 run 内 role-only 节点与无 role 普通节点各 claim 一次；role-only 节点 report 后 redo -Duty 同角色",
+                      "title":  "补 duty 不扰动记账：role-only 与普通节点 claim 的 wake_count/wake_total/segment 一致；同 duty redo 不换段且 redo 账本记录补写后 duty",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-4",
+                      "steps":  [
+                                    "渲染桥接视图",
+                                    "检查容器元素形态与容器内角色芯片"
+                                ],
+                      "id":  "TC-307",
+                      "type":  "regression",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "容器不是角色槽 span（结构行渲染），容器内无角色芯片元素；不因回退逻辑误显角色",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:282",
+                      "precondition":  "桥接视图中的容器 n2（type=sub）",
+                      "title":  "容器（WBS 结构层）不经角色芯片渲染——◎/▤ 结构行零回归",
+                      "priority":  "P1"
+                  },
+                  {
+                      "acceptance":  "RLF-AC-5",
+                      "steps":  [
+                                    "聚合一次得到 wire 载荷",
+                                    "再次聚合同一根并比对 tree.json 字节"
+                                ],
+                      "id":  "TC-308",
+                      "type":  "regression",
+                      "sourceChange":  "2026-12-09-goal-tree-duty-missing-qmark",
+                      "expected":  "wire 载荷含 role=UX；tree.json 聚合前后逐字节一致（不手改存量状态文件）",
+                      "crossFeature":  [
+
+                                       ],
+                      "status":  "active",
+                      "codeRef":  ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs:304",
+                      "precondition":  "落盘 tree.json 中 n20 的 role=UX、duty 缺省",
+                      "title":  "存量 run 只读：role-only 节点不改状态文件、仅显示层回退即正确显示（聚合前后 tree.json 逐字节一致）",
+                      "priority":  "P1"
                   }
               ]
 }

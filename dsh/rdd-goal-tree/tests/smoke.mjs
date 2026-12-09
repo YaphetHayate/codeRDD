@@ -513,6 +513,26 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   console.log('[smoke] view gating table (worker/planner/plain/null) OK')
 }
 
+// --- 2c2. role-label fallback resolver (duty → role → null) -------------------
+// A manually grafted work node may carry `role` without `duty`; the strip's
+// role chip and the detail identity band now resolve duty first and fall back
+// to role (role-label fallback). The resolver returns the SOURCE spelling (the
+// strip upper-cases it, the identity band lower-cases the fallback) and treats
+// blank strings as absent, so an old host that omits the field never renders
+// `undefined` / a blank chip.
+{
+  const { roleLabelOf } = await import('../lib/client/role-label.js')
+  assert.equal(roleLabelOf('cto', 'UX'), 'cto', 'duty wins when both are present (zero display change)')
+  assert.equal(roleLabelOf(null, 'UX'), 'UX', 'role is the fallback when duty is absent')
+  assert.equal(roleLabelOf('', 'UX'), 'UX', 'an empty duty string falls back to role')
+  assert.equal(roleLabelOf('   ', 'UX'), 'UX', 'a blank duty falls back to role')
+  assert.equal(roleLabelOf(undefined, 'UX'), 'UX', 'an old host without duty still shows the role')
+  assert.equal(roleLabelOf('cto', undefined), 'cto', 'a role-less node keeps its duty')
+  assert.equal(roleLabelOf(null, null), null, 'both absent stays null (the caller keeps its ? degradation)')
+  assert.equal(roleLabelOf('', '   '), null, 'blank/blank is absent, never a whitespace label')
+  console.log('[smoke] role-label fallback resolver (duty → role → null) OK')
+}
+
 // --- 2d. planner lease resolution (planner-uniqueness-callback) ---------------
 // The watcher's callback-target rule: a FRESH dsh-shaped lease holder wins,
 // anything else falls back to planner.json. These assertions also pin the
@@ -1026,7 +1046,9 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
         id: 'n1', parent: null, title: 'bridge root', status: 'pending', depends_on: [],
         task: '目标：完成「演示」的 DEV 阶段（编码实现）。需求文档：requirements/a.md；归档：demo-arch。',
       },
-      { id: 'n2', parent: 'n1', title: 'leaf', task: 'leaf task', status: 'claimed', claimed_by: 'DEV', depends_on: [] },
+      // role without duty: the role-label fallback's source node (a manually
+      // grafted slot predating the engine's duty fill)
+      { id: 'n2', parent: 'n1', title: 'leaf', task: 'leaf task', role: 'UX', status: 'claimed', claimed_by: 'DEV', depends_on: [] },
     ],
   }))
   writeFileSync(join(claimsDir, 'n2.json'), JSON.stringify({
@@ -1069,12 +1091,16 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   // slim nodes carry EXACTLY the census fields (view gating needs
   // claimSessionId; the tree list needs id/title/status/owner/depth/blockedBy;
   // wake-model badge needs wakeCount/wakeMax/duty; wake-rotation adds the
-  // light joins segment/wakeTotal/lineage — report stays detail-only)
+  // light joins segment/wakeTotal/lineage; role is the duty-missing role chip's
+  // fallback source — report stays detail-only)
   const slimN2 = slim.nodes.find(n => n.id === 'n2')
   assert.deepEqual(Object.keys(slimN2).sort(),
-    ['blockedBy', 'claimSessionId', 'claimedBy', 'depth', 'duty', 'id', 'lineage', 'parent', 'segment', 'status', 'title', 'type', 'wakeCount', 'wakeMax', 'wakeTotal'])
+    ['blockedBy', 'claimSessionId', 'claimedBy', 'depth', 'duty', 'id', 'lineage', 'parent', 'role', 'segment', 'status', 'title', 'type', 'wakeCount', 'wakeMax', 'wakeTotal'])
   assert.equal(slimN2.claimSessionId, 'session-live-2', 'claimSessionId kept on slim nodes (view gating)')
   assert.equal(slimN2.claimedBy, 'DEV', 'owner kept for the tree list')
+  assert.equal(slimN2.role, 'UX', 'role rides the slim payload (the duty-missing role chip fallback source)')
+  assert.equal(slimN2.duty, null, 'duty stays absent — role is what the strip/detail must fall back to')
+  assert.equal(full.nodes.find(n => n.id === 'n2').role, 'UX', 'buildNodeView projects the engine role on the full payload too')
   const slimN1 = slim.nodes.find(n => n.id === 'n1')
   assert.equal(slimN1.task, undefined, 'task text dropped on slim')
   assert.equal(slimN1.docs, undefined, 'doc rows dropped on slim')
@@ -2152,6 +2178,18 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   // the bundle (its relative require intercepted — no non-baseline require)
   assert.ok(src.includes('pickGoalTreeView'), 'bundle carries the gating table call')
   assert.ok(src.includes('./view-picker.js'), 'bundle intercepts the picker require')
+  // role-label fallback carriage: the resolver is an inlined dependency-free
+  // sibling and the bundle intercepts its require. R8 guard: `roleLabel` has
+  // exactly ONE call site (BridgeSlot), so container rows — which render the
+  // ◎/▤ glyphs — never route through the role chip; the seed projection keeps
+  // role alongside the host payload (both sides of the float stay in step).
+  assert.ok(src.includes('roleLabelOf'), 'bundle carries the duty → role resolver')
+  assert.ok(src.includes('./role-label.js'), 'bundle intercepts the role-label require')
+  assert.equal((src.match(/roleLabel\(/g) ?? []).length, 2, 'R8 guard: roleLabel is defined once and called exactly once')
+  const roleLabelCallIndex = src.lastIndexOf('roleLabel(')
+  const roleLabelCaller = src.slice(src.lastIndexOf('\nfunction ', roleLabelCallIndex) + 1, roleLabelCallIndex)
+  assert.ok(/^function BridgeSlot\b/.test(roleLabelCaller), 'R8 guard: the single roleLabel call site is BridgeSlot (containers use ◎/▤)')
+  assert.ok(src.includes('role: textOrNull(node.role)'), 'the detail float seed (detailFromNode) projects role — seed and payload stay in step')
   console.log('[smoke] client bundle factory + plugin face OK')
 }
 
@@ -2248,7 +2286,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
     nodes: [
       { id: 'n1', parent: null, type: 'goal', title: 'smoke', status: 'pending' },
       {
-        id: 'n3', parent: 'n1', title: 'settled node', status: 'done', claimed_by: 'DEV',
+        id: 'n3', parent: 'n1', title: 'settled node', role: 'UX', status: 'done', claimed_by: 'DEV',
         last_verdict: 'done', last_confidence: 0.9, settled_note: settledNote,
         settled_at: '2026-12-08T00:10:00Z', ledger_refs: ['L9'],
       },
@@ -2290,6 +2328,8 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 
   const detail = await buildNodeDetailView(repo, runId, 'n3')
   assert.equal(detail.id, 'n3')
+  assert.equal(detail.role, 'UX', 'detail payload carries role (the identity band duty→role fallback)')
+  assert.equal(detail.duty, null, 'detail payload keeps duty null — role is the fallback source')
   assert.equal(detail.settledNote, settledNote, 'detail view carries the settled verdict text')
   assert.equal(detail.claimSessionId, 'session-smoke-dev', 'detail view carries the claim session')
   assert.deepEqual(detail.history.map(row => `${row.kind}:${row.entryId}`), ['report:L9', 'audit:L10'])
@@ -2297,6 +2337,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   assert.equal(detail.history[1].action, 'rotate')
   assert.equal(detail.history[1].reason, '段耗尽')
   assert.equal((await buildNodeDetailView(repo, runId, 'n5')).history.length, 0, 'an empty node keeps an empty trail')
+  assert.equal((await buildNodeDetailView(repo, runId, 'n5')).role, null, 'a role-less node keeps a null detail role (never a guessed role)')
   assert.equal(await buildNodeDetailView(repo, runId, 'n99'), null, 'an unknown node answers null (never an error)')
   assert.equal(await buildNodeDetailView(repo, 'no-such-run', 'n3'), null, 'an unknown run answers null')
   rmSync(repo, { recursive: true, force: true })

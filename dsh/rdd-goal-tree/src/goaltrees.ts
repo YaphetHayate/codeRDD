@@ -123,6 +123,14 @@ export interface GoalTreeNodeView {
   report: GoalTreeReportDigest | null
   /** Current duty segment label (e.g. 'cto' / 'design-review'); null when unset. */
   duty: string | null
+  /**
+   * The node's declared role (engine tree.json `role`, e.g. 'UX' / 'CTO'); null
+   * when the node declares none. Wired so the strip's role chip and the detail
+   * float's identity band can fall back duty → role (role-label fallback): a
+   * manually grafted work node predating the engine's duty fill still shows its
+   * real role instead of `?`.
+   */
+  role: string | null
   depth: number
   /**
    * Node-detail-float fields (read-only projection of the engine's own node
@@ -216,6 +224,8 @@ export interface GoalNodeDetailView {
   type: string | null
   status: string
   duty: string | null
+  /** The node's declared role (role-label fallback source); null when unset. */
+  role: string | null
   depth: number
   claimedBy: string | null
   claimSessionId: string | null
@@ -1767,6 +1777,7 @@ export async function buildNodeDetailView(
     type: node.type,
     status: node.status,
     duty: node.duty,
+    role: node.role,
     depth: node.depth,
     claimedBy: node.claimedBy,
     claimSessionId: node.claimSessionId,
@@ -1884,6 +1895,7 @@ function buildNodeView(node: Record<string, unknown>, id: string, ctx: RunNodeCo
     lineage: [],
     report: null,
     duty: str(node.duty),
+    role: str(node.role),
     depth: depthOf(id, ctx.parentOf),
     settledNote: str(node.settled_note),
     prunedReason: str(node.pruned_reason),
@@ -2182,6 +2194,10 @@ export function projectRunView(run: GoalTreeRunView, detail?: boolean): GoalTree
       // doc links remain detail-only (they carry absolute paths + stats).
       lineage: node.lineage,
       duty: node.duty,
+      // role is a short scalar (~15 chars) of the same weight as duty — it must
+      // ride the slim payload or the fallback dies exactly where it is needed
+      // (pending/done runs viewed by the planner, i.e. the original incident).
+      role: node.role,
       depth: node.depth,
     })),
     detail: false,

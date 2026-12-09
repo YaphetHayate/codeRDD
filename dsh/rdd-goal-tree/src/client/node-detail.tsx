@@ -40,6 +40,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { GoalTreeKey } from './index.js'
+import { roleLabelOf } from './role-label.js'
 
 /** Stable implementation identity of the tab type (also the body's slot key). */
 export const NODE_DETAIL_TAB_ID = '@coderrdd/dsh-rdd-goal-tree/node-detail'
@@ -109,6 +110,13 @@ export interface NodeDetailView {
   type: string | null
   status: string
   duty: string | null
+  /**
+   * The node's declared role (engine tree.json `role`); the identity band's
+   * last fallback when the node carries no duty (role-label fallback). Null on
+   * nodes that never declared one (plain generic work nodes keep the empty
+   * state instead of a guessed role).
+   */
+  role: string | null
   depth: number
   claimedBy: string | null
   claimSessionId: string | null
@@ -134,6 +142,7 @@ export interface NodeSeedView {
   type?: string | null
   status?: string | null
   duty?: string | null
+  role?: string | null
   depth?: number | null
   claimedBy?: string | null
   claimSessionId?: string | null
@@ -303,6 +312,7 @@ export function detailFromNode(node: NodeSeedView): NodeDetailView {
     type: textOrNull(node.type),
     status: textOrNull(node.status) ?? 'pending',
     duty: textOrNull(node.duty),
+    role: textOrNull(node.role),
     depth: numberOrNull(node.depth) ?? 0,
     claimedBy: textOrNull(node.claimedBy),
     claimSessionId: textOrNull(node.claimSessionId),
@@ -566,7 +576,9 @@ function IdentityBand({ view, runId, session, onJump, t }: {
   t: (key: GoalTreeKey) => string
 }): JSX.Element {
   const stage = view.docs?.stage ?? view.duty ?? null
-  const role = view.docs?.duty ?? view.duty ?? null
+  // role-label fallback: docs.duty → duty → role (lower-cased so a node without
+  // a stored duty reads exactly like the engine's now-filled `duty = role.toLower()`).
+  const role = view.docs?.duty ?? roleLabelOf(view.duty, view.role?.toLowerCase())
   const title = textOrNull(view.title) ?? view.id
   return (
     <header className="rdgt-ndIdentity">
