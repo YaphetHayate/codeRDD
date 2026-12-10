@@ -63,6 +63,21 @@
 #   requested parent is reported ungrouped; T28 -NoArchive without -NoLineage is
 #   a top-level group head (narrated); T29 init keeps its JSON envelope and adds
 #   one registration console line.
+# --- 2026-12-10 dsh-session-grouping-planner-subgroup (test-first additions) ---
+# The requirement flips the collapse centre from the archive-creating PM to the
+# PLANNER when the caller is a planner session: planner-initiated sessions
+# (bridge dispatch AND tree-external direct handoff) all hang under the
+# planner, so the sidebar shape becomes PM -> PLANNER -> {bridge workers,
+# direct} (the PM's only direct child is the PLANNER row); in the planner-first
+# intake flow the PM itself hangs under the planner next to the workers
+# (PLANNER -> {PM, workers...}); the 4-step flow (no planner) keeps workers
+# flat under the PM. A non-planner unanchored direct handoff still hangs under
+# the launching session but its advisory is upgraded from [i] to [!] with the
+# `-TaskJson` fix. Planner evidence is the run roster (role=PLANNER) and/or the
+# planner lease; absent both -> treated as non-planner (requirement root).
+# Authored BEFORE the implementation: each new case guards on the observed
+# shape and SKIPs with the legacy value until DEV lands; the same command then
+# asserts (T30-T41 + the reshaped T16/T18/T21).
 # Fixture form (same family as test-inplace-redo): LOCAL STUB /api endpoint
 # (raw-TCP HTTP, zero real backend) + throwaway git repo. Exit 0 = all green.
 
@@ -352,6 +367,46 @@ function New-Archive { param([string]$Name, [string]$TasksJson, [string]$AsSessi
     return ".rdd/changes/archive/$Name"
 }
 
+function New-RunPlannerFixture {
+    # 2026-12-10 planner-subgroup: make the calling dsh session MECHANICALLY
+    # recognisable as a planner by writing BOTH existing evidence surfaces
+    # consistently — the run roster row (source=planner, role=PLANNER) and a
+    # fresh planner lease (holder = "dsh-<sid>", the Get-SessionLabel shape).
+    # The test asserts the BEHAVIOUR (parent = planner), so it must not depend
+    # on which of the two signals the implementation chooses to read.
+    param([string]$RunId, [string]$PlannerSid, [string]$Title = 'planner')
+    if ([string]::IsNullOrWhiteSpace($PlannerSid)) { throw "New-RunPlannerFixture needs a planner session id" }
+    $runDir = Join-Path $Work (".rdd/goal-trees/$RunId")
+    New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+    $now = (Get-Date).ToUniversalTime().ToString('o')
+    $roster = @{
+        format_version = 1
+        run_id         = $RunId
+        sessions       = @(@{
+            session_id = $PlannerSid
+            role       = 'PLANNER'
+            node       = $null
+            label      = $null
+            source     = 'planner'
+            title      = $Title
+            created_at = $now
+            updated_at = $now
+        })
+    }
+    Write-Utf8NoBom (Join-Path $runDir 'sessions.json') ($roster | ConvertTo-Json -Depth 8)
+    $lease = @{ holder = "dsh-$PlannerSid"; acquired_at = $now; taken_over_from = $null }
+    Write-Utf8NoBom (Join-Path $runDir 'planner-lease.json') ($lease | ConvertTo-Json -Depth 4)
+    return $runDir
+}
+
+function Read-Utf8Text { param([string]$Path)
+    # Explicit UTF-8 read (PS5.1 Get-Content default is ANSI on a BOM-less file;
+    # every doc under test is UTF-8, most BOM-less) — mirror of the harness
+    # Write-Utf8NoBom convention.
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+}
+
 Push-Location $Work
 try {
     Assert-True $stubUp 'T0 stub /api endpoint up' "port $port"
@@ -389,18 +444,20 @@ try {
     $regAfter = Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw
     Assert-True ($regBefore -eq $regAfter) 'T2 registry untouched'
 
-    # ================= T3: NoArchive intake is a TOP-LEVEL group head =================
-    # session-group-root R1: the PM session pulled by -NoArchive is the
-    # requirement's group head, so it must be a top-level row itself (legacy
-    # parent = calling planner made the whole requirement hang off the planner).
-    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'intake probe') 'sess-planner'
+    # ================= T3: NoArchive intake WITHOUT planner evidence is a TOP-LEVEL row =================
+    # session-group-root R1 + 2026-12-10 refinement: a PM pulled by -NoArchive is
+    # a top-level group head ONLY when the caller is not a recognised planner
+    # (CLI / 4-step context). A planner-identified caller flips this: the intake
+    # PM hangs under the planner (planner-first shape, T34). No roster/lease is
+    # seeded here, so this stays the non-planner anchor.
+    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'intake probe') 'sess-caller3'
     Assert-True ($r.exit -eq 0) 'T3 NoArchive intake succeeded' ($r.raw)
     $last = (Get-CreateCalls)[-1]
     if ($null -eq $last.payload.PSObject.Properties['parentSessionId']) {
-        Assert-True ($true) 'T3 intake creates a top-level row (no parentSessionId)' (($last.payload | ConvertTo-Json -Compress))
+        Assert-True ($true) 'T3 non-planner intake creates a top-level row (no parentSessionId)' (($last.payload | ConvertTo-Json -Compress))
     }
     else {
-        Skip-Case 'T3 intake creates a top-level row (no parentSessionId)' ("待 DEV 交付（现行父=$($last.payload.parentSessionId)）")
+        Skip-Case 'T3 non-planner intake creates a top-level row (no parentSessionId)' ("待 DEV 交付（现行父=$($last.payload.parentSessionId)）")
     }
 
     # ================= T4: Handoff-annotated archive form is anchored (mirror rule) =================
@@ -525,23 +582,27 @@ try {
     # invariants run both before and after (regression anchors).
     $narration = @{}
 
-    # ---- T16: the archive creator (PM) is the root even if the planner dispatches first ----
+    # ---- T16: planner-initiated bridge dispatch hangs under the PLANNER (planner subgroup) ----
+    # 2026-12-10 R1: the planner is the collapse centre; the PM's only direct
+    # child is the PLANNER row. The requirement root (archive creator PM) is
+    # still the recorded root (R5), but bridge workers no longer hang off it.
     $arch16 = New-Archive 'sl-t16' '[{"title":"T16","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":[]}]' 'sess-pm16'
     $tj16 = Join-Path $arch16 'task.json'
+    $null = New-RunPlannerFixture -RunId 'sl-run-t16' -PlannerSid 'sess-planner16'
     $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n1') 'sess-planner16'
     Assert-True ($r.exit -eq 0) 'T16 planner-first bridge dispatch succeeded' ($r.raw)
     $p16 = Get-LastCreateParent
-    if ($p16 -eq 'sess-pm16') {
+    if ($p16 -eq 'sess-planner16') {
         $narration['grouped'] = $r.raw
-        $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n2') 'sess-worker16a'
+        $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n2') 'sess-planner16'
         Assert-True ($r2.exit -eq 0) 'T16 second bridge worker dispatch succeeded' ($r2.raw)
         $parents16 = @((Get-CreateCalls) | Select-Object -Last 2 | ForEach-Object { [string]$_.payload.parentSessionId })
-        Assert-True (@($parents16 | Where-Object { $_ -eq 'sess-pm16' }).Count -eq 2) 'T16 bridge workers are siblings under the PM root (root indifferent to the first dispatcher, R3)' ($parents16 -join ',')
+        Assert-True (@($parents16 | Where-Object { $_ -eq 'sess-planner16' }).Count -eq 2) 'T16 bridge workers are siblings under the PLANNER session (planner subgroup, R1/AC-PSG-1)' ($parents16 -join ',')
         $reg16 = Read-Registry
-        Assert-True ((Get-RegistryRoot $reg16 'sl-t16') -eq 'sess-pm16') 'T16 registry root = the archive-creating session' ((Get-RegistryRoot $reg16 'sl-t16'))
+        Assert-True ((Get-RegistryRoot $reg16 'sl-t16') -eq 'sess-pm16') 'T16 registry root = the archive-creating PM session (R5)' ((Get-RegistryRoot $reg16 'sl-t16'))
     }
     else {
-        Skip-Case 'T16 archive root = creating PM session; bridge workers flat under it' "待 DEV 交付（现行根=首个锚定交接者，实际父=$p16）"
+        Skip-Case 'T16 bridge workers hang under the planner session (planner subgroup)' "待 DEV 交付（现行父=$p16，期望 sess-planner16）"
     }
 
     # ---- T17: -NoArchive intake + -NoLineage stays a top-level row, no record ----
@@ -553,20 +614,31 @@ try {
     Assert-True ($r.raw -match 'NoLineage 生效') 'T17 narration names the -NoLineage opt-out' ($r.raw)
     Assert-True ((Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw) -eq $regBefore17) 'T17 nothing recorded as a requirement root'
 
-    # ---- T18: PLANNER takeover + its workers hang under the PM, never under the PLANNER ----
+    # ---- T18: PLANNER takeover stays under the PM; its workers hang under the PLANNER ----
+    # 2026-12-10 R1: the PLANNER session itself remains the PM's direct child
+    # (unchanged), but worker sessions dispatched BY that planner session join
+    # the planner subgroup — not the PM row.
     $arch18 = New-Archive 'sl-t18' '[{"title":"T18","requirement":"requirements/t1.md","currentOwners":["DEV"],"designDocs":[]}]' 'sess-pm18'
     $tj18 = Join-Path $arch18 'task.json'
     $r = Do-StartRole @('-Role', 'PLANNER', '-TaskJson', $tj18) 'sess-user18'
     Assert-True ($r.exit -eq 0) 'T18 PLANNER takeover succeeded' ($r.raw)
     $p18 = Get-LastCreateParent
-    if ($p18 -eq 'sess-pm18') {
-        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj18, '-GoalTreeRun', 'sl-run-t18', '-GoalTreeNode', 'n1') 'sess-planner18'
+    $plannerSid18 = [string]((Get-CreateCalls)[-1].assigned_sid)
+    Assert-True ($p18 -eq 'sess-pm18') 'T18 PLANNER session remains the PM direct child (root unchanged)' "actual=$p18"
+    if ($plannerSid18 -ne '') {
+        $null = New-RunPlannerFixture -RunId 'sl-run-t18' -PlannerSid $plannerSid18
+        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj18, '-GoalTreeRun', 'sl-run-t18', '-GoalTreeNode', 'n1') $plannerSid18
         Assert-True ($r.exit -eq 0) 'T18 worker dispatched BY the PLANNER session succeeded' ($r.raw)
         $p18b = Get-LastCreateParent
-        Assert-True ($p18b -eq 'sess-pm18') 'T18 PLANNER-dispatched worker is a sibling under the PM (whole group one level deep)' "actual=$p18b"
+        if ($p18b -eq $plannerSid18) {
+            Assert-True ($true) 'T18 PLANNER-dispatched worker hangs under the PLANNER session (R1/AC-PSG-1)' "parent=$p18b"
+        }
+        else {
+            Skip-Case 'T18 PLANNER-dispatched worker hangs under the PLANNER session (R1/AC-PSG-1)' "待 DEV 交付（现行父=$p18b，期望 $plannerSid18）"
+        }
     }
     else {
-        Skip-Case 'T18 PLANNER takeover and its workers parent to the PM root' "待 DEV 交付（现行父=$p18）"
+        Skip-Case 'T18 PLANNER-dispatched worker hangs under the PLANNER session (R1/AC-PSG-1)' '待 DEV 交付（未能从 create 回显取到规划者会话 id）'
     }
 
     # ---- T19: 4-step handoff regression — CTO/UX/QA/DEV are four sibling rows of the PM ----
@@ -594,20 +666,24 @@ try {
         Skip-Case 'T20 direct handoff with an archive anchor joins the PM group (R5)' "待 DEV 交付（现行父=$p20）"
     }
 
-    # ---- T21: direct handoff WITHOUT an anchor -> the launching session; never the latest archive ----
+    # ---- T21: non-planner unanchored direct handoff -> launching session, warning upgraded to [!] ----
+    # 2026-12-10 R9: the shape is unchanged (parent = initiating session, never
+    # the latest archive root) but the advisory is upgraded from [i] to [!] and
+    # carries the fix (add -TaskJson to join the requirement group).
     $hf21 = Join-Path $Work 'sl-t21-brief.md'
     Write-Utf8NoBom $hf21 "# T21 direct brief`n"
     $r = Do-StartRole @('-Role', 'EVAL', '-Handoff', $hf21, '-SessionLabel', 't21-direct') 'sess-eval21'
     Assert-True ($r.exit -eq 0) 'T21 unanchored direct handoff succeeded' ($r.raw)
     $p21 = Get-LastCreateParent
-    if ($p21 -eq 'sess-eval21' -or ($r.raw -match '挂在发起会话下')) {
+    Assert-True ($p21 -eq 'sess-eval21') 'T21 unanchored direct handoff hangs under the launching session (R4)' "actual=$p21"
+    Assert-True ($p21 -ne 'sess-pm20') 'T21 the latest archive root is NEVER used as a fallback anchor (R7)'
+    Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t20') -eq 'sess-pm20') 'T21 registry untouched by an unanchored direct handoff'
+    if ($r.raw -match '\[!\]\s*会话血统' -and $r.raw -match '-TaskJson') {
         $narration['direct'] = $r.raw
-        Assert-True ($p21 -eq 'sess-eval21') 'T21 unanchored direct handoff hangs under the launching session (R4)' "actual=$p21"
-        Assert-True ($p21 -ne 'sess-pm20') 'T21 the latest archive root is NEVER used as a fallback anchor (R7)'
-        Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t20') -eq 'sess-pm20') 'T21 registry untouched by an unanchored direct handoff'
+        Assert-True ($true) 'T21 non-planner direct advisory upgraded to [!] with the -TaskJson fix (R9/AC-PSG-5)' ($r.raw)
     }
     else {
-        Skip-Case 'T21 unanchored direct handoff hangs under the launching session (R4/R7)' "待 DEV 交付（现行父=$p21）"
+        Skip-Case 'T21 non-planner direct advisory upgraded to [!] with the -TaskJson fix (R9/AC-PSG-5)' '待 DEV 交付（现行提示级别为 [i]，无修法）'
     }
 
     # ---- T22: no DSH_SESSION_ID -> explicit "ungrouped" reason, handoff not blocked ----
@@ -698,12 +774,15 @@ try {
     }
     finally { Remove-Item -LiteralPath (Join-Path $Work 'stub-mode.txt') -Force -ErrorAction SilentlyContinue }
 
-    # ---- T28: -NoArchive WITHOUT -NoLineage -> top-level intake group head ----
+    # ---- T28: -NoArchive WITHOUT -NoLineage, non-planner caller -> top-level intake group head ----
+    # 2026-12-10: the top-level shape is now scoped to callers without planner
+    # evidence (the planner-identified variant is T34 — the intake PM hangs
+    # under the planner there). No roster/lease is seeded here on purpose.
     $regBefore28 = Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw
-    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T28 intake probe') 'sess-planner28'
+    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T28 intake probe') 'sess-caller28'
     Assert-True ($r.exit -eq 0) 'T28 -NoArchive intake succeeded' ($r.raw)
     $last = (Get-CreateCalls)[-1]
-    Assert-True ($null -eq $last.payload.PSObject.Properties['parentSessionId']) 'T28 the intake session is a top-level row (group head)' (($last.payload | ConvertTo-Json -Compress))
+    Assert-True ($null -eq $last.payload.PSObject.Properties['parentSessionId']) 'T28 the non-planner intake session is a top-level row (group head)' (($last.payload | ConvertTo-Json -Compress))
     Assert-True ($r.raw -match '侧栏顶层行' -and $r.raw -match '立项 PM') 'T28 narration names the top-level intake group head' ($r.raw)
     Assert-True ((Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw) -eq $regBefore28) 'T28 creating an intake session registers no root by itself'
 
@@ -727,6 +806,227 @@ try {
     Assert-True ($r.err -match '血统登记' -and $r.err -match 'sl-t29' -and $r.err -match 'sess-pm29') 'T29 the registration is narrated on stderr' ($r.err)
     Assert-True ($r.raw -notmatch '血统登记') 'T29 stdout stays one JSON document (narration never pollutes it)' ($r.raw)
     Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t29') -eq 'sess-pm29') 'T29 the archive-creating session is recorded as the root' ((Get-RegistryRoot (Read-Registry) 'sl-t29'))
+
+    # ============ T30–T41: 2026-12-10 dsh-session-grouping-planner-subgroup (test-first plate) ============
+    # Authored BEFORE the implementation (QA timing 1). Same guard discipline as
+    # T16–T29: while the legacy PM-rooted shape is observed the case SKIPs with
+    # the observed value; once DEV delivers the same command asserts. Planner
+    # evidence is seeded through BOTH the run roster (role=PLANNER) and the
+    # planner lease so the behavioural assertion is independent of which signal
+    # the implementation reads.
+    $script:PsgLanded = $false
+    $script:PsgIntakeLanded = $false
+
+    # ---- T30: planner bridge dispatch (>=2 workers) -> every worker hangs under the PLANNER ----
+    # 2026-12-10 R1 / AC-PSG-1: PM -> PLANNER is the only PM edge; the workers
+    # dispatched by the planner are PLANNER children (not PM children).
+    $arch30 = New-Archive 'sl-t30' '[{"title":"T30","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":[]}]' 'sess-pm30'
+    $tj30 = Join-Path $arch30 'task.json'
+    $r = Do-StartRole @('-Role', 'PLANNER', '-TaskId', '1', '-TaskJson', $tj30) 'sess-pm30'
+    Assert-True ($r.exit -eq 0) 'T30 PM starts PLANNER succeeded' ($r.raw)
+    $p30 = Get-LastCreateParent
+    $planner30 = [string]((Get-CreateCalls)[-1].assigned_sid)
+    Assert-True ($p30 -eq 'sess-pm30') 'T30 PLANNER session is the PM direct child (root edge unchanged)' "actual=$p30"
+    $psgWindowStart = @(Get-CreateCalls).Count
+    if ($planner30 -ne '') {
+        $null = New-RunPlannerFixture -RunId 'deliver-sl-t30' -PlannerSid $planner30
+        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n1') $planner30
+        Assert-True ($r.exit -eq 0) 'T30 planner bridge dispatch #1 succeeded' ($r.raw)
+        $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n2') $planner30
+        Assert-True ($r2.exit -eq 0) 'T30 planner bridge dispatch #2 succeeded' ($r2.raw)
+        $parents30 = @((Get-CreateCalls) | Select-Object -Last 2 | ForEach-Object { [string]$_.payload.parentSessionId })
+        if (@($parents30 | Where-Object { $_ -eq $planner30 }).Count -eq 2) {
+            $script:PsgLanded = $true
+            Assert-True ($true) 'T30 both bridge workers parent to the PLANNER session (R1/AC-PSG-1)' ($parents30 -join ',')
+        }
+        else {
+            Skip-Case 'T30 both bridge workers parent to the PLANNER session (R1/AC-PSG-1)' "待 DEV 交付（现行父=$($parents30 -join ',')，期望 $planner30）"
+        }
+    }
+    else {
+        Skip-Case 'T30 both bridge workers parent to the PLANNER session (R1/AC-PSG-1)' '待 DEV 交付（未能从 create 回显取到规划者会话 id）'
+    }
+    Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t30') -eq 'sess-pm30') 'T30 registry root stays the archive-creating PM (R5)'
+
+    # ---- T31: planner tree-external direct handoff WITH an anchor -> the planner subgroup ----
+    # 2026-12-10 R1: the old split (bridge under PM, direct under planner) is
+    # exactly the asymmetry being removed; both now live under the planner.
+    $hf31 = Join-Path $Work 'sl-t31-brief.md'
+    Write-Utf8NoBom $hf31 "# T31 direct brief`n"
+    if ($planner30 -ne '') {
+        $r = Do-StartRole @('-Role', 'EVAL', '-Handoff', $hf31, '-TaskJson', $tj30) $planner30
+        Assert-True ($r.exit -eq 0) 'T31 planner direct handoff (anchored) succeeded' ($r.raw)
+        $p31 = Get-LastCreateParent
+        if ($p31 -eq $planner30) {
+            Assert-True ($true) 'T31 planner anchored direct handoff joins the planner subgroup (R1/AC-PSG-1)' "parent=$p31"
+        }
+        else {
+            Skip-Case 'T31 planner anchored direct handoff joins the planner subgroup (R1/AC-PSG-1)' "待 DEV 交付（现行父=$p31，期望 $planner30）"
+        }
+    }
+
+    # ---- T32: planner tree-external direct handoff WITHOUT an anchor -> planner, no [!] anomaly ----
+    # 2026-12-10 R1/AC-PSG-5: planner-initiated unanchored direct is a NORMAL
+    # planner-subgroup shape (the initiating session IS the planner), so the
+    # retired [i] "挂在发起会话下" anomaly narration must not appear on it.
+    $hf32 = Join-Path $Work 'sl-t32-brief.md'
+    Write-Utf8NoBom $hf32 "# T32 direct brief`n"
+    if ($planner30 -ne '') {
+        $r = Do-StartRole @('-Role', 'EVAL', '-Handoff', $hf32) $planner30
+        Assert-True ($r.exit -eq 0) 'T32 planner direct handoff (unanchored) succeeded' ($r.raw)
+        $p32 = Get-LastCreateParent
+        if ($p32 -eq $planner30 -and $r.raw -notmatch '挂在发起会话下') {
+            Assert-True ($r.raw -notmatch '\[!\]') 'T32 planner unanchored direct handoff is a normal planner-subgroup row, WITHOUT a [!] anomaly warning (AC-PSG-1/5)' ($r.raw)
+        }
+        else {
+            Skip-Case 'T32 planner unanchored direct handoff is a normal planner-subgroup row (AC-PSG-1/5)' "现行父=$p32，叙述仍为「挂在发起会话下」（待交付）"
+        }
+    }
+
+    # ---- T33: shape audit — the PM's ONLY direct child is the PLANNER row ----
+    # AC-PSG-1: within this fixture window every create after the PLANNER row
+    # (2 workers + 2 direct handoffs) parents to the planner; the PM gained no
+    # second child. This is the mechanical face of the user-visible sidebar.
+    if ($script:PsgLanded -and $planner30 -ne '') {
+        $psgWindow = @((Get-CreateCalls) | Select-Object -Skip $psgWindowStart)
+        $pmChildren = @($psgWindow | Where-Object { [string]$_.payload.parentSessionId -eq 'sess-pm30' })
+        $plannerChildren = @($psgWindow | Where-Object { [string]$_.payload.parentSessionId -eq $planner30 })
+        Assert-True ($pmChildren.Count -eq 0) 'T33 the PM gained NO direct child after the PLANNER row (only PLANNER hangs off PM, AC-PSG-1)' "pm children=$($pmChildren.Count)"
+        Assert-True ($plannerChildren.Count -eq $psgWindow.Count) 'T33 every subsequent session (2 workers + 2 direct) is a PLANNER child (AC-PSG-1)' "planner children=$($plannerChildren.Count)/$($psgWindow.Count)"
+    }
+    else {
+        Skip-Case 'T33 PM direct child = PLANNER only; workers/direct are PLANNER children (AC-PSG-1)' '待 DEV 交付'
+    }
+
+    # ---- T34: planner-first intake — the PM hangs under the planner, next to the workers ----
+    # 2026-12-10 R2 / AC-PSG-2: user talks to the planner; the planner pulls a PM
+    # via -NoArchive. The PM session must parent to the planner (NOT top-level),
+    # and the workers the planner later dispatches are its siblings.
+    $null = New-RunPlannerFixture -RunId 'deliver-prev-34' -PlannerSid 'sess-planner34' -Title 'prev-run'
+    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'planner-first intake probe') 'sess-planner34'
+    Assert-True ($r.exit -eq 0) 'T34 planner pulls PM via -NoArchive succeeded' ($r.raw)
+    $p34 = Get-LastCreateParent
+    $pm34 = [string]((Get-CreateCalls)[-1].assigned_sid)
+    if ($p34 -eq 'sess-planner34') {
+        $script:PsgIntakeLanded = $true
+        Assert-True ($true) 'T34 planner-first: the PM intake session parents to the planner (R2/AC-PSG-2)' "parent=$p34"
+        if ($pm34 -ne '') {
+            $arch34 = New-Archive 'sl-t34' '[{"title":"T34","requirement":"requirements/t1.md","currentOwners":["DEV"],"designDocs":[]}]' $pm34
+            $tj34 = Join-Path $arch34 'task.json'
+            $null = New-RunPlannerFixture -RunId 'deliver-sl-t34' -PlannerSid 'sess-planner34'
+            $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj34, '-GoalTreeRun', 'deliver-sl-t34', '-GoalTreeNode', 'n1') 'sess-planner34'
+            Assert-True ($r.exit -eq 0) 'T34 planner worker dispatch after the archive exists succeeded' ($r.raw)
+            $p34b = Get-LastCreateParent
+            if ($p34b -eq 'sess-planner34') {
+                Assert-True ($true) 'T34 planner-first: the worker is a sibling of the PM under the planner (R2/AC-PSG-2)' "parent=$p34b"
+            }
+            else {
+                Skip-Case 'T34 planner-first: worker and PM are siblings under the planner (R2/AC-PSG-2)' "待 DEV 交付（现行父=$p34b）"
+            }
+            Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t34') -eq $pm34) 'T34 the archive-creating PM is still the recorded requirement root (R5)'
+        }
+    }
+    else {
+        Skip-Case 'T34 planner-first: the PM intake session parents to the planner (R2/AC-PSG-2)' "待 DEV 交付（现行父=$p34，期望 sess-planner34）"
+    }
+
+    # ---- T35: planner absent (no roster, no lease) -> treated as non-planner (requirement root) ----
+    # Requirement boundary: unknown planner falls back to the requirement root
+    # and says so honestly — never guesses a planner and never fails the handoff.
+    $arch35 = New-Archive 'sl-t35' '[{"title":"T35","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":[]}]' 'sess-pm35'
+    $tj35 = Join-Path $arch35 'task.json'
+    $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj35, '-GoalTreeRun', 'sl-run-unknown35', '-GoalTreeNode', 'n1') 'sess-unknown35'
+    Assert-True ($r.exit -eq 0) 'T35 dispatch with no planner evidence never blocks' ($r.raw)
+    Assert-True ((Get-LastCreateParent) -eq 'sess-pm35') 'T35 absent planner = non-planner: grouped under the requirement root (boundary)' (Get-LastCreateParent)
+    Assert-True ($r.raw -match '已归入需求组') 'T35 the requirement-root fallback is narrated honestly (boundary)' ($r.raw)
+
+    # ---- T36: non-planner unanchored direct handoff -> [!] advisory + -TaskJson fix (R9) ----
+    $hf36 = Join-Path $Work 'sl-t36-brief.md'
+    Write-Utf8NoBom $hf36 "# T36 direct brief`n"
+    $r = Do-StartRole @('-Role', 'EVAL', '-Handoff', $hf36) 'sess-eval36'
+    Assert-True ($r.exit -eq 0) 'T36 non-planner unanchored direct handoff succeeded' ($r.raw)
+    $p36 = Get-LastCreateParent
+    Assert-True ($p36 -eq 'sess-eval36') 'T36 non-planner unanchored direct handoff still hangs under the initiator (R9)' "actual=$p36"
+    if ($r.raw -match '\[!\]\s*会话血统' -and $r.raw -match '-TaskJson') {
+        Assert-True ($true) 'T36 the non-planner advisory is [!] level and carries the -TaskJson fix (R9/AC-PSG-5)' ($r.raw)
+    }
+    else {
+        Skip-Case 'T36 the non-planner advisory is [!] level and carries the -TaskJson fix (R9/AC-PSG-5)' '待 DEV 交付（现行提示级别为 [i]，无修法）'
+    }
+
+    # ---- T37: DryRun preview matches the actual create (planner dispatch) ----
+    # AC-PSG-4: the -DryRun three-state preview must reflect the NEW rule and
+    # equal what the real create sends (no "PM root" preview followed by a
+    # planner parent at runtime).
+    if ($planner30 -ne '') {
+        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4', '-DryRun') $planner30
+        if ($r.raw -match ([regex]::Escape("parentSessionId=$planner30"))) {
+            Assert-True ($r.raw -match '规划者') 'T37 DryRun preview names the planner subgroup (AC-PSG-4)' ($r.raw)
+            $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4') $planner30
+            Assert-True ($r.exit -eq 0 -and (Get-LastCreateParent) -eq $planner30) 'T37 DryRun preview and the real create agree on the planner parent (AC-PSG-4)' "actual=$(Get-LastCreateParent)"
+        }
+        else {
+            Skip-Case 'T37 DryRun preview reflects the planner subgroup and matches the real create (AC-PSG-4)' "待 DEV 交付（现行预览父为 PM 根）"
+        }
+    }
+
+    # ---- T38: docs sync — the four surfaces no longer claim the retired PM-flat shape ----
+    # AC-PSG-6. Guarded on the behavioural landing above: docs and behaviour are
+    # one delivery. Old exact sentences are asserted GONE (objective); each
+    # surface must describe the planner subgroup in some wording.
+    if ($script:PsgLanded) {
+        $psgRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+        $startRoleText = Read-Utf8Text (Join-Path $psgRepoRoot 'rdd-engine/scripts/start-role.ps1')
+        $usageMatch = [regex]::Match($startRoleText, '(?s)用法: start-role\.cmd.*?\n"@')
+        $startRoleUsage = if ($usageMatch.Success) { $usageMatch.Value } else { $startRoleText }
+        $surfaces = @{
+            'planner-guide'     = Read-Utf8Text (Join-Path $psgRepoRoot 'rdd-engine/references/planner-guide.md')
+            'planner-scenarios' = Read-Utf8Text (Join-Path $psgRepoRoot 'rdd-engine/references/planner-scenarios.md')
+            'transition-guide'  = Read-Utf8Text (Join-Path $psgRepoRoot 'rdd-engine/references/transition-guide.md')
+            'start-role usage'  = $startRoleUsage
+        }
+        $stalePsg = @(
+            '直接平铺在 PM 下',
+            '本会话保持顶层，后续 worker 直挂 PM 下',
+            '你派发的 worker 直挂 PM 下、本会话保持顶层',
+            '规划者自身保持顶层、不在组内',
+            '同需求全部角色会话一层平铺其下',
+            '显式带 `-TaskJson` / `-TaskId` 的直交归该归档需求组（PM 下）',
+            '默认归需求组：组头 = 创建该归档的 PM 会话'
+        )
+        $psgWording = '规划者子组|挂在规划者|归规划者|规划者会话下|规划者下'
+        foreach ($key in @($surfaces.Keys)) {
+            $hits = @($stalePsg | Where-Object { $surfaces[$key].Contains($_) })
+            Assert-True ($hits.Count -eq 0) "T38 $key no longer claims the retired PM-flat grouping" ($hits -join ' | ')
+            Assert-True ([bool]($surfaces[$key] -match $psgWording)) "T38 $key describes the planner subgroup (AC-PSG-6)"
+        }
+    }
+    else {
+        Skip-Case 'T38 docs sync: four surfaces drop the PM-flat shape and describe the planner subgroup (AC-PSG-6)' '待 DEV/CTO 同批交付'
+    }
+
+    # ---- T39: zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7) ----
+    $psgRepoRoot39 = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $dshDiff = @(& git -C $psgRepoRoot39 -c core.quotepath=false diff --name-only HEAD -- dsh 2>$null)
+    $dshStatus = @(& git -C $psgRepoRoot39 -c core.quotepath=false status --porcelain -- dsh 2>$null)
+    Assert-True (((@($dshDiff) -join '').Trim() -eq '') -and ((@($dshStatus) -join '').Trim() -eq '')) 'T39 zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7)' ("diff=$(@($dshDiff) -join ',') status=$(@($dshStatus) -join ',')")
+
+    # ---- T40: planner-context detection never rewrites the planner identity (read-side only) ----
+    if ($planner30 -ne '') {
+        $runDir40 = Join-Path $Work '.rdd/goal-trees/deliver-sl-t30'
+        $roster40 = (Get-Content -LiteralPath (Join-Path $runDir40 'sessions.json') -Raw -Encoding UTF8) | ConvertFrom-Json
+        $plannerRow40 = @($roster40.sessions | Where-Object { [string]$_.session_id -eq $planner30 })
+        Assert-True ($plannerRow40.Count -eq 1 -and [string]$plannerRow40[0].role -eq 'PLANNER') 'T40 the planner roster row keeps its role after detection (read-side only)' ("rows=$($plannerRow40.Count) role=$([string]$plannerRow40[0].role)")
+        $lease40 = (Get-Content -LiteralPath (Join-Path $runDir40 'planner-lease.json') -Raw -Encoding UTF8) | ConvertFrom-Json
+        Assert-True ([string]$lease40.holder -eq "dsh-$planner30") 'T40 the planner lease holder is unchanged by detection (read-side only)' ([string]$lease40.holder)
+    }
+
+    # ---- T41: existing sessions are never re-parented (R5): registry untouched, no update RPC ----
+    $reg41Before = Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw -Encoding UTF8
+    $allowedPsgMethods = @('agentPreset.list', 'workspace.create', 'session.create', 'session.prompt', 'session.setBadges', 'session.rename')
+    $unexpectedPsgCalls = @(Read-StubCalls | Where-Object { $allowedPsgMethods -notcontains [string]$_.method })
+    Assert-True ($unexpectedPsgCalls.Count -eq 0) 'T41 no re-parent / update RPC is ever issued (existing sessions are never re-grouped, R5)' ("unexpected=$(@($unexpectedPsgCalls | ForEach-Object { $_.method }) -join ',')")
+    Assert-True ((Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw -Encoding UTF8) -eq $reg41Before) 'T41 the requirement-root registry is never rewritten by dispatch (R5)'
 }
 finally {
     Pop-Location

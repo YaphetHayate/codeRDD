@@ -81,12 +81,13 @@
         ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
         "rdd-engine/tests/test-bridge-derive.ps1",
         "rdd-engine/tests/test-decision-ledger.ps1",
-        ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1"
+        ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1",
+        "rdd-engine/tests/test-direct-handoff-registration.ps1"
       ],
-      "activeCount": 181,
+      "activeCount": 207,
       "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-08-design-review-wake-alignment-fix"
+      "lastUpdated": "2026-12-10",
+      "lastChange": "2026-12-10-dsh-session-grouping-planner-subgroup"
     },
     {
       "feature": "auditor-role",

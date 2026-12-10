@@ -29,9 +29,10 @@
                       ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
                       "rdd-engine/tests/test-bridge-derive.ps1",
                       "rdd-engine/tests/test-decision-ledger.ps1",
-                      ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1"
+                      ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1",
+                     "rdd-engine/tests/test-direct-handoff-registration.ps1"
                  ],
-    "lastChange":  "2026-12-08-design-review-wake-alignment-fix",
+    "lastChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
     "cases":  [
                   {
                       "id":  "TC-B01",
@@ -3336,6 +3337,501 @@
                       "DRW3：internal_consistency blocking → 翻 fail + 不落债"
                     ],
                     "expected": "引擎回归套件全绿（含 DR1~DR7 / NR1~NR9 / SG1~SG6 历史用例），wake 收窄链路端到端闭合——单元契约（TC-B173~B179）与全链行为互为交叉印证"
+                  },
+                  {
+                      "id":  "TC-B181",
+                      "title":  "start-role dsh 成功创建会话后输出一行机器可读结果（sessionId/parentSessionId/归组 outcome/归档/标题/指针六项齐备且可直接 ConvertFrom-Json）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:568",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub dsh 端点（preset 齐备）；归档 dhr-a1 已 init；DSH_SESSION_ID = 发起会话",
+                      "steps":  [
+                                    "start-role -Role DEV -TaskId 1 -TaskJson <归档>/task.json -Project <夹具>",
+                                    "逐行扫描 stdout，按语义（而非字段名）解析结果对象"
+                                ],
+                      "expected":  "exit 0；恰一行可被 ConvertFrom-Json 直接解析的对象；sessionId = 本次 session.create 分配 id；parentSessionId 字段存在（值可为空）；outcome ∈ grouped/caller/intake/optout；archive 含 dhr-a1；title = session.rename 钉住值；pointer 含归档路径"
+                  },
+                  {
+                      "id":  "TC-B182",
+                      "title":  "成功路径既有 [+] / [i] 人类可读行全保留（创建/指针/侧栏/血统叙述不删减）",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-6",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:592",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "同 TC-B181 的成功派发一次",
+                      "steps":  [
+                                    "捕获 start-role stdout",
+                                    "断言四类人类可读行仍在场"
+                                ],
+                      "expected":  "stdout 仍含「[+] 已在 dsh 内为 DEV 创建会话（preset: …, sessionId: …）」「[i] 指针消息:」「[i] 新会话已出现在 Web GUI 侧栏」「[i] 会话血统:」；机器可读行为增量而非替换"
+                  },
+                  {
+                      "id":  "TC-B183",
+                      "title":  "复用形态 -ExistingSessionId：结构化结果带复用状态与被复用会话 id，且零 session.create",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:606",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub 端点；归档 dhr-existing 已 init",
+                      "steps":  [
+                                    "start-role -Role QA -ExistingSessionId sess-existing-1",
+                                    "解析结果对象与 stub 调用日志"
+                                ],
+                      "expected":  "exit 0；sessionId = sess-existing-1；带复用/成功状态字段；stub 无新增 session.create；「[+] 已向角色 QA 的既有会话投递指针」保留"
+                  },
+                  {
+                      "id":  "TC-B184",
+                      "title":  "失败路径 preset-missing：结构化状态 + exit≠0，人类可读错误行保留",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:629",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub preset 列表剔除 rdd-dev",
+                      "steps":  [
+                                    "start-role -Role DEV（preset 缺失）",
+                                    "解析结果对象与 stdout"
+                                ],
+                      "expected":  "exit≠0；结果对象带 preset 语义状态；「目标角色 preset 不存在」行仍在"
+                  },
+                  {
+                      "id":  "TC-B185",
+                      "title":  "失败路径 business：结构化状态携带引擎错误码，人类可读错误行保留",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:641",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub 注入 session.create 业务错误 STUB_BUSINESS_FAIL",
+                      "steps":  [
+                                    "start-role -Role DEV",
+                                    "断言状态与错误码"
+                                ],
+                      "expected":  "exit≠0；结果对象为业务失败状态且含 STUB_BUSINESS_FAIL；「dsh 交接失败（业务错误」行仍在"
+                  },
+                  {
+                      "id":  "TC-B186",
+                      "title":  "失败路径 prompt-failed：结构化状态携带已创建会话 id，人类可读错误行保留",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:657",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub 强制下一会话 id = stub-forced-prompt-fail 并令其 session.prompt 失败",
+                      "steps":  [
+                                    "start-role -Role DEV",
+                                    "断言状态与 sessionId"
+                                ],
+                      "expected":  "exit≠0；状态为 prompt 失败类；sessionId = stub-forced-prompt-fail；「会话已创建（stub-forced-prompt-fail）但指针消息发送失败」行仍在"
+                  },
+                  {
+                      "id":  "TC-B187",
+                      "title":  "失败路径 unreachable：结构化状态 + exit≠0，人工回退指引保留",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:670",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "DSH 端点指向已关闭端口（-DshUrl）",
+                      "steps":  [
+                                    "start-role -Role DEV -DshUrl <dead>",
+                                    "断言状态与人类可读行"
+                                ],
+                      "expected":  "exit≠0；状态为 unreachable/连接类；「dsh 服务不可达」行仍在"
+                  },
+                  {
+                      "id":  "TC-B188",
+                      "title":  "边界：Plus 后端无 dsh 会话 id → 结构化结果以「无会话 id」状态输出且不报错",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:683",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "RDD_RUNTIME=app + stub 的 /api/rdd/handoff 返回 conversation_id",
+                      "steps":  [
+                                    "start-role -Role DEV -EmployeeId emp-1 -PlusUrl <stub>",
+                                    "解析结果对象"
+                                ],
+                      "expected":  "exit 0；结果行在场且 sessionId 为空/无会话 id 状态；「[+] 已在 Plus 内为 DEV 开启对话」保留"
+                  },
+                  {
+                      "id":  "TC-B189",
+                      "title":  "派发即登记：规划者持活跃 run 时树外直交（-Handoff 无锚）→ 花名册自动新增 source=direct 条目",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:803",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "真实活跃 run（delivery-bridge promulgate -NoPush）已建；花名册含 planner 行；DSH_SESSION_ID = 该 run 规划者",
+                      "steps":  [
+                                    "start-role -Role DEV -Handoff brief -SessionLabel offtree-fix",
+                                    "读 run 的 sessions.json"
+                                ],
+                      "expected":  "exit 0；花名册新增一行：session_id = 本次新建会话、role=DEV、source=direct、label/title 含 offtree-fix；行数 = planner + 1；零人工 register-session"
+                  },
+                  {
+                      "id":  "TC-B190",
+                      "title":  "派发即登记幂等：同一会话 id 再登记 → 更新行而非堆行",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:817",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "承接 TC-B189 的花名册状态；stub 强制分配同一会话 id",
+                      "steps":  [
+                                    "再次 start-role -Handoff（强制同 id）",
+                                    "对比花名册行数"
+                                ],
+                      "expected":  "花名册行数不变；该行 role 仍为 DEV（按 session_id upsert）"
+                  },
+                  {
+                      "id":  "TC-B191",
+                      "title":  "有锚直交（-Handoff + -TaskJson）同样派发即登记",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:832",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "同一活跃 run；目标角色 QA",
+                      "steps":  [
+                                    "start-role -Role QA -Handoff brief -TaskJson <归档>/task.json",
+                                    "读花名册"
+                                ],
+                      "expected":  "花名册自动出现该会话行且 role=QA"
+                  },
+                  {
+                      "id":  "TC-B192",
+                      "title":  "降级：花名册写失败 → 仅警告不阻断交接（exit 0，指针照常投递）",
+                      "type":  "exception",
+                      "priority":  "P1",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:848",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "将 run 的 sessions.json 置为只读",
+                      "steps":  [
+                                    "start-role -Handoff（规划者上下文）",
+                                    "恢复属性后核对花名册文件"
+                                ],
+                      "expected":  "exit 0；机器可读结果行照常输出；花名册文件未被截断（advisory 语义不变）"
+                  },
+                  {
+                      "id":  "TC-B193",
+                      "title":  "边界：规划者无活跃 run → 不自动登记，输出明示人工 register-session 兜底",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:867",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "无任何活跃 run 的项目；DSH_SESSION_ID 非任何 run 规划者",
+                      "steps":  [
+                                    "start-role -Handoff",
+                                    "扫描 .rdd/goal-trees/*/sessions.json 与 stdout"
+                                ],
+                      "expected":  "exit 0；无任何花名册写入；stdout 出现 register-session 人工补登记指引"
+                  },
+                  {
+                      "id":  "TC-B194",
+                      "title":  "自登记守卫：register-session -SessionId == DSH_SESSION_ID 且工人角色 → 拒绝，错误码明确并指向 start-role 结果中的新会话 id",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-3",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:720",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "活跃 run；DSH_SESSION_ID = 本会话；花名册含本会话 planner 行",
+                      "steps":  [
+                                    "delivery-bridge -Command register-session -SessionId <本会话> -Role DEV -Label self",
+                                    "读 JSON 错误与花名册"
+                                ],
+                      "expected":  "exit≠0；error.code 为自登记专用码（非 MISSING_SESSION_ID/SESSION_ID_INVALID 等既有码）；message 指向 start-role 结果中的新会话 id；PLANNER 行原样"
+                  },
+                  {
+                      "id":  "TC-B195",
+                      "title":  "自登记守卫反向对照：其他会话 id 的直交登记照常成功（不过度拦截）",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-3",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:733",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "活跃 run；DSH_SESSION_ID = 规划者会话",
+                      "steps":  [
+                                    "register-session -SessionId sess-direct-ok -Role DEV -Label legit-direct"
+                                ],
+                      "expected":  "success=true；花名册行 role=DEV、source=direct"
+                  },
+                  {
+                      "id":  "TC-B196",
+                      "title":  "角色覆盖守卫：登记不得把 role=PLANNER 的条目改写成工人角色（错误码明确，提示 -Force）",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:762",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "活跃 run（租约已释放以隔离租约门）；花名册含 planner 行；DSH_SESSION_ID ≠ 该 planner",
+                      "steps":  [
+                                    "register-session -SessionId <planner 行> -Role DEV",
+                                    "读错误与花名册"
+                                ],
+                      "expected":  "exit≠0；error.code 为角色覆盖专用码；message 给出 -Force 出口；PLANNER 行 role 保持 PLANNER"
+                  },
+                  {
+                      "id":  "TC-B197",
+                      "title":  "角色覆盖守卫 -Force：显式 -Force 时允许改写 PLANNER 条目",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:775",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "承接 TC-B196 的夹具状态",
+                      "steps":  [
+                                    "register-session ... -Force",
+                                    "读花名册行"
+                                ],
+                      "expected":  "success=true；该行 role 变为工人角色（显式覆盖生效）"
+                  },
+                  {
+                      "id":  "TC-B198",
+                      "title":  "自动登记同样不得改写 PLANNER 条目（非 -Force 路径）",
+                      "type":  "negative",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:881",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "活跃 run；stub 强制本次会话 id = 花名册 planner 行 id",
+                      "steps":  [
+                                    "start-role -Handoff（规划者上下文，自动登记）",
+                                    "读 planner 行"
+                                ],
+                      "expected":  "planner 行 role 仍为 PLANNER（自动登记不静默改写）"
+                  },
+                  {
+                      "id":  "TC-B199",
+                      "title":  "桥接回写去正则（机制面）：Register-PushedSession 函数体内不再用正则抓人类可读文本中的 sessionId，改为消费 JSON 结果",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:900",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "delivery-bridge.ps1 已含机器可读结果消费形态",
+                      "steps":  [
+                                    "提取 Register-PushedSession 函数体",
+                                    "断言无 sessionId 正则匹配且含 JSON 解析"
+                                ],
+                      "expected":  "函数体内无 sessionId[：:] 类正则；含 ConvertFrom-Json/机器可读结果消费"
+                  },
+                  {
+                      "id":  "TC-B200",
+                      "title":  "桥接回写行为面：dispatch 成功派发后花名册仍按节点落行（去正则不导致回写失效）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:917",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "真实活跃 run（promulgate -NoPush）且存在可派发工人节点；stub dsh 端点",
+                      "steps":  [
+                                    "delivery-bridge -Command dispatch -RunId -NodeId <工人节点>",
+                                    "读花名册"
+                                ],
+                      "expected":  "dispatch success；花名册新增恰一行且 node = 派发节点；session_id 为 stub 分配的会话 id"
+                  },
+                  {
+                      "id":  "TC-B201",
+                      "title":  "文档：planner-guide 直交配方为一步形态，register-session 降为补登记/兜底并说明守卫",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-7",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:957",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                  
+                                       ],
+                      "precondition":  "planner-guide.md 已按本需求更新",
+                      "steps":  [
+                                    "读 planner-guide.md",
+                                    "在 start-role 锚点窗口内核对一步配方标记",
+                                    "核对 register-session 的补登记/兜底定位与守卫说明"
+                                ],
+                      "expected":  "start-role 窗口内同时出现直交语境与「即登记/自动登记/自动落花名册/无需 register-session」；register-session 邻近 400 字符内出现补登记/兜底；守卫语义（自登记拒绝/PLANNER 覆盖）在场"
+                  },
+                  {
+                      "id":  "TC-B202",
+                      "title":  "文档：planner-scenarios 直交配方同步为一步形态并说明补登记/守卫",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-7",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:970",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                  
+                                       ],
+                      "precondition":  "planner-scenarios.md 已按本需求更新",
+                      "steps":  [
+                                    "读 planner-scenarios.md",
+                                    "核对一步配方标记与 register-session 语义"
+                                ],
+                      "expected":  "一步配方标记在场；register-session 邻近出现补登记/兜底或守卫/拒绝语义"
+                  },
+                  {
+                      "id":  "TC-B203",
+                      "title":  "文档：register-session 用法面说明守卫语义（P2）",
+                      "type":  "positive",
+                      "priority":  "P2",
+                      "acceptance":  "AC-7",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:980",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                  
+                                       ],
+                      "precondition":  "delivery-bridge.ps1 用法面已更新",
+                      "steps":  [
+                                    "读用法面文本",
+                                    "在 register-session 邻近核对守卫与 -Force 出口"
+                                ],
+                      "expected":  "register-session 邻近 300 字符内出现补登记/兜底/守卫/自登记/拒绝；且说明 -Force 出口"
+                  },
+                  {
+                      "id":  "TC-B204",
+                      "title":  "适配层出厂自检：两种键名风格的合成结果行六项语义均可解析，纯人类可读行不被误判为 JSON",
+                      "type":  "positive",
+                      "priority":  "P2",
+                      "acceptance":  "AC-1",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:534",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "无（合成文本）",
+                      "steps":  [
+                                    "喂入 camelCase 与「标记前缀+snake_case」两种结果行",
+                                    "喂入纯人类可读行与失败状态行"
+                                ],
+                      "expected":  "sessionId/parentSessionId/outcome/归档/标题/指针六项全部解析成功；纯人类可读行判定为非结果行；preset-missing 状态可解析（防实现落地后适配层假红/假绿）"
+                  },
+                  {
+                      "id":  "TC-B205",
+                      "title":  "门自检：一步配方判定的正反例（旧两步配方与无关句不触发）",
+                      "type":  "positive",
+                      "priority":  "P2",
+                      "acceptance":  "AC-7",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:548",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                  
+                                       ],
+                      "precondition":  "无（合成文本）",
+                      "steps":  [
+                                    "喂入一步配方文本、旧两步配方文本、含「一步/自动登记」的无关文本",
+                                    "喂入邻近/非邻近锚点对"
+                                ],
+                      "expected":  "一步配方文本命中；旧两步配方与无关文本不命中；Test-Near 窗口内命中、窗口外不命中"
+                  },
+                  {
+                      "id":  "TC-B206",
+                      "title":  "夹具自检：stub 端点就绪 + 真实活跃 run 建立 + 花名册 planner 行写入（AC-2 判据的前提）",
+                      "type":  "positive",
+                      "priority":  "P2",
+                      "acceptance":  "AC-2",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:699",
+                      "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "role-handoff"
+                                       ],
+                      "precondition":  "stub raw-TCP 端点；delivery-bridge promulgate -NoPush",
+                      "steps":  [
+                                    "起 stub 并探测 liveness",
+                                    "promulgate 建活跃 run",
+                                    "读 bridge.json 与花名册"
+                                ],
+                      "expected":  "stub 就绪；bridge.json 落盘；花名册含 planner 行（夹具自身可判别，避免用假花名册测假结论）"
                   }
                 ]
 }
