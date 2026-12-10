@@ -98,7 +98,7 @@ explore-store.cmd（写面）：
 
 | 参数 | 必需 | 默认值 | 说明 |
 |------|------|--------|------|
-| `-Command` | 否 | `handoff` | 17 个命令，逐命令说明见下方 Command 表：`next`/`start`/`handoff`/`validate`/`show`/`claim`/`init`/`add-task`/`set-route`/`add-design`/`reject`/`complete`/`reopen`/`deprecate`/`check`/`migrate`/`version` |
+| `-Command` | 否 | `handoff` | 18 个命令，逐命令说明见下方 Command 表：`next`/`start`/`handoff`/`validate`/`show`/`claim`/`init`/`add-task`/`set-route`/`add-design`/`reject`/`complete`/`reopen`/`deprecate`/`check`/`migrate`/`reentry`/`version` |
 | `-Role` | 否 | `DEV` | 目标角色：`PM` / `CTO` / `UX` / `DEV` / `QA` |
 | `-Archive` | 否 | 自动发现 | 归档路径，不传则自动取最新归档 |
 | `-TaskIndex` | 否 | `-1` | 0-based 任务索引，>=0 时只筛选该条任务（"一需求一会话"） |
@@ -121,6 +121,7 @@ explore-store.cmd（写面）：
 | `reject` | 发起驳回（`currentOwners` 改为被驳回方 + 写备注） |
 | `complete` | 标记任务已闭环（`lifecycle=completed`） |
 | `reopen` | 重新激活已闭环任务 |
+| `reentry` | 会话重入上限管理（只读状态视图 / `-RaiseTo` 只增提额 / `-Exempt` 触顶单次豁免；变更必带 `-UserVerdict`，裁决入归档 `decisions.jsonl`） |
 | `deprecate` | 标记任务废弃（`lifecycle=deprecated`） |
 | `check` | 校验 task.json schema、阶段白名单与认领记录；对存量文档侧废弃流转字段（`当前责任人`）漂移仅提示性报告 |
 | `migrate` | 将旧 task.md 转为 task.json |

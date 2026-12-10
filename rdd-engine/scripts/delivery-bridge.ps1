@@ -421,7 +421,8 @@ delivery-bridge.cmd — 交付桥接 CLI（大需求：PM 归档任务集的整�
 用法: delivery-bridge.cmd -Command <命令> -RunId <id> [选项]     （-Usage / -Help 打印本说明）
 
 命令速览（完整签名、四查门禁与裁定触点见 references/planner-guide.md §二 与 planner-scenarios.md）:
-  promulgate   -TaskJson <归档task.json> -PlanFile <f> [-ReviewFile -ConventionsFile -ReviewMode]   （颁布，此后推送全自动）
+  promulgate   -TaskJson <归档task.json> -PlanFile <f> [-ReviewFile -ConventionsFile -ReviewMode] [-Shape wake|legacy]   （颁布，此后推送全自动）
+               （-Shape 缺省 wake；goal-tree start 缺省 legacy——同一树形状开关，两入口默认值不同）
   dispatch     手动补推（常规推送全自动；dispatch-log 落账）
   claim        worker 侧动作（worker 会话第一动作，免租约）——规划者会话代跑被硬拒（PLANNER_CANNOT_CLAIM）
   settle       -NodeId <n>                                              （四查门禁：不合格→reclaim/rollback）

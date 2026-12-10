@@ -29,6 +29,14 @@
 #   tips.cmd -Command supersede -Id <tip-id> -By <ROLE> [-Note <ascii>]
 #   tips.cmd -Command migrate  -By <ROLE> [-Pin "<id>,<id>,..."]
 #
+#   -Command is a ValidateSet-bound enum: unknown values die at PARAMETER
+#   BINDING (exit 1, before any store access — same discipline as
+#   delivery-bridge / goal-tree -Command). Omitting -Command stays a normal
+#   invocation error (MISSING_COMMAND JSON envelope): binding attributes only
+#   run for a value that was actually supplied. The dispatch whitelist at the
+#   bottom mirrors the ValidateSet byte for byte — test-interface-doc-alignment
+#   asserts the two lists stay identical.
+#
 #     add   record one tip (born latent: status=latent, count=1,
 #           collidedBy=[]). The result envelope carries `candidates` —
 #           near-duplicate entries recalled from the store by the shared
@@ -114,6 +122,7 @@
 
 [CmdletBinding()]
 param(
+    [ValidateSet("add", "list", "target", "collide", "pin", "unpin", "supersede", "migrate")]
     [string]$Command,
     [string]$By,
     [string]$Title,
@@ -880,6 +889,9 @@ function Invoke-ListTips {
 # === Dispatch ===
 
 try {
+    # Mirrors the -Command ValidateSet above (binding has already rejected
+    # unknown values); kept as the fail-loud dispatch defense so a value that
+    # somehow bypasses binding never falls through to a silent default.
     $validCommands = @("add", "list", "target", "collide", "pin", "unpin", "supersede", "migrate")
     if ([string]::IsNullOrWhiteSpace($Command)) {
         Write-ErrorResult "MISSING_COMMAND" "-Command is required. Valid values: add, list, target, collide, pin, unpin, supersede, migrate" 1

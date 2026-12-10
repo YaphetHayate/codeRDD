@@ -211,8 +211,12 @@ try {
     # ---------- S8: command-level errors ----------
     $r = Invoke-Tips @()
     Assert-True ($r.exit -eq 1 -and $r.json.error.code -eq 'MISSING_COMMAND') 'S8 no -Command -> MISSING_COMMAND' ("exit=$($r.exit) raw=$($r.raw)")
+    # engine-interface-docs-alignment: -Command is ValidateSet-bound, so an
+    # unknown value dies at PARAMETER BINDING (exit 1, stderr names the set) —
+    # before any store access, no JSON envelope. Omitting -Command keeps the
+    # MISSING_COMMAND envelope (binding attrs only run on a supplied value).
     $r = Invoke-Tips @('-Command', 'bogus')
-    Assert-True ($r.exit -eq 1 -and $r.json.error.code -eq 'INVALID_COMMAND') 'S8 unknown -Command -> INVALID_COMMAND' ("exit=$($r.exit) raw=$($r.raw)")
+    Assert-True ($r.exit -eq 1 -and $r.raw -match 'does not belong to the set' -and $null -eq $r.json) 'S8 unknown -Command -> rejected at parameter binding (ValidateSet)' ("exit=$($r.exit) raw=$($r.raw)")
 
     # ---------- S9: half-broken store fails loud (edge cases) ----------
     $corruptName = '99999999T999999Z-DEV-deadbeef.json'

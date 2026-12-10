@@ -194,12 +194,14 @@ goal-tree.cmd — 树管理面 CLI（仅规划者会话；worker 消费面是 go
 用法: goal-tree.cmd -Command <命令> -RunId <id> [选项]     （-Usage / -Help 打印本说明）
 
 命令速览（完整签名、参数字典与前置门见 references/planner-guide.md §二 命令面板）:
-  start        -Goal <目标> [-Title <标题>] -RefRoots <引用根,…> [-GoalRoot -GoalFile <f>] [-MaxRounds/-NodeWidth/-MaxNodes -CreatedBy]
+  start        -Goal <目标> [-Title <标题>] -RefRoots <引用根,…> [-GoalRoot -GoalFile <f>] [-Shape legacy|wake] [-MaxRounds/-NodeWidth/-MaxNodes -CreatedBy]
+               （-Shape 缺省 legacy；桥接 promulgate 缺省 wake——同一树形状开关，两入口默认值不同）
   graft        -Parent <n> (-TasksFile <f> | -Task <文本> -Title <t>) [-DependsOn n,n]
   dispatch     -NodeId <pending节点> -Role <PM|CTO|UX|DEV|QA|EVAL|PSE|AUDITOR> [-ReuseFrom <nodeId>] [-SessionLabel -EmployeeId -DryRun]
                （-ReuseFrom <节点>：指针投进该节点边车绑定的存活会话——跨节点上下文续用/断链重推；死会话/未知活性一律拒）
   settle       -NodeId <n> -Verdict <useful|useless> [-Evidence]
   redo         -NodeId <n> -Worker <角色小写> -FailureRef <失败清单文件>   （打回原持有者原地重做）
+  reset        -NodeId <n>                                              （无持有者重置回 pending：wake 模型 rollback 原语，不删节点）
   prune        -NodeId <n> [-Reason]                                        （级联剪枝）
   deps         -DepAction add|remove|list -NodeId <n> -On <m> [-UserVerdict <用户裁决原文>]
                （add/remove 走 DAG 校验 + deps-log 审计；remove 命中 promulgate 落账的裁定边
@@ -213,8 +215,8 @@ goal-tree.cmd — 树管理面 CLI（仅规划者会话；worker 消费面是 go
                  用户给原话后 sign 落签；签字绑定签署时刻的验收/任务/阶段/节点内容，变了即失效）
   conclude     -Outcome <achieved|budget_exhausted|space_exhausted> [-Summary]   （必须有有效签字）
   budget       -SetMaxRounds/-SetNodeWidth/-SetMaxNodes <n> -UserVerdict <用户裁决原文>   （只增不减；人工审批硬门）
-budget       -SetWakeMax/-SetWakeTotalMax/-SetReuseMax <n> -UserVerdict <用户裁决原文>   （唤醒/会话复用上限，只增不减；人工审批硬门）
-rotate       -NodeId <n> -Reason <轮换原因>   （段满轮换：切新段+新同角色会话承接；总量触顶时拒）
+               -SetWakeMax/-SetWakeTotalMax/-SetReuseMax <n> -UserVerdict <用户裁决原文>   （唤醒/会话复用上限，只增不减；人工审批硬门）
+  rotate       -NodeId <n> -Reason <轮换原因>   （段满轮换：切新段+新同角色会话承接；总量触顶时拒）
 worker 侧: goal-tree-leaf.cmd -Command next|claim|report ...
 "@ 
 }

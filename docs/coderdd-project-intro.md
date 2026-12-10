@@ -108,7 +108,7 @@ rdd-engine 是整套工作流的基础设施层，提供七类能力：
 
   硬不变量 `currentOwners ⊆ PhaseRoles[phase]`——`["UX","DEV"]` 这类跨阶段中间态**无法经任何流转命令达成**（报 `PHASE_OWNER_MISMATCH`）。`phase` 是显式存储字段、不从责任人反推；"生死（lifecycle）与推进（phase）正交"。
 - 单一真源 `task.json`：`currentOwners`（阶段白名单内的责任人数组）、`phase`、`designDocs[{path,status}]`、`currentWorker`（认领记录）、`lifecycle`（active / completed / deprecated）。
-- `rdd-flow` 提供 17 个命令：`next`（有哪些角色有待办）/ `start` / `handoff`（生成**最小交接包**）/ `claim`（认领锁，同角色重复认领返回冲突而非报错，由用户裁决 `-Force` 抢占）/ `set-route`（**唯一流转路径**，整组替换责任人）/ `reject`（驳回回流）/ `complete` / `reopen` / `deprecate` / `check` / `migrate` 等；角色**禁止直接编辑 task.json**（手写易 schema 漂移，且绕过写入门）。
+- `rdd-flow` 提供 18 个命令：`next`（有哪些角色有待办）/ `start` / `handoff`（生成**最小交接包**）/ `claim`（认领锁，同角色重复认领返回冲突而非报错，由用户裁决 `-Force` 抢占）/ `set-route`（**唯一流转路径**，整组替换责任人）/ `reject`（驳回回流）/ `complete` / `reopen` / `deprecate` / `check` / `migrate` / `reentry`（会话重入上限管理）等；角色**禁止直接编辑 task.json**（手写易 schema 漂移，且绕过写入门）。
 - **交接即裁剪**：交接包只带下游必需的最小文档集合（需求摘要 / 设计摘要 / 阶段 / 工作模式 / **忽略项 ignored**），并明确六条读取纪律——只读 packet 列出的文档、不扫描整个归档、不读 ignored、代码探索从 `involvedFiles` 起步。上游长对话不随行，配合"阶段切换必开新会话"的硬约束，从机制上杜绝上游上下文污染下游。
 - **上下文预算被机械约束**：树内回调 summary ≤600 字符（超限 `SUMMARY_TOO_LONG` 拒收）、worker 最终消息 ≤10 行、完整调查过程必须落文件并由 `full_report` 指针引用（**pull 模型**：规划者默认只读 summary 层，verdict 冲突才按指针拉全文）；`node.task` 禁止复述上游发现，只引用账本条目。长文本一律走文件通道，不进消息。
 - **平台入口的防编码损伤设计**：`-TasksFile` / `-CallbackFile` / `-GoalFile` / `-TaskBriefFile` / 派发工单全部走文件通道（参数经 cmd 重解析对中文有静默损坏风险），中文内容只在文件里出现。

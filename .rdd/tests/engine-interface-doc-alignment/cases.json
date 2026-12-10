@@ -1,0 +1,180 @@
+{
+  "feature": "engine-interface-doc-alignment",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/SKILL.md",
+    "rdd-engine/references/capability-manifest.md",
+    "rdd-engine/scripts/rdd-flow.ps1",
+    "rdd-engine/scripts/goal-tree.ps1",
+    "rdd-engine/scripts/delivery-bridge.ps1",
+    "rdd-engine/scripts/tips.ps1",
+    "docs/coderdd-project-intro.md"
+  ],
+  "testCode": [
+    ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1",
+    "rdd-engine/tests/test-interface-doc-alignment.ps1",
+    "rdd-engine/tests/test-tips.ps1"
+  ],
+  "lastChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "SKILL.md rdd-flow 命令清单与 ValidateSet 一致（18，含 reentry）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:105",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "rdd-engine 工作区包含本次变更",
+      "steps": [
+        "解析 rdd-engine/scripts/rdd-flow.ps1 的 -Command ValidateSet",
+        "解析 SKILL.md 的 `-Command` 参数行与 Command 表",
+        "逐集合比对（排序去重后 Compare-Object 为空）"
+      ],
+      "expected": "三处命令集合完全一致，计数 18，且含 reentry"
+    },
+    {
+      "id": "TC-002",
+      "title": "SKILL.md 与 ValidateSet 漂移时对账测试变红",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-1",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:175",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "最小引擎树复制到临时目录，避免改动真实文档",
+      "steps": [
+        "复制 SKILL.md/scripts/tests 到临时引擎根",
+        "从未漂移副本跑 DEV 对账测试（对照）",
+        "从副本 SKILL.md 删除 reentry 命令行后重跑"
+      ],
+      "expected": "对照 exit 0；删行后 exit 1 且输出含 FAIL"
+    },
+    {
+      "id": "TC-003",
+      "title": "capability-manifest goal-tree 命令集与 ValidateSet 一致（16，含 rotate/signoff）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:116",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "capability-manifest 的 goal-tree 条目含「命令集（N 个）」",
+      "steps": [
+        "解析 goal-tree.ps1 的 -Command ValidateSet",
+        "解析 manifest goal-tree 条目命令集与声明数",
+        "比对并检查 rotate/signoff 在场"
+      ],
+      "expected": "声明数 16 与集合一致，含 rotate 与 signoff"
+    },
+    {
+      "id": "TC-004",
+      "title": "manifest goal-tree 命令集漂移时对账测试变红",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:175",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "最小引擎树复制到临时目录",
+      "steps": [
+        "从副本 manifest 的 goal-tree 命令集删除 rotate",
+        "跑 DEV 对账测试"
+      ],
+      "expected": "exit 1 且输出含 FAIL（集合差集非空）"
+    },
+    {
+      "id": "TC-005",
+      "title": "tips -Command 非法值参数绑定期拒绝，缺省仍 MISSING_COMMAND，合法值正常",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-3",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:140",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "RDD_PROJECT_ROOT 指向隔离的临时目录",
+      "steps": [
+        "tips.cmd -Command __no_such_command__",
+        "tips.cmd（省略 -Command）",
+        "tips.cmd -Command list"
+      ],
+      "expected": "非法值 exit 1 且 stderr 含 does not belong to the set、无 JSON 信封；缺省 exit 1 且 JSON error.code=MISSING_COMMAND；list exit 0 且 success=true"
+    },
+    {
+      "id": "TC-006",
+      "title": "-Shape 默认差异（bridge=wake / goal-tree=legacy）在两处用法面明示",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-4",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:165",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "两脚本的 -Shape 参数与 Show-UsageFace 用法面可读",
+      "steps": [
+        "解析两脚本 -Shape 默认值",
+        "检查两处用法面含互指文案"
+      ],
+      "expected": "代码默认值分别为 wake / legacy，且两处用法面均写明默认差异"
+    },
+    {
+      "id": "TC-007",
+      "title": "delivery-bridge 命令集（19）与 manifest 一致，机械对账覆盖三脚本",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:129",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "manifest delivery-bridge 条目含「命令集（19 个）」",
+      "steps": [
+        "解析 delivery-bridge.ps1 ValidateSet 与 manifest 命令集",
+        "比对集合与声明数",
+        "确认对账测试 T1/T2/T3 覆盖 rdd-flow/goal-tree/delivery-bridge"
+      ],
+      "expected": "19 个命令逐集合一致，三脚本均在机械对账范围"
+    },
+    {
+      "id": "TC-008",
+      "title": "manifest delivery-bridge 命令集漂移时对账测试变红",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:175",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "最小引擎树复制到临时目录",
+      "steps": [
+        "从副本 manifest 的 delivery-bridge 命令集删除 signoff",
+        "跑 DEV 对账测试"
+      ],
+      "expected": "exit 1 且输出含 FAIL"
+    },
+    {
+      "id": "TC-009",
+      "title": "本次变更在 delivery-bridge/goal-tree 只落用法面文本，不改命令语义",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-5",
+      "codeRef": ".rdd/tests/engine-interface-doc-alignment/qa-verify.ps1:242",
+      "sourceChange": "2026-12-10-dsh-session-grouping-planner-subgroup",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "git diff 可定位两文件的新增行",
+      "steps": [
+        "解析 git diff -U0 新增行号",
+        "定位 Show-UsageFace here-string 区间",
+        "断言新增行全部落在区间内且无函数/参数定义"
+      ],
+      "expected": "两脚本新增行 100% 落在用法面，无函数体改动"
+    }
+  ]
+}
