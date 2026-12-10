@@ -614,6 +614,23 @@
       "deprecatedCount": 0,
       "lastUpdated": "2026-12-08",
       "lastChange": "2026-12-07-ux-design-skill-injection"
+    },
+    {
+      "feature": "skills-package-integrity",
+      "relatedCode": [
+        "scripts/build-skills-package.mjs",
+        "scripts/install-rdd-skills.ps1",
+        "rdd-cto/references/design-guide.md",
+        "rdd-cto/design-template.md",
+        "dsh/presets/dsh-agent-presets.patch.yml"
+      ],
+      "testCode": [
+        ".rdd/tests/skills-package-integrity/skills-package-integrity-qa-verify.ps1"
+      ],
+      "activeCount": 10,
+      "deprecatedCount": 0,
+      "lastUpdated": "2026-12-10",
+      "lastChange": "2026-12-10-skills-package-missing-files"
     }
   ]
 }
