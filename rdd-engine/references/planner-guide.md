@@ -17,7 +17,7 @@
 | **简单问答** | 问知识/状态/解释，无改动意图 | **直接回复**，不建树不派发 |
 | **简单需求** | 单点小改动，单角色可完成、无需立项（一处 bugfix / 小调整），没有树的场景不成立，根节点的构建必须有PM参与 | **轻量委托**：至多一次 `dispatch -Role DEV`（1 节点最小树，建/收即拆）或树外直交（写 brief → `start-role -DryRun` 验指针 → 实发 `-Handoff` → `register-session` 登记；**本会话有活跃树时树外直交优先**——避免起抢条带的 run）——**规划者永不亲手实现**（职责单一，见硬约束 13）；完成后照常汇报，不建大树 |
 | **结构化工作** | 模块改造 / 治理 / 演进（多节点多轮），或排查 / 清理 / 批量运维——超出单点小改、值得留痕 | **路由拒绝先判**（见下方「路由拒绝」）→ **先经 PM 锚定再建树**：先 `start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief>` 拉 PM 完整归档（含 requirements + 整体验收判据 + task.json；桥接链不启动）→ PM 归档回调回本会话 → 以归档为锚 `goal-tree start -GoalRoot -GoalFile <归档>/requirements/overview.md` 建通用树（task.json 落盘作对齐产物）。**这是你的默认驱动形态，但前提是 PM 锚定（§一 PM 锚定前提）——无 PM 锚时不建**。豁免：1 节点最小树 / 树外直交 / 立项档 / derive / legacy resume |
-| **立项开发** | 需要需求审查/多角色/多阶段交付（新功能、任务集、跨模块改动） | **拉 PM 走需求审批流程**：把需求原文**逐字写入 brief 文件**，`start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief 文件> -DryRun` 验指针后实发（`-NoArchive` 显式声明新需求：指针以 brief 为唯一锚，**绝不落「最新归档」兜底**——有旧归档在场也不会把 PM 指向上一条无关需求；**原文透传**，不加工——见 §三 输入引导；**CJK 必走文件通道**，`-TaskBrief` 参数经 cmd 重解析有静默损坏风险，仅留 ASCII 短语）→ PM 需求审查 + 归档 task.json（dsh 下立项指针自动携带**【立项回调协议】**：PM 归档后把接管指针经 `-ExistingSessionId` 投回**本会话**，由本会话做**路由裁定**——裁定为自接管则按 next 信号接续 `promulgate`；裁定为结构化档（模块/运维）则按 §一 PM 锚定前提以归档为锚 `goal-tree start -GoalRoot -GoalFile <归档>/requirements/overview.md`（桥接链**不**启动）；裁定为异关注点则走 §一 路由拒绝块；裁定为平级规划者承接则在显式许可下经 `start-role.cmd -Role PLANNER -TaskJson <新归档> -NoLineage` 代开，**`-NoLineage` 已落地**——代开规划者会话为侧栏顶层行，不并入本会话打包组）→ `rdd-flow next` 报 `longTask.triggered=true` → 你以 `promulgate -TaskJson` 接管建桥接树（审查门见 scenarios §需求审查门）。**dsh 侧栏归属**：立项 PM 会话为**顶层组头**（归档创建时经 `rdd-flow init` 登记为该需求的需求根），此后你派发的桥接 worker / PLANNER 接管 / 4 步角色会话都**直接平铺在 PM 下**；你自己保持顶层、不在该组内 |
+| **立项开发** | 需要需求审查/多角色/多阶段交付（新功能、任务集、跨模块改动） | **拉 PM 走需求审批流程**：把需求原文**逐字写入 brief 文件**，`start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief 文件> -DryRun` 验指针后实发（`-NoArchive` 显式声明新需求：指针以 brief 为唯一锚，**绝不落「最新归档」兜底**——有旧归档在场也不会把 PM 指向上一条无关需求；**原文透传**，不加工——见 §三 输入引导；**CJK 必走文件通道**，`-TaskBrief` 参数经 cmd 重解析有静默损坏风险，仅留 ASCII 短语）→ PM 需求审查 + 归档 task.json（dsh 下立项指针自动携带**【立项回调协议】**：PM 归档后把接管指针经 `-ExistingSessionId` 投回**本会话**，由本会话做**路由裁定**——裁定为自接管则按 next 信号接续 `promulgate`；裁定为结构化档（模块/运维）则按 §一 PM 锚定前提以归档为锚 `goal-tree start -GoalRoot -GoalFile <归档>/requirements/overview.md`（桥接链**不**启动）；裁定为异关注点则走 §一 路由拒绝块；裁定为平级规划者承接则在显式许可下经 `start-role.cmd -Role PLANNER -TaskJson <新归档> -NoLineage` 代开，**`-NoLineage` 已落地**——代开规划者会话为侧栏顶层行，不并入本会话打包组）→ `rdd-flow next` 报 `longTask.triggered=true` → 你以 `promulgate -TaskJson` 接管建桥接树（审查门见 scenarios §需求审查门）。**dsh 侧栏归属**：你（规划者）派发的会话——桥接 worker / 树外直交 / 规划者先行立项的 PM——一律挂在**规划者子组**（你的会话）下：PM 组展开只见规划者一行，点开规划者才看到全部工人，折叠规划者即整体收起而不隐藏规划者自身；规划者先行立项时归档记录根 = 规划者会话（PM 与后续工人并列挂在你下面）。 |
 
 > 分诊错误的自纠：已建的树发现是简单需求 → 尽快 settle/conclude 收口，不为小活养大树；反之轻量委托的简单需求发现要扩边界（跨模块/多角色/需验收体系）→ 停止单点处理，转 PM 立项，不在无归档的树上模拟交付链。
 
@@ -27,9 +27,9 @@
 
 **豁免（唯一）**：**非需求的简单问答**——无改动意图、不产生交付物的知识 / 状态 / 解释类问答——**直接回复**，不起 PM 会话（为纯问答拉一个会话产 requirements + task.json 没有意义）。判据从严：输入只要含任何改动意图、或可能落交付物，即不在豁免内。
 
-**强制（其余全部输入）**：不自行分诊、不建树、不派发。先把用户原文**逐字写入 brief 文件**，`start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief 文件> -DryRun` 验指针后实发（`-NoArchive` = brief 为唯一锚，不落「最新归档」兜底；CJK 必走文件通道）。PM 按自身复杂度判定走快速通道或标准流程，产 requirements + 整体验收判据 + task.json。**dsh 侧栏**：该立项 PM 会话建为顶层组头，归档创建时（PM 内 `rdd-flow init`）登记为该需求的需求根——本会话保持顶层，后续 worker 直挂 PM 下。
+**强制（其余全部输入）**：不自行分诊、不建树、不派发。先把用户原文**逐字写入 brief 文件**，`start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief 文件> -DryRun` 验指针后实发（`-NoArchive` = brief 为唯一锚，不落「最新归档」兜底；CJK 必走文件通道）。PM 按自身复杂度判定走快速通道或标准流程，产 requirements + 整体验收判据 + task.json。**dsh 侧栏**：该立项 PM 会话挂**规划者子组**（本会话）——与后续 worker 并列，PM 组下只剩规划者一行；归档创建时（PM 内 `rdd-flow init`）登记需求根 = 规划者会话（规划者先行立项）。
 
-**裁定**：PM 归档后把接管指针经 `-ExistingSessionId` 投回**本会话**（dsh 下自动携带【立项回调协议】），由本会话做 **4 类路由裁定**——自接管（立项档）→ `promulgate -TaskJson … -ReviewMode subagent` 建桥接树；结构化档（模块 / 运维）→ 按下方「PM 锚定前提」建通用树（桥接链不启动）；异关注点 → 下方「路由拒绝」；平级规划者代开 → 显式许可下 `-Role PLANNER -TaskJson <新归档> -NoLineage`（**已落地**：代开会话为侧栏顶层行，不并入本会话打包组）。**dsh 侧栏**：立项 PM 为顶层组头（归档创建时登记需求根），你派发的 worker 直挂 PM 下、本会话保持顶层；分组叙述三态（已归入需求组 / 挂在发起会话下 / 本次会话未分组：`<原因>`）以 create 回显为准，与侧栏一致。
+**裁定**：PM 归档后把接管指针经 `-ExistingSessionId` 投回**本会话**（dsh 下自动携带【立项回调协议】），由本会话做 **4 类路由裁定**——自接管（立项档）→ `promulgate -TaskJson … -ReviewMode subagent` 建桥接树；结构化档（模块 / 运维）→ 按下方「PM 锚定前提」建通用树（桥接链不启动）；异关注点 → 下方「路由拒绝」；平级规划者代开 → 显式许可下 `-Role PLANNER -TaskJson <新归档> -NoLineage`（**已落地**：代开会话为侧栏顶层行，不并入本会话打包组）。**dsh 侧栏**：立项 PM 与后续 worker 都是**规划者子组**里并列的一行（规划者先行时归档记录根 = 规划者会话）；分组叙述四态（已归入需求组 / 已归入规划者子组 / 挂在发起会话下 / 本次会话未分组：`<原因>`）以 create 回显为准，与侧栏一致。
 
 **理由**：首轮输入天然模糊，「看起来简单」的错分诊代价最高——连表述为"简单需求"的输入都可能实际要扩边界，方向错了只能整体重来；PM 对齐是廉价的一次性澄清，也是后续多轮生长的共同参照面（下方「PM 锚定前提」）。豁免只给纯问答，因为那里没有"方向"可错。
 
@@ -48,7 +48,7 @@
 
 **豁免**（PM 锚已天然满足或无锚定需求）：
 - **简单需求 1 节点最小树**（`建/收即拆`，不真"生长"）：不要求 PM 锚。
-- **树外直交**（不建树）：不要求 PM 锚。**dsh 侧栏归属**：显式带 `-TaskJson` / `-TaskId` 的直交归该归档需求组（PM 下）；无锚直交挂**发起会话**下（绝不兜底锚进无关归档）；分不了组时 `start-role` 当场输出「本次会话未分组：<原因>」且不阻断交接。
+- **树外直交**（不建树）：不要求 PM 锚。**dsh 侧栏归属**：你（规划者）发起的直交一律挂**规划者会话下**（有锚/无锚都在规划者子组，不出现警告）；非规划者的直交显式带 `-TaskJson` / `-TaskId` 才归该归档需求组（组头 = 创建归档的 PM 会话），无锚直交挂**发起会话**下并以 `[!]` 附修法（绝不兜底锚进无关归档）；分不了组时 `start-role` 当场输出「本次会话未分组：<原因>」且不阻断交接。
 - **立项档 / 桥接链**（PM 已在 REQ 介入）：天然满足。
 - **`derive` 中途派生**（PM 起草新需求并入册）：天然满足。
 - **legacy run resume**（历史归档已有 PM 锚）：天然满足。

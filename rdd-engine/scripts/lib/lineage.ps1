@@ -12,6 +12,11 @@
 #     init 调用；start-role 永不写根。
 #   - -NoArchive -NoLineage 的立项 PM 记入独立 sidecar
 #     `.rdd/lineage-optout.json`（保证 `lineage.json` 字节不变是既有契约）。
+#   - 规划者先行立项（PLANNER 代开 PM）：start-role 在 session.create 成功后把
+#     「<新建 PM 会话 id> -> 规划者会话 id」写入独立 sidecar
+#     `.rdd/lineage-intake.json`；该 PM 会话内 `rdd-flow init` 命中时**需求根 =
+#     规划者会话**（侧栏折叠中心），PM 与后续工人并列挂在它下面。优先级：
+#     no-env → optout → 存量已登记不回修 → intake-origin 命中 → 本会话。
 #   - 全部 fail-soft：读写失败只警告（显示层状态，machine-local、gitignored），
 #     绝不阻断 init 或交接（与标题/徽章同策略）。
 #
@@ -31,6 +36,15 @@ function Get-LineageOptOutPath {
     # fact into lineage.json would break its byte-identity contracts.
     param([string]$RepoRoot)
     return (Join-Path $RepoRoot ".rdd\lineage-optout.json")
+}
+
+function Get-LineageIntakePath {
+    # Separate sidecar (never lineage.json): planner-first intake origin —
+    # "<created PM session id>" -> the planner session that pulled it. Written
+    # by start-role after session.create, consumed by `rdd-flow init` so the
+    # requirement root follows the PLANNER (the sidebar collapse centre).
+    param([string]$RepoRoot)
+    return (Join-Path $RepoRoot ".rdd\lineage-intake.json")
 }
 
 function Read-LineageRegistry {
@@ -145,6 +159,65 @@ function Add-LineageOptOut {
     return @{ ok = $true; error = "" }
 }
 
+function Read-LineageIntakeMap {
+    # Read the intake-origin sidecar once (null when absent / unparsable —
+    # fail-soft display-layer read; a corrupt file simply reads as no origin).
+    param([string]$RepoRoot)
+    $path = Get-LineageIntakePath -RepoRoot $RepoRoot
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    try { return (Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    catch { return $null }
+}
+
+function Get-LineageIntakeOrigin {
+    # The planner session that launched this PM intake ("" when unknown).
+    param([string]$SessionId, [string]$RepoRoot)
+    if ([string]::IsNullOrWhiteSpace($SessionId)) { return "" }
+    $map = Read-LineageIntakeMap -RepoRoot $RepoRoot
+    if ($null -eq $map) { return "" }
+    $entry = $map.PSObject.Properties[$SessionId]
+    if ($null -eq $entry) { return "" }
+    $planner = [string]$entry.Value.plannerSessionId
+    if ([string]::IsNullOrWhiteSpace($planner)) { return "" }
+    return $planner
+}
+
+function Add-LineageIntakeOrigin {
+    # Record "this PM intake was launched BY that planner session". Keyed by
+    # the CREATED PM session id (the create echo), not by the launching shell:
+    # the initiating fact stands even when the carrier drops the parent link.
+    # Sidecar write, fail-soft.
+    param([string]$SessionId, [string]$PlannerSessionId, [string]$RepoRoot, [string]$RecordedBy = "start-role -NoArchive")
+    if ([string]::IsNullOrWhiteSpace($SessionId) -or [string]::IsNullOrWhiteSpace($PlannerSessionId)) { return @{ ok = $false; error = "" } }
+    $path = Get-LineageIntakePath -RepoRoot $RepoRoot
+    $map = New-Object System.Management.Automation.PSObject
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        try {
+            $existing = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $existing) { $map = $existing }
+        }
+        catch { }
+    }
+    $entry = @{
+        plannerSessionId = $PlannerSessionId
+        at               = (Get-Date).ToUniversalTime().ToString("o")
+        by               = $RecordedBy
+    }
+    $map | Add-Member -NotePropertyName $SessionId -NotePropertyValue $entry -Force
+    try {
+        $dir = Split-Path -Parent $path
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        $json = ([pscustomobject]$map) | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText($path, ($json + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    }
+    catch {
+        return @{ ok = $false; error = $_.Exception.Message }
+    }
+    return @{ ok = $true; error = "" }
+}
+
 function Write-LineageNotice {
     # Registration narration goes to STDERR: rdd-flow's stdout is the
     # machine-parseable JSON result (this CLI's whole output model), and a child
@@ -157,9 +230,12 @@ function Write-LineageNotice {
 
 function Register-LineageRootFromEnv {
     # rdd-flow init hook (the ONLY writer): the dsh session creating the archive
-    # is that requirement's group head. Order of precedence: no env (non-dsh
-    # archive, silent) -> opt-out session (skip + narrate) -> already recorded
-    # (R10, narrate) -> record. Any failure warns and never blocks init.
+    # is that requirement's group head — UNLESS it is a planner-pulled intake
+    # (the intake-origin sidecar names the planner session, which then becomes
+    # the root). Order of precedence: no env (non-dsh archive, silent) -> opt-out
+    # session (skip + narrate) -> already recorded (R10, narrate) -> intake
+    # origin (planner-first, narrate) -> record this session. Any failure warns
+    # and never blocks init.
     # Returns @{ registered = <bool>; state = no-env|optout|existing|failed|recorded }.
     param([string]$ArchiveName, [string]$RepoRoot)
     $sid = [string]$env:DSH_SESSION_ID
@@ -179,12 +255,28 @@ function Register-LineageRootFromEnv {
             return @{ registered = $false; state = "existing" }
         }
     }
-    $write = Write-LineageRoot -ArchiveName $ArchiveName -SessionId $sid -RepoRoot $RepoRoot -RecordedBy "rdd-flow init"
+    # planner-first intake: the PM session was pulled BY a planner session, so
+    # the sidebar collapse centre (and the recorded root) is the PLANNER — the
+    # PM and every later worker hang under it side by side (same shape as the
+    # PM-first flow, where the planner row is the PM's only child).
+    $intakeOrigin = Get-LineageIntakeOrigin -SessionId $sid -RepoRoot $RepoRoot
+    $rootSessionId = $sid
+    $rootRecordedBy = "rdd-flow init"
+    if (-not [string]::IsNullOrWhiteSpace($intakeOrigin)) {
+        $rootSessionId = $intakeOrigin
+        $rootRecordedBy = "rdd-flow init (planner-first intake)"
+    }
+    $write = Write-LineageRoot -ArchiveName $ArchiveName -SessionId $rootSessionId -RepoRoot $RepoRoot -RecordedBy $rootRecordedBy
     if ($write.error) {
         Write-LineageNotice "[!] 血统登记失败（$($write.error)）——归档与路由不受影响，后续交接按未分组如实报告"
         return @{ registered = $false; state = "failed" }
     }
     if (-not $write.written) { return @{ registered = $false; state = "existing" } }
-    Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 的需求根 = 本会话 $sid（该需求后续角色会话平铺在它下面）"
-    return @{ registered = $true; state = "recorded"; rootSessionId = $sid }
+    if (-not [string]::IsNullOrWhiteSpace($intakeOrigin)) {
+        Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 为规划者先行立项，需求根 = 规划者会话 $intakeOrigin（本 PM 会话与后续工人并列挂在它下面）"
+    }
+    else {
+        Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 的需求根 = 本会话 $sid（该需求后续角色会话平铺在它下面）"
+    }
+    return @{ registered = $true; state = "recorded"; rootSessionId = $rootSessionId }
 }

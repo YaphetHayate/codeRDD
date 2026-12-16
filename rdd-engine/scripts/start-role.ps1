@@ -119,11 +119,14 @@ param(
     # dsh sidebar lineage opt-out (session-group-root): create the target
     # session with NO parentSessionId — a top-level sidebar row outside every
     # requirement bundle (the explicit escape hatch for shapes that must NOT
-    # nest, e.g. the sibling-PLANNER 代开). The DEFAULT is requirement-rooted
-    # bundling: every requirement has exactly ONE group head = the PM session
-    # that CREATED the archive (recorded by `rdd-flow init`; the first anchored
-    # handoff never becomes the root), so PLANNER / bridge workers / direct
-    # handoffs / 4-step roles all render as ONE flat bundle under that PM.
+    # nest, e.g. the sibling-PLANNER 代开). The DEFAULT is planner-centric
+    # bundling: sessions launched BY a planner (bridge workers / tree-external
+    # direct / the planner-first intake PM) hang under that PLANNER session
+    # (the sidebar collapse centre), so the PM group shows only the PLANNER row
+    # and folding the planner hides its workers. Without planner evidence the
+    # legacy requirement-root bundling applies: every requirement has exactly
+    # ONE group head = the PM session that CREATED the archive (recorded by
+    # `rdd-flow init`; the first anchored handoff never becomes the root).
     # Non-dsh backends ignore this switch (they carry no session lineage).
     [switch]$NoLineage,
 
@@ -162,12 +165,12 @@ function Show-Usage {
   -NoArchive       新需求形态：brief 为唯一锚，跳过归档解析（需 -TaskBrief/-TaskBriefFile）
   -TaskBrief       任务简报（仅 ASCII 短语；CJK 富文本必走 -TaskBriefFile 文件通道）
   -TaskBriefFile   简报文件（UTF-8，内容逐字替换 -TaskBrief——防 cmd 重解析静默损坏）
-  -Handoff         树外直交 brief 文件（同时给 -TaskJson/-TaskId 才归该归档需求组；否则挂发起会话）
+  -Handoff         树外直交 brief 文件（规划者发起→挂规划者会话下（规划者子组）；非规划者须同时给 -TaskJson/-TaskId 才归该归档需求组，否则挂发起会话并提示修法）
   -GoalTreeRun / -GoalTreeNode / -GoalTreeWorker   goal-tree 派发三件套（引擎代传）
   -SessionLabel / -TaskSummary    dsh 会话标题 / 任务摘要（仅显示层）
   -ExistingSessionId / -Appendix  既有会话复用 / 重做附录（引擎代传）
   -NoReuse         跳过自动会话复用门强制新建会话（重入触顶裁决出口② / 调用方已裁定回退时用）
-  -NoLineage      dsh 会话建为侧栏顶层行（默认归需求组：组头 = 创建该归档的 PM 会话，init 登记；见 transition-guide dsh 后端）
+  -NoLineage      dsh 会话建为侧栏顶层行（默认：规划者发起的会话归规划者子组；否则组头 = 创建该归档的 PM 会话，init 登记；见 transition-guide dsh 后端）
   -EmployeeId      Plus 后端员工 UUID（必填）
   -DshUrl / -PlusUrl   后端地址覆盖（缺省自动判后端：RDD_RUNTIME=app→Plus；DSH_WEB_URL→dsh；否则 CLI）
   -Project         项目根覆盖（缺省=项目根定位链）
@@ -1078,16 +1081,21 @@ function Invoke-DshApi {
 }
 
 # --- session-group-root（dsh 侧栏需求组归属）---------------------------------
-# 需求组唯一组头 = **创建该归档的 PM 会话**：rdd-flow init 在 PM 会话内执行时
-# 把它登记为需求根（lib/lineage.ps1，写时归属），本脚本交接时**只读**该根、
-# 永不再写（首个锚定交接者不改根，R3）。父判定三态：
-#   已归入需求组   锚定 + 已登记根 → 父 = 根
+# 折叠中心 = **规划者会话**：规划者发起的会话（桥接派发 / 树外直交 / 规划者
+# 先行立项的 PM）一律挂在规划者下（规划者子组），PM 组下只剩规划者一行；无规划者
+# 的 4 步流程仍以**创建该归档的 PM 会话**为需求组头（rdd-flow init 在 PM 会话内
+# 执行时把它登记为需求根，lib/lineage.ps1，写时归属；本脚本交接时**只读**该根、
+# 永不再写——首个锚定交接者不改根，R3）。规划者上下文由 lib/planner-identity.ps1
+# 单点识别（树外直交 #2 同源）。父判定四态：
+#   已归入需求组   锚定 + 已登记根 → 父 = 根（无规划者证据）
+#   已归入规划者子组 规划者发起（桥接派发 / 直交 / 先行立项）→ 父 = 发起会话（=规划者）
 #   挂在发起会话下 未锚定（无锚直交 / 通用树 worker / PLANNER 续跑）→ 父 = 当前会话
+#                  （非规划者的无锚直交叠加 [!] 修法提示 notice=unanchored-direct）
 #   本次会话未分组 无 DSH_SESSION_ID / 归档未登记根 / 载体丢弃父 → 无父 + 原因
 # 直交只有显式 -TaskJson / -TaskId 才算锚定（无锚绝不落「最新归档」兜底，R7）；
-# -NoArchive 立项 PM 建为顶层组头（自身即未来需求根）；-NoLineage 显式顶层。
-# 注册表是显示层状态（machine-local、gitignored）：任何读写失败只警告 + 降级为
-# 「未分组」如实叙述，绝不阻断交接（与标题/徽章同策略——显示层永远 fail-soft）。
+# -NoArchive 立项 PM 在非规划者上下文建为顶层组头（自身即未来需求根）；-NoLineage
+# 显式顶层。注册表是显示层状态（machine-local、gitignored）：任何读写失败只警告 +
+# 降级为「未分组」如实叙述，绝不阻断交接（与标题/徽章同策略——显示层永远 fail-soft）。
 # 实际分组结果**以 session.create 回显为准**（回执确认），不用载波基地址猜。
 
 function Test-DirectHandoffAnchored {
@@ -1115,31 +1123,58 @@ function Get-LineageAnchor {
     return (Split-Path -Leaf (Split-Path -Parent $taskJsonAbs))
 }
 
+function Test-CurrentSessionPlanner {
+    # 规划者上下文（#1 侧栏折叠中心）：判据单点在 lib/planner-identity.ps1
+    # （Get-PlannerContext——桥接 worker 与树外直交共用同一定义）。父判定只
+    # 消费 isPlanner（父恒为当前会话），命中哪个 run 都不改变归组结果。
+    # 库缺失 / 读取异常 → 非规划者（fail-soft：4 步流程与旧形态逐字节不变）。
+    if (-not $script:PlannerIdentityLibLoaded) { return $false }
+    try {
+        $ctx = Get-PlannerContext -RepoRoot $root
+        return [bool]$ctx.isPlanner
+    }
+    catch { return $false }
+}
+
 function Resolve-SessionLineageParent {
     # dsh session.create 血统父的**唯一解析点**：只读、零写入（根只由 init 登记）。
-    # 返回 @{ parent; source; outcome; reason; archive }，outcome ∈
-    #   grouped   锚定 + 已登记根 → parent = 需求根
+    # 返回 @{ parent; source; outcome; reason; archive; notice }，outcome ∈
+    #   grouped   锚定 + 已登记根 → parent = 需求根（无规划者证据）
+    #   planner   规划者发起（桥接派发 / 直交 / 先行立项）→ parent = 当前会话
     #   caller    未锚定 + 有 DSH_SESSION_ID → parent = 发起会话
-    #   intake    -NoArchive 立项 PM → 无父（顶层组头）
+    #             （非规划者无锚直交附 notice=unanchored-direct）
+    #   intake    -NoArchive 立项 PM（非规划者）→ 无父（顶层组头）
     #   optout    -NoLineage → 无父（显式顶层逃生阀）
     #   ungrouped 无父 + reason（无 env / 归档未登记根 / 注册表读取失败）
-    if ($NoLineage) { return @{ parent = ""; source = "-NoLineage 显式顶层"; outcome = "optout"; reason = ""; archive = "" } }
-    if ($NoArchive) { return @{ parent = ""; source = "立项 PM 顶层组头"; outcome = "intake"; reason = ""; archive = "" } }
+    if ($NoLineage) { return @{ parent = ""; source = "-NoLineage 显式顶层"; outcome = "optout"; reason = ""; archive = ""; notice = "" } }
     $current = [string]$env:DSH_SESSION_ID
+    $isPlanner = Test-CurrentSessionPlanner
+    if ($NoArchive) {
+        if ($isPlanner -and -not [string]::IsNullOrWhiteSpace($current)) {
+            return @{ parent = $current; source = "规划者先行立项"; outcome = "planner"; reason = ""; archive = ""; notice = "" }
+        }
+        return @{ parent = ""; source = "立项 PM 顶层组头"; outcome = "intake"; reason = ""; archive = ""; notice = "" }
+    }
     $anchor = Get-LineageAnchor
     if (-not $anchor) {
-        if ([string]::IsNullOrWhiteSpace($current)) { return @{ parent = ""; source = ""; outcome = "ungrouped"; reason = "无 DSH_SESSION_ID（在 dsh 会话外发起）"; archive = "" } }
-        return @{ parent = $current; source = "发起会话"; outcome = "caller"; reason = ""; archive = "" }
+        if ([string]::IsNullOrWhiteSpace($current)) { return @{ parent = ""; source = ""; outcome = "ungrouped"; reason = "无 DSH_SESSION_ID（在 dsh 会话外发起）"; archive = ""; notice = "" } }
+        if ($isPlanner) { return @{ parent = $current; source = "规划者会话（规划者发起）"; outcome = "planner"; reason = ""; archive = ""; notice = "" } }
+        $notice = ""
+        if (-not [string]::IsNullOrWhiteSpace($Handoff) -and -not (Test-DirectHandoffAnchored)) { $notice = "unanchored-direct" }
+        return @{ parent = $current; source = "发起会话"; outcome = "caller"; reason = ""; archive = ""; notice = $notice }
+    }
+    if ($isPlanner) {
+        return @{ parent = $current; source = "规划者会话（规划者发起）"; outcome = "planner"; reason = ""; archive = $anchor; notice = "" }
     }
     $read = @{ root = ""; error = "" }
     if ($script:LineageLibLoaded) { $read = Read-LineageRoot -ArchiveName $anchor -RepoRoot $root }
     else { $read = @{ root = ""; error = "lib/lineage.ps1 缺失" } }
     if (-not [string]::IsNullOrWhiteSpace([string]$read.root)) {
-        return @{ parent = [string]$read.root; source = "需求根会话（归档 $anchor 已登记）"; outcome = "grouped"; reason = ""; archive = $anchor }
+        return @{ parent = [string]$read.root; source = "需求根会话（归档 $anchor 已登记）"; outcome = "grouped"; reason = ""; archive = $anchor; notice = "" }
     }
     if ($read.error) { $why = "血统注册表读取失败（$($read.error)）" }
     else { $why = "归档 $anchor 未登记需求根（非 dsh 会话归档 / -NoLineage 立项 / 登记失败；存量不回修）" }
-    return @{ parent = ""; source = ""; outcome = "ungrouped"; reason = $why; archive = $anchor }
+    return @{ parent = ""; source = ""; outcome = "ungrouped"; reason = $why; archive = $anchor; notice = "" }
 }
 
 function New-DshHandoffSession {
@@ -1147,14 +1182,17 @@ function New-DshHandoffSession {
     # dsh handoff: the workspace step is realpath-normalized and idempotent
     # (same step the GUI's New Session flow relies on), so the handoff
     # session lands in the project's workspace folder rather than Ungrouped.
-    # session-group-root: the lineage parent is the archive's recorded
-    # REQUIREMENT ROOT session — the PM session that created the archive
-    # (recorded by `rdd-flow init`, never by the first dispatcher), resolved by
-    # the caller via Resolve-SessionLineageParent. A PM→CTO→UX→DEV handoff
-    # chain therefore bundles into ONE flat sidebar group under that PM instead
-    # of nesting one level deeper per hop. Unanchored shapes hang under the
-    # launching session; -NoLineage creates a top-level row; the host renders
-    # an unknown parent fail-soft as an ordinary top-level row.
+    # session-group-root: the lineage parent is either the PLANNER session that
+    # launched this one (planner subgroup — the collapse centre) or, without
+    # planner evidence, the archive's recorded REQUIREMENT ROOT session — the
+    # PM session that created the archive (recorded by `rdd-flow init`, never by
+    # the first dispatcher), resolved by the caller via
+    # Resolve-SessionLineageParent. A 4-step PM→CTO→UX→DEV handoff chain
+    # therefore bundles into ONE flat sidebar group under that PM; a planner's
+    # workers/direct handoffs bundle into the planner subgroup instead.
+    # Unanchored shapes hang under the launching session; -NoLineage creates a
+    # top-level row; the host renders an unknown parent fail-soft as an
+    # ordinary top-level row.
     # Returns the LAST api status object (ok only when the session exists);
     # callers early-return on non-ok, success path exposes .value.sessionId.
     # preset-default-model: the payload carries the machine-readable marker
@@ -1229,50 +1267,74 @@ function Get-LineageDroppedReason {
 
 function Resolve-LineageOutcome {
     # 分组结果判定：**以 session.create 回显为准**（回执确认——"请求被接受"
-    # ≠ "效果已生效"）。带父且回显同值 → 已分组（grouped/caller 按 intent）；
-    # 否则「未分组 + 原因」。基地址不参与判定：同一宿主 /api 既可能丢父，也
-    # 可能被测试载体正确回显。无父意图按 intent 原样（intake/optout/ungrouped）。
+    # ≠ "效果已生效"）。带父且回显同值 → 按 intent 原样 narrate（grouped /
+    # planner / caller）；否则「未分组 + 原因」。基地址不参与判定：同一宿主
+    # /api 既可能丢父，也可能被测试载体正确回显。notice 一并透传（#2 结果行
+    # 以同名字段回传）；无父意图按 intent 原样（intake/optout/ungrouped）。
     param($Intended, $Create)
+    $notice = [string]$Intended.notice
     if (-not [string]::IsNullOrWhiteSpace($Intended.parent)) {
         $echoed = ""
         if ($null -ne $Create.value -and $null -ne $Create.value.PSObject.Properties['parentSessionId']) { $echoed = [string]$Create.value.parentSessionId }
         if ($echoed -eq $Intended.parent) {
-            $state = if ([string]$Intended.outcome -eq "caller") { "caller" } else { "grouped" }
-            return @{ state = $state; parent = $echoed; archive = $Intended.archive; reason = "" }
+            $state = [string]$Intended.outcome
+            if ($state -ne "caller" -and $state -ne "planner") { $state = "grouped" }
+            return @{ state = $state; parent = $echoed; archive = $Intended.archive; reason = ""; notice = $notice }
         }
         if (-not [string]::IsNullOrWhiteSpace($echoed)) {
-            return @{ state = "ungrouped"; parent = ""; archive = $Intended.archive; reason = "插件回显的父会话与请求不一致（请求 $($Intended.parent)，回显 $echoed）" }
+            return @{ state = "ungrouped"; parent = ""; archive = $Intended.archive; reason = "插件回显的父会话与请求不一致（请求 $($Intended.parent)，回显 $echoed）"; notice = "" }
         }
-        return @{ state = "ungrouped"; parent = ""; archive = $Intended.archive; reason = (Get-LineageDroppedReason -Create $Create) }
+        return @{ state = "ungrouped"; parent = ""; archive = $Intended.archive; reason = (Get-LineageDroppedReason -Create $Create); notice = "" }
     }
     switch ([string]$Intended.outcome) {
-        "intake" { return @{ state = "intake"; parent = ""; archive = ""; reason = "" } }
-        "optout" { return @{ state = "optout"; parent = ""; archive = ""; reason = "" } }
-        default { return @{ state = "ungrouped"; parent = ""; archive = ""; reason = [string]$Intended.reason } }
+        "intake" { return @{ state = "intake"; parent = ""; archive = ""; reason = ""; notice = "" } }
+        "optout" { return @{ state = "optout"; parent = ""; archive = ""; reason = ""; notice = "" } }
+        default { return @{ state = "ungrouped"; parent = ""; archive = ""; reason = [string]$Intended.reason; notice = "" } }
     }
 }
 
 function Write-DshLineageOutcome {
-    # create 之后的分组叙述 +（-NoArchive -NoLineage 时）opt-out 落盘。拆出
-    # Invoke-DshHandoff 以守住 50 行质量上限；两者都是显示层，永不阻断交接。
+    # create 之后的分组叙述 + sidecar 落盘（-NoArchive -NoLineage 的 opt-out /
+    # 规划者先行立项的 intake-origin）。拆出 Invoke-DshHandoff 以守住 50 行
+    # 质量上限；两者都是显示层，永不阻断交接。
     param($Intended, $Create)
     Write-SessionLineageNote -Outcome (Resolve-LineageOutcome -Intended $Intended -Create $Create)
+    if (-not $script:LineageLibLoaded) { return }
+    $newSessionId = [string]$Create.value.sessionId
     # An explicit top-level intake marks its NEW session so a later rdd-flow init
     # in it never registers it as a requirement root (separate sidecar —
     # lineage.json stays byte-identical).
-    if ($NoArchive -and $NoLineage -and $script:LineageLibLoaded) {
-        $null = Add-LineageOptOut -SessionId ([string]$Create.value.sessionId) -RepoRoot $root
+    if ($NoArchive -and $NoLineage) {
+        $null = Add-LineageOptOut -SessionId $newSessionId -RepoRoot $root
+    }
+    # planner-first intake: record WHO launched this PM session, keyed by the
+    # create echo — the initiating fact stands even when the carrier drops the
+    # parent link (display-layer grouping may fail; the origin does not).
+    if ($NoArchive -and -not $NoLineage -and [string]$Intended.outcome -eq "planner") {
+        $plannerSid = [string]$env:DSH_SESSION_ID
+        if (-not [string]::IsNullOrWhiteSpace($newSessionId) -and -not [string]::IsNullOrWhiteSpace($plannerSid)) {
+            $null = Add-LineageIntakeOrigin -SessionId $newSessionId -PlannerSessionId $plannerSid -RepoRoot $root
+        }
     }
 }
 
 function Write-SessionLineageNote {
-    # R8 三态叙述（与侧栏实际结果一致）：已归入需求组 / 挂在发起会话下 /
-    # 本次会话未分组：<原因>；外加两种顶层形态（立项组头 / -NoLineage）。
-    # 显示层叙述，永不阻断交接；拆出 Invoke-DshHandoff 以守住 50 行质量上限。
+    # R8 四态叙述（与侧栏实际结果一致）：已归入需求组 / 已归入规划者子组 /
+    # 挂在发起会话下（非规划者无锚直交为 [!] 级并附 -TaskJson 修法）/ 本次会话
+    # 未分组：<原因>；外加两种顶层形态（立项组头 / -NoLineage）。显示层叙述，
+    # 永不阻断交接；拆出 Invoke-DshHandoff 以守住 50 行质量上限。
     param($Outcome)
     switch ([string]$Outcome.state) {
         "grouped" { Write-Host "[i] 会话血统: 已归入需求组 $($Outcome.archive)（parentSessionId=$($Outcome.parent)）——点击组头箭头折叠/展开" -ForegroundColor Cyan }
-        "caller" { Write-Host "[i] 会话血统: 挂在发起会话下（parentSessionId=$($Outcome.parent)）" -ForegroundColor Cyan }
+        "planner" { Write-Host "[i] 会话血统: 已归入规划者子组（parentSessionId=$($Outcome.parent)）——折叠 PM 组不隐藏规划者，规划者发起的会话整体收在它下面" -ForegroundColor Cyan }
+        "caller" {
+            if ([string]$Outcome.notice -eq "unanchored-direct") {
+                Write-Host "[!] 会话血统: 挂在发起会话下（parentSessionId=$($Outcome.parent)）——未锚定直交不归任何需求组，折叠时会连发起会话一起收起；加 -TaskJson <归档>/task.json（或 -TaskId）可归需求组" -ForegroundColor Yellow
+            }
+            else {
+                Write-Host "[i] 会话血统: 挂在发起会话下（parentSessionId=$($Outcome.parent)）" -ForegroundColor Cyan
+            }
+        }
         "intake" { Write-Host "[i] 会话血统: 新会话为侧栏顶层行（立项 PM：归档创建时登记为该需求的需求根/组头）" -ForegroundColor Cyan }
         "optout" { Write-Host "[i] 会话血统: -NoLineage 生效，新会话为侧栏顶层行（不并入任何打包组）" -ForegroundColor Cyan }
         default { Write-Host "[i] 会话血统: 本次会话未分组：$($Outcome.reason)" -ForegroundColor Yellow }
@@ -1307,7 +1369,7 @@ function Invoke-DshHandoff {
     $create = New-DshHandoffSession -Preset $Preset -LineageParent $lineage.parent
     if ($create.status -ne "ok") { return $create }
     $sessionId = [string]$create.value.sessionId
-    # session-group-root: three-state narration from the echo + the explicit
+    # session-group-root: four-state narration from the echo + the explicit
     # no-grouping intake marker (display-layer; never blocks the handoff).
     Write-DshLineageOutcome -Intended $lineage -Create $create
     # preset-default-model: surface the effective model and its source (R15).
@@ -1425,15 +1487,29 @@ if (Test-Path -LiteralPath $sessionReuseLibPath -PathType Leaf) {
 }
 
 # --- session-group-root shared library (dsh 侧栏需求根) -----------------------
-# lib/lineage.ps1: requirement-root registry read side ONLY (the write side lives
-# in rdd-flow init — write-time ownership, R3). Fail-soft load: a missing library
-# degrades the grouping narration to "未分组" (warned inline); every other
-# behavior is untouched.
+# lib/lineage.ps1: requirement-root registry read side (the write side lives in
+# rdd-flow init — write-time ownership, R3) + the intake-origin sidecar write
+# (planner-first PM: which planner launched this PM session).
+# Fail-soft load: a missing library degrades the grouping narration to
+# "未分组" (warned inline); every other behavior is untouched.
 $script:LineageLibLoaded = $false
 $lineageLibPath = Join-Path $PSScriptRoot "lib\lineage.ps1"
 if (Test-Path -LiteralPath $lineageLibPath -PathType Leaf) {
     . $lineageLibPath
     $script:LineageLibLoaded = $true
+}
+
+# --- planner-identity shared library (规划者上下文单点识别) --------------------
+# lib/planner-identity.ps1: the one planner-context resolver (run roster role=
+# PLANNER / planner-lease holder / state/planner.json binding, concluded runs
+# excluded). #1 uses it for the sidebar collapse centre; #2's direct-handoff
+# registration reuses the same definition. Fail-soft load: a missing library
+# degrades to "non-planner" (the legacy requirement-root path, byte-identical).
+$script:PlannerIdentityLibLoaded = $false
+$plannerIdentityLibPath = Join-Path $PSScriptRoot "lib\planner-identity.ps1"
+if (Test-Path -LiteralPath $plannerIdentityLibPath -PathType Leaf) {
+    . $plannerIdentityLibPath
+    $script:PlannerIdentityLibLoaded = $true
 }
 
 # --- session-reuse backend gate (inplace-redo-session-reuse) -------------------
@@ -1672,18 +1748,22 @@ if ($mode -eq "dsh") {
         Write-Host "[DRYRUN] RPC 1:   POST $DshUrl/api/workspace.create" -ForegroundColor Yellow
         Write-Host "[DRYRUN] payload: path=$root（resolve-or-create，realpath 规范化）" -ForegroundColor Yellow
         Write-Host "[DRYRUN] RPC 2:   POST $DshUrl/api/session.create" -ForegroundColor Yellow
-        # session-group-root: preview the SAME three-state outcome the real run
+        # session-group-root: preview the SAME four-state outcome the real run
         # will narrate. The resolver is read-only by construction (DryRun never
-        # writes the registry).
+        # writes the registry or the intake-origin sidecar).
         $dryLineage = Resolve-SessionLineageParent
         $dryParent = switch ([string]$dryLineage.outcome) {
             "grouped" { " parentSessionId=$($dryLineage.parent)（需求根会话：归档 $($dryLineage.archive) 已登记，侧栏按需求打包）" }
+            "planner" { " parentSessionId=$($dryLineage.parent)（挂在规划者会话下：规划者发起——桥接派发/树外直交/先行立项）" }
             "caller" { " parentSessionId=$($dryLineage.parent)（挂在发起会话下：未锚定直交 / 树 worker / 续跑）" }
             "intake" { "（无血统父：立项 PM 建为侧栏顶层行，归档创建时登记为该需求的需求根/组头）" }
             "optout" { "（无血统父：-NoLineage 生效，侧栏顶层行）" }
             default { "（无血统父：本次会话未分组：$($dryLineage.reason)）" }
         }
         Write-Host "[DRYRUN] payload: workspaceId=<RPC 1 返回> agentPreset=$preset（入账 workspace，侧栏进项目文件夹）$dryParent modelPolicy=preset-config（钉预设模型，仅本引擎标记生效）" -ForegroundColor Yellow
+        if ([string]$dryLineage.outcome -eq "caller" -and [string]$dryLineage.notice -eq "unanchored-direct") {
+            Write-Host "[DRYRUN] 提示:    实跑输出 [!] 未锚定直交提示（修法：加 -TaskJson 归需求组）" -ForegroundColor Yellow
+        }
         # planner-session-roster + session-list-badges: the setBadges/rename
         # RPCs print ONLY when they apply — an unmarked plain handoff keeps the
         # exact legacy DryRun lines (byte-for-byte regression anchor).

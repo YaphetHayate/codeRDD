@@ -2211,8 +2211,11 @@ function Invoke-Init {
     Write-TaskJson -ArchivePath $ArchivePath -Data $data
 
     # session-group-root: 归档创建时刻登记需求根（写时归属）——在 PM 会话内执行
-    # init 即把该会话登记为该需求唯一组头，与首个锚定交接者无关（R1/R3）。非
-    # dsh 会话（无 DSH_SESSION_ID）静默；已登记根不覆盖（R10）；任何失败只警告。
+    # init 即把该会话登记为该需求唯一组头，与首个锚定交接者无关（R1/R3）；
+    # EXCEPT planner-first intake: the intake-origin sidecar names the planner
+    # session that launched this PM, so the recorded root is the PLANNER (the
+    # sidebar collapse centre — PM and later workers hang under it side by side).
+    # 非 dsh 会话（无 DSH_SESSION_ID）静默；已登记根不覆盖（R10）；任何失败只警告。
     # JSON 信封保持不变；登记叙述走 stderr（rdd-flow 的 stdout 只承载机器可解析
     # JSON，叙事混入会破坏 `| ConvertFrom-Json` 调用方）。
     if ($script:LineageLibLoaded) {

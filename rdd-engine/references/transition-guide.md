@@ -99,7 +99,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 #### dsh 后端（`DSH_WEB_URL` 非空）
 
-脚本 **不开外部窗口，也不需要 `-EmployeeId`**，而是复用 dsh 现有 `/api` 载波四连发：`agentPreset.list` 预检 preset 存在性 → `workspace.create {path}` resolve-or-create 项目 workspace（realpath 规范化，幂等）→ `session.create {workspaceId, agentPreset: rdd-<角色>, parentSessionId?}` 创建会话并入账 workspace（session-group-root：**按需求嵌套，每个需求只有一个组头 = 创建该归档的 PM 会话**——`rdd-flow init` 在 PM 会话内执行时登记 `.rdd/lineage.json` 的需求根，`start-role` 只读、**首个锚定交接不改根**；PLANNER / 桥接 worker / 4 步角色 / 有锚直交全部**一层平铺**在该 PM 下，规划者自身保持顶层、不在组内。直交只有显式 `-TaskJson` / `-TaskId` 才算锚定——无锚直交挂发起会话，**绝不落「最新归档」兜底**；`-NoArchive` 立项 PM 建为顶层组头（自身即未来需求根）；`-NoLineage` 显式顶层逃生阀。**分组结果以 `session.create` 回显为准**（回执确认），交接叙述三态如实报告：已归入需求组 `<归档名>` / 挂在发起会话下 / 本次会话未分组：`<原因>`；注册表读写失败只警告、不阻断交接）→ `session.prompt` 发送指针消息（B2 语义）。preset 按命名约定 `rdd-<角色小写>` 绑定，miss 时报错并列出可用 preset。新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不进任何 workspace 账，只会落入侧栏底部的 Ungrouped 区）；指针消息被接受即自动驱动目标角色跑完整个 turn——全程无手动建会话/选 preset 操作。
+脚本 **不开外部窗口，也不需要 `-EmployeeId`**，而是复用 dsh 现有 `/api` 载波四连发：`agentPreset.list` 预检 preset 存在性 → `workspace.create {path}` resolve-or-create 项目 workspace（realpath 规范化，幂等）→ `session.create {workspaceId, agentPreset: rdd-<角色>, parentSessionId?}` 创建会话并入账 workspace（session-group-root：**以规划者为折叠中心**——规划者发起的会话（桥接 worker / 树外直交 / 规划者先行立项的 PM）一律挂在规划者会话下（**规划者子组**），PM 组下只剩规划者一行，折叠规划者即收起其下全部会话、而规划者自身始终可见；无规划者的 4 步流程组头 = 创建该归档的 PM 会话——`rdd-flow init` 在 PM 会话内执行时登记 `.rdd/lineage.json` 的需求根，`start-role` 只读、**首个锚定交接不改根**；规划者先行立项时记录根 = 规划者会话（intake-origin 边车）。直交只有显式 `-TaskJson` / `-TaskId` 才算锚定——非规划者无锚直交挂发起会话并以 `[!]` 附修法（规划者发起的直交不出现该警告），**绝不落「最新归档」兜底**；`-NoArchive` 立项 PM 在非规划者上下文建为顶层组头（自身即未来需求根）；`-NoLineage` 显式顶层逃生阀。**分组结果以 `session.create` 回显为准**（回执确认），交接叙述四态如实报告：已归入需求组 `<归档名>` / 已归入规划者子组 / 挂在发起会话下 / 本次会话未分组：`<原因>`；注册表读写失败只警告、不阻断交接）→ `session.prompt` 发送指针消息（B2 语义）。preset 按命名约定 `rdd-<角色小写>` 绑定，miss 时报错并列出可用 preset。新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不进任何 workspace 账，只会落入侧栏底部的 Ungrouped 区）；指针消息被接受即自动驱动目标角色跑完整个 turn——全程无手动建会话/选 preset 操作。
 
 失败回退：业务错误 → 报错退出（含服务端错误码）；dsh 不可达（服务未启动/超时/403）→ 报错 + 打印人工指引（侧栏手动建会话选 preset + 指针消息全文）；create 成功但 prompt 失败 → 报错 + 打印指针消息，可点开侧栏已有会话手动粘贴。**不降级 CLI 开窗**（Web GUI 用户面前开本地终端窗无意义）。
 
@@ -150,7 +150,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 脚本行为按后端分支：
 - **CLI 后端**（判据链均未命中）：开新 Windows Terminal 窗口（检测不到 `wt.exe` 时降级为 PowerShell 窗口），`opencode --prompt` 预填 `/rdd-<角色> ...` 入口消息，用户在新窗口按回车发送即进入角色
 - **Plus 后端**（`RDD_RUNTIME=app`）：不开窗口，POST 到 Plus `/api/rdd/handoff`，Plus 创建对话并自动发送指针消息驱动目标角色（见入口 B2）；目标员工忙碌时服务端排队
-- **dsh 后端**（`DSH_WEB_URL` 非空）：不开窗口，经 dsh `/api` 载波 `workspace.create` + `session.create {workspaceId, parentSessionId?}`（绑定 `rdd-<角色>` preset 并入账；**组头 = 创建该归档的 PM 会话**——归档创建时由 `rdd-flow init` 登记需求根，首个锚定交接不改根，同需求全部角色会话一层平铺其下；有锚直交归该需求组、无锚直交挂发起会话，`-NoLineage` 建顶层行；分组叙述以 create 回显为准三态如实报告）+ `session.prompt`（指针消息，见入口 B2）自动创建会话并开工；新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内
+- **dsh 后端**（`DSH_WEB_URL` 非空）：不开窗口，经 dsh `/api` 载波 `workspace.create` + `session.create {workspaceId, parentSessionId?}`（绑定 `rdd-<角色>` preset 并入账；**规划者发起的会话挂规划者子组，其余按需求根**——无规划者时组头 = 创建该归档的 PM 会话（归档创建时由 `rdd-flow init` 登记需求根，首个锚定交接不改根），4 步流程的角色会话仍是并列的直接子级；规划者先行立项时记录根 = 规划者会话；有锚直交归该需求组、非规划者无锚直交挂发起会话并以 `[!]` 附修法、规划者发起的直交统一归规划者子组，`-NoLineage` 建顶层行；分组叙述以 create 回显为准四态如实报告）+ `session.prompt`（指针消息，见入口 B2）自动创建会话并开工；新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内
 
 脚本参数模式（各后端共用）：
 - **TaskId 模式**（推荐）：`-TaskId <n>`，CLI 后端预填 `/rdd-<角色> TaskId=<n> task=<task.json绝对路径>`；Plus/dsh 后端据此定位归档生成指针消息

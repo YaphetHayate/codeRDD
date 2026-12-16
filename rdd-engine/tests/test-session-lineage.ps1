@@ -54,8 +54,8 @@
 #       「本次会话未分组：<原因>」, handoff still succeeds
 #   T23 host/carrier drops parentSessionId (create echo carries no parent) ->
 #       explicit 「本次会话未分组：<原因>」, session created, pointer sent
-#   T24 narration three states match the sidebar result (已归入需求组 /
-#       挂在发起会话下 / 本次会话未分组：<原因>)
+#   T24 narration four states match the sidebar result (已归入需求组 /
+#       已归入规划者子组 / 挂在发起会话下 / 本次会话未分组：<原因>)
 #   T25 existing (legacy) roots are never re-pointed (R10)
 #   T26 -Role PLANNER -RunId resume keeps the legacy caller-as-parent
 # DEV additions (session-group-root delivery): T17b an opt-out intake session's
@@ -78,6 +78,28 @@
 # Authored BEFORE the implementation: each new case guards on the observed
 # shape and SKIPs with the legacy value until DEV lands; the same command then
 # asserts (T30-T41 + the reshaped T16/T18/T21).
+# --- 2026-12-11 board revision (S1 cross_design C2 / C3) ---------------------
+# Two hard assertions were aligned to the requirement's OWN delegation clause
+# instead of to a QA guess: requirement boundary 4 hands the hover-card/root
+# difference to the CTO (decision 9 -> intake-origin records the PLANNER as the
+# root), so T34's root face became the standalone T34b guard (root = planner);
+# and planner-scenarios carries no grouping sentence at all (decision 11 keeps
+# it out of the map), so T38 demands the positive wording on three surfaces and
+# only a stale-free face there.
+# --- 2026-12-15 hardening (T39 stderr tolerance, PS 5.1) ---------------------
+# Every native git call now goes through Invoke-GitLines: under EAP=Stop a
+# single stderr line from git (e.g. an LF->CRLF warning caused by ANOTHER
+# session's in-flight edits under dsh/) used to kill the suite before the
+# summary line, and neither `2>$null` nor `2><file>` prevents it. Assertions are
+# unchanged; a dirty dsh/ still FAILs T39, now with the offending paths listed.
+# --- DEV delivery (2026-12-16) ----------------------------------------------
+# T42-T45 are the unit-level plate delivered WITH the implementation (not
+# guards): T42 Get-PlannerContext two shapes + activity filter, T43 per-signal
+# evidence + stale lease, T44 intake-origin sidecar -> init root = planner,
+# T45 -NoLineage wins over planner recognition. Fixture New-PlannerBinding
+# (manifest state + exactly one signal) sits next to the behavioural
+# New-RunPlannerFixture on purpose: the latter keeps its manifest-less shape so
+# the behavioural board exercises the 'unknown' candidate branch.
 # Fixture form (same family as test-inplace-redo): LOCAL STUB /api endpoint
 # (raw-TCP HTTP, zero real backend) + throwaway git repo. Exit 0 = all green.
 
@@ -107,6 +129,28 @@ function Get-LastCreateParent {
     $last = (Get-CreateCalls)[-1]
     if ($null -eq $last) { return '' }
     return [string]$last.payload.parentSessionId
+}
+
+function Invoke-GitLines {
+    # 2026-12-15 hardening (T39 aborted the whole suite on a dirty work tree):
+    # PowerShell 5.1 under $ErrorActionPreference = 'Stop' turns ANY native
+    # stderr line into a terminating NativeCommandError, and neither `2>$null`
+    # nor `2><file>` prevents it (measured: both still throw). git routinely
+    # writes LF->CRLF warnings to stderr on a Windows work tree that carries
+    # another session's in-flight edits. So relax EAP locally, merge the two
+    # streams, then keep ONLY the [string] entries — stdout lines arrive as
+    # strings while stderr lines arrive as ErrorRecord objects, which is what
+    # keeps a git warning from being mistaken for a path.
+    param([string]$Repo, [string[]]$GitArgs)
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $raw = & git -C $Repo -c core.quotepath=false @GitArgs 2>&1
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return @($raw | Where-Object { $_ -is [string] })
 }
 
 function Invoke-Ps1 { param([string]$Script, [string[]]$ArgList)
@@ -323,7 +367,10 @@ function Do-StartRole { param([string[]]$A, [string]$AsSession = '')
 }
 
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
-$null = git init -q $Work 2>$null
+# 2026-12-15 hardening (same class as T39): the fixture repo init is a native
+# git call under EAP=Stop — `git init` may narrate hints on stderr, so route it
+# through Invoke-GitLines instead of relying on `2>$null`.
+$null = Invoke-GitLines -Repo $Work -GitArgs @('init', '-q')
 # isolate from the harness's own dsh session (tests manage DSH_SESSION_ID per case)
 Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
 $env:DSH_WEB_URL = "http://127.0.0.1:$port"
@@ -396,6 +443,39 @@ function New-RunPlannerFixture {
     Write-Utf8NoBom (Join-Path $runDir 'sessions.json') ($roster | ConvertTo-Json -Depth 8)
     $lease = @{ holder = "dsh-$PlannerSid"; acquired_at = $now; taken_over_from = $null }
     Write-Utf8NoBom (Join-Path $runDir 'planner-lease.json') ($lease | ConvertTo-Json -Depth 4)
+    return $runDir
+}
+
+function New-PlannerBinding {
+    # 2026-12-10 planner-subgroup UNIT-level fixture (T42/T43): writes exactly
+    # the requested evidence signal plus a manifest.json state — unlike the
+    # behavioural New-RunPlannerFixture above (roster+lease, NO manifest), this
+    # one pins WHICH signal is exercised and whether the run is active.
+    #   -Signal planner-binding|roster|lease  (default: all three)
+    #   -State  running|concluded             (default: running)
+    #   -NoManifest                           (simulates a manifest-less run)
+    param([string]$RunId, [string]$SessionId, [string]$Signal = '', [string]$State = 'running', [switch]$NoManifest)
+    if ([string]::IsNullOrWhiteSpace($RunId) -or [string]::IsNullOrWhiteSpace($SessionId)) { throw "New-PlannerBinding needs -RunId and -SessionId" }
+    $runDir = Join-Path $Work (".rdd/goal-trees/$RunId")
+    New-Item -ItemType Directory -Path $runDir -Force | Out-Null
+    if (-not $NoManifest) {
+        $manifest = @{ format_version = 1; run_id = $RunId; state = $State }
+        Write-Utf8NoBom (Join-Path $runDir 'manifest.json') ($manifest | ConvertTo-Json -Depth 4)
+    }
+    $now = (Get-Date).ToUniversalTime().ToString('o')
+    $all = [string]::IsNullOrWhiteSpace($Signal) -or $Signal -eq 'all'
+    if ($all -or $Signal -eq 'planner-binding') {
+        New-Item -ItemType Directory -Path (Join-Path $runDir 'state') -Force | Out-Null
+        Write-Utf8NoBom (Join-Path $runDir 'state/planner.json') (@{ dsh_session_id = $SessionId } | ConvertTo-Json -Depth 4)
+    }
+    if ($all -or $Signal -eq 'roster') {
+        $roster = @{ format_version = 1; run_id = $RunId; sessions = @(@{ session_id = $SessionId; role = 'PLANNER'; source = 'planner' }) }
+        Write-Utf8NoBom (Join-Path $runDir 'sessions.json') ($roster | ConvertTo-Json -Depth 8)
+    }
+    if ($all -or $Signal -eq 'lease') {
+        $lease = @{ holder = "dsh-$SessionId"; acquired_at = $now; taken_over_from = $null }
+        Write-Utf8NoBom (Join-Path $runDir 'planner-lease.json') ($lease | ConvertTo-Json -Depth 4)
+    }
     return $runDir
 }
 
@@ -593,7 +673,11 @@ try {
     Assert-True ($r.exit -eq 0) 'T16 planner-first bridge dispatch succeeded' ($r.raw)
     $p16 = Get-LastCreateParent
     if ($p16 -eq 'sess-planner16') {
-        $narration['grouped'] = $r.raw
+        # 2026-12-15 C4: planner-shaped narration is its OWN state under the #1
+        # narration contract (「已归入规划者子组」), NOT 「已归入需求组」 — so this
+        # sample feeds T24's 'planner' key. The 'grouped' key now comes from a
+        # non-planner anchored dispatch (T19).
+        $narration['planner'] = $r.raw
         $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n2') 'sess-planner16'
         Assert-True ($r2.exit -eq 0) 'T16 second bridge worker dispatch succeeded' ($r2.raw)
         $parents16 = @((Get-CreateCalls) | Select-Object -Last 2 | ForEach-Object { [string]$_.payload.parentSessionId })
@@ -642,11 +726,15 @@ try {
     }
 
     # ---- T19: 4-step handoff regression — CTO/UX/QA/DEV are four sibling rows of the PM ----
+    # 2026-12-15 C4: this loop also feeds T24's 'grouped' sample — a NON-planner
+    # anchored dispatch is the one that narrates 「已归入需求组 <归档名>」 (the
+    # planner-shaped output is a separate fourth state, sampled from T16).
     $arch19 = New-Archive 'sl-t19' '[{"title":"T19","requirement":"requirements/t1.md","currentOwners":["CTO","UX","QA"],"designDocs":[]}]' 'sess-pm19'
     $tj19 = Join-Path $arch19 'task.json'
     foreach ($role19 in @('CTO', 'UX', 'QA', 'DEV')) {
         $r = Do-StartRole @('-Role', $role19, '-TaskId', '1', '-TaskJson', $tj19) 'sess-pm19'
         Assert-True ($r.exit -eq 0) "T19 4-step handoff to $role19 succeeded" ($r.raw)
+        $narration['grouped'] = $r.raw
     }
     $parents19 = @((Get-CreateCalls) | Select-Object -Last 4 | ForEach-Object { [string]$_.payload.parentSessionId })
     Assert-True (@($parents19 | Where-Object { $_ -eq 'sess-pm19' }).Count -eq 4) 'T19 all four role sessions parent to the PM (parallel-handoff shape, AC-3 regression)' ($parents19 -join ',')
@@ -718,14 +806,22 @@ try {
     }
     Remove-Item -LiteralPath (Join-Path $Work 'stub-mode.txt') -Force
 
-    # ---- T24: narration three states match the sidebar result (R8) ----
-    if ($narration.ContainsKey('grouped') -and $narration.ContainsKey('direct') -and $narration.ContainsKey('ungrouped')) {
-        Assert-True ($narration['grouped'] -match '已归入需求组' -and $narration['grouped'] -match 'sl-t16') 'T24 grouped narration: 「已归入需求组 <归档名>」'
+    # ---- T24: narration FOUR states match the sidebar result (R8 + planner subgroup) ----
+    # 2026-12-15 C4: the #1 narration contract gives planner-shaped output its own
+    # sentence (「已归入规划者子组」) instead of 「已归入需求组」, so the requirement-group
+    # sample must come from a NON-planner anchored dispatch (T19 → sl-t19) while the
+    # planner-shaped sample comes from T16's planner bridge dispatch. Three states
+    # -> four states; the guard still turns hard only once every sample exists.
+    $narrationKeys = @('grouped', 'planner', 'direct', 'ungrouped')
+    $narrationMissing = @($narrationKeys | Where-Object { -not $narration.ContainsKey($_) })
+    if ($narrationMissing.Count -eq 0) {
+        Assert-True ($narration['grouped'] -match '已归入需求组' -and $narration['grouped'] -match 'sl-t19') 'T24 grouped narration (non-planner anchored dispatch): 「已归入需求组 <归档名>」'
+        Assert-True ($narration['planner'] -match '已归入规划者子组') 'T24 planner narration (planner-shaped dispatch): 「已归入规划者子组」'
         Assert-True ($narration['direct'] -match '挂在发起会话下') 'T24 caller-parented narration: 「挂在发起会话下」'
         Assert-True ($narration['ungrouped'] -match '本次会话未分组：\s*\S+') 'T24 ungrouped narration: 「本次会话未分组：<原因>」'
     }
     else {
-        Skip-Case 'T24 narration three states match the sidebar result (R8)' '待 DEV 交付（先行态尚无三态叙述）'
+        Skip-Case 'T24 narration four states match the sidebar result (R8 + planner subgroup)' "待 DEV 交付（先行态缺样本：$($narrationMissing -join ', ')）"
     }
 
     # ---- T25: an existing recorded root is never re-pointed (R10) ----
@@ -902,6 +998,11 @@ try {
     # 2026-12-10 R2 / AC-PSG-2: user talks to the planner; the planner pulls a PM
     # via -NoArchive. The PM session must parent to the planner (NOT top-level),
     # and the workers the planner later dispatches are its siblings.
+    # 2026-12-11 board revision (S1 cross_design C2): requirement boundary 4
+    # delegates the hover-card/root difference to the CTO, who accepted it
+    # (#1 decision 9: an intake-origin hit makes `rdd-flow init` register the
+    # PLANNER session as the requirement root). The recorded root therefore
+    # follows the planner — asserted by the T34b guard right after this block.
     $null = New-RunPlannerFixture -RunId 'deliver-prev-34' -PlannerSid 'sess-planner34' -Title 'prev-run'
     $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'planner-first intake probe') 'sess-planner34'
     Assert-True ($r.exit -eq 0) 'T34 planner pulls PM via -NoArchive succeeded' ($r.raw)
@@ -923,11 +1024,27 @@ try {
             else {
                 Skip-Case 'T34 planner-first: worker and PM are siblings under the planner (R2/AC-PSG-2)' "待 DEV 交付（现行父=$p34b）"
             }
-            Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t34') -eq $pm34) 'T34 the archive-creating PM is still the recorded requirement root (R5)'
         }
     }
     else {
         Skip-Case 'T34 planner-first: the PM intake session parents to the planner (R2/AC-PSG-2)' "待 DEV 交付（现行父=$p34，期望 sess-planner34）"
+    }
+
+    # ---- T34b: intake-origin -> the recorded requirement root IS the planner ----
+    # 2026-12-11 board revision (S1 cross_design C2): requirement boundary 4
+    # delegates the hover-card/root difference to the CTO; the accepted decision
+    # 9 makes `rdd-flow init` register the PLANNER session as the root on an
+    # intake-origin hit — the root is no longer the archive-creating PM.
+    # Deliberately a STANDALONE guard (not nested inside the parent-landing block
+    # above) so the root face stays visible among the test-first SKIPs until DEV
+    # lands the intake-origin sidecar — same mechanism as the other guards.
+    $root34 = Get-RegistryRoot (Read-Registry) 'sl-t34'
+    if ($root34 -eq 'sess-planner34') {
+        Assert-True ($true) 'T34 planner-first: init records the PLANNER session as the requirement root (boundary 4 -> decision 9)' "root=$root34"
+    }
+    else {
+        $root34Seen = if ($root34) { $root34 } else { '<归档未建>' }
+        Skip-Case 'T34 planner-first: init records the PLANNER session as the requirement root (boundary 4 -> decision 9)' "待交付：规划者先行 init 登记根=规划者（现行根=$root34Seen）"
     }
 
     # ---- T35: planner absent (no roster, no lease) -> treated as non-planner (requirement root) ----
@@ -970,10 +1087,17 @@ try {
         }
     }
 
-    # ---- T38: docs sync — the four surfaces no longer claim the retired PM-flat shape ----
+    # ---- T38: docs sync — three surfaces describe the planner subgroup; planner-scenarios carries no stale claim ----
     # AC-PSG-6. Guarded on the behavioural landing above: docs and behaviour are
-    # one delivery. Old exact sentences are asserted GONE (objective); each
-    # surface must describe the planner subgroup in some wording.
+    # one delivery. Old exact sentences are asserted GONE on all four surfaces
+    # (objective); the positive planner-subgroup wording is required only where
+    # the delivery actually rewrites grouping narration: the planner-guide, the
+    # transition-guide dsh backend section and the start-role usage face.
+    # planner-scenarios owns no grouping narration (S1 cross_design C3: the file
+    # holds no grouping sentence today and sits outside the change map that #1
+    # delivers, so demanding positive wording there would force an out-of-map
+    # edit) -> one-way stale-only assertion: no old PM-flat claim may survive,
+    # no new wording is demanded.
     if ($script:PsgLanded) {
         $psgRepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
         $startRoleText = Read-Utf8Text (Join-Path $psgRepoRoot 'rdd-engine/scripts/start-role.ps1')
@@ -998,18 +1122,29 @@ try {
         foreach ($key in @($surfaces.Keys)) {
             $hits = @($stalePsg | Where-Object { $surfaces[$key].Contains($_) })
             Assert-True ($hits.Count -eq 0) "T38 $key no longer claims the retired PM-flat grouping" ($hits -join ' | ')
+        }
+        foreach ($key in @('planner-guide', 'transition-guide', 'start-role usage')) {
             Assert-True ([bool]($surfaces[$key] -match $psgWording)) "T38 $key describes the planner subgroup (AC-PSG-6)"
         }
     }
     else {
-        Skip-Case 'T38 docs sync: four surfaces drop the PM-flat shape and describe the planner subgroup (AC-PSG-6)' '待 DEV/CTO 同批交付'
+        Skip-Case 'T38 docs sync: three surfaces describe the planner subgroup, planner-scenarios only drops the old claim (AC-PSG-6)' '待 DEV/CTO 同批交付'
     }
 
     # ---- T39: zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7) ----
+    # 2026-12-15 hardening: both probes run through Invoke-GitLines so a dirty
+    # Windows work tree (git writes LF->CRLF warnings on stderr for OTHER
+    # sessions' in-flight edits) can no longer abort the suite before the
+    # summary line. The assertion itself is UNCHANGED — dsh/ must show zero
+    # diff and zero porcelain status. A hit stays a FAIL, never a SKIP: the R4
+    # mechanical check and the VERIFY precondition both require a clean tree,
+    # and the FAIL detail lists the offending paths so a reader can attribute
+    # them ("touched by this task" vs "another session's in-flight work").
     $psgRepoRoot39 = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $dshDiff = @(& git -C $psgRepoRoot39 -c core.quotepath=false diff --name-only HEAD -- dsh 2>$null)
-    $dshStatus = @(& git -C $psgRepoRoot39 -c core.quotepath=false status --porcelain -- dsh 2>$null)
-    Assert-True (((@($dshDiff) -join '').Trim() -eq '') -and ((@($dshStatus) -join '').Trim() -eq '')) 'T39 zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7)' ("diff=$(@($dshDiff) -join ',') status=$(@($dshStatus) -join ',')")
+    $dshDiff = @(Invoke-GitLines -Repo $psgRepoRoot39 -GitArgs @('diff', '--name-only', 'HEAD', '--', 'dsh') | Where-Object { $_.Trim() -ne '' })
+    $dshStatus = @(Invoke-GitLines -Repo $psgRepoRoot39 -GitArgs @('status', '--porcelain', '--', 'dsh') | Where-Object { $_.Trim() -ne '' })
+    $dshDetail = "diff=[{0}] status=[{1}]" -f ($dshDiff -join ' | '), ($dshStatus -join ' | ')
+    Assert-True (($dshDiff.Count -eq 0) -and ($dshStatus.Count -eq 0)) 'T39 zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7)' $dshDetail
 
     # ---- T40: planner-context detection never rewrites the planner identity (read-side only) ----
     if ($planner30 -ne '') {
@@ -1027,6 +1162,95 @@ try {
     $unexpectedPsgCalls = @(Read-StubCalls | Where-Object { $allowedPsgMethods -notcontains [string]$_.method })
     Assert-True ($unexpectedPsgCalls.Count -eq 0) 'T41 no re-parent / update RPC is ever issued (existing sessions are never re-grouped, R5)' ("unexpected=$(@($unexpectedPsgCalls | ForEach-Object { $_.method }) -join ',')")
     Assert-True ((Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw -Encoding UTF8) -eq $reg41Before) 'T41 the requirement-root registry is never rewritten by dispatch (R5)'
+
+    # ============ T42–T45: planner-identity unit plate + intake-origin sidecar ============
+    # DEV additions for 2026-12-10 dsh-session-grouping-planner-subgroup. Unlike
+    # the behavioural guards above these assert the MECHANICAL contract directly
+    # (two shapes / activity filter / per-signal evidence / sidecar priority).
+    . (Join-Path $EngineDir 'lib/planner-identity.ps1')
+
+    # ---- T42: Get-PlannerContext two shapes + activity filter ----
+    $pb42Old = New-PlannerBinding -RunId 'pb-42-old' -SessionId 'sid-42'
+    $pb42New = New-PlannerBinding -RunId 'pb-42-new' -SessionId 'sid-42'
+    (Get-Item -LiteralPath $pb42Old).LastWriteTime = (Get-Date).AddMinutes(-10)
+    (Get-Item -LiteralPath $pb42New).LastWriteTime = (Get-Date)
+    $ctx42All = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-42' -All
+    Assert-True ($ctx42All.isPlanner -eq $true -and @($ctx42All.runs).Count -eq 2) 'T42 -All lists every active run bound to the planner session' ("runs=$(@($ctx42All.runs).Count)")
+    Assert-True ((@($ctx42All.runs)[0].runId -eq 'pb-42-new') -and (@($ctx42All.runs)[1].runId -eq 'pb-42-old')) 'T42 -All orders candidates by directory mtime desc' (@($ctx42All.runs | ForEach-Object { $_.runId }) -join ',')
+    Assert-True (@($ctx42All.runs | Where-Object { [string]$_.state -eq 'running' }).Count -eq 2) 'T42 every -All candidate carries its manifest state' (@($ctx42All.runs | ForEach-Object { [string]$_.state }) -join ',')
+    $ctx42One = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-42'
+    Assert-True ($ctx42One.isPlanner -eq $true -and $ctx42One.runId -eq 'pb-42-new') 'T42 single-return shape returns the first matching active run' ("runId=$($ctx42One.runId)")
+    $null = New-PlannerBinding -RunId 'pb-42-concluded' -SessionId 'sid-42-concluded' -State 'concluded'
+    $ctx42Concl = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-42-concluded'
+    $ctx42ConclAll = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-42-concluded' -All
+    Assert-True ($ctx42Concl.isPlanner -eq $false -and $ctx42ConclAll.isPlanner -eq $false -and @($ctx42ConclAll.runs).Count -eq 0) 'T42 a concluded run is excluded from BOTH shapes (isPlanner=false / runs=@())'
+    $null = New-PlannerBinding -RunId 'pb-42-nomanifest' -SessionId 'sid-42-nomanifest' -NoManifest
+    $ctx42NoMan = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-42-nomanifest' -All
+    Assert-True (@($ctx42NoMan.runs).Count -eq 1 -and [string]@($ctx42NoMan.runs)[0].state -eq 'unknown' -and $ctx42NoMan.isPlanner -eq $true) 'T42 a missing manifest keeps the run as a candidate with state=unknown' ("state=$([string]@($ctx42NoMan.runs)[0].state)")
+    $prevSid42 = $env:DSH_SESSION_ID
+    Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
+    try { $ctx42NoSid = Get-PlannerContext -RepoRoot $Work -SessionId '' }
+    finally { if ($prevSid42) { $env:DSH_SESSION_ID = $prevSid42 } }
+    Assert-True ($ctx42NoSid.isPlanner -eq $false) 'T42 without a session id the context is never a planner'
+
+    # ---- T43: each of the three signals identifies the planner; stale lease still does ----
+    $null = New-PlannerBinding -RunId 'pb-43-binding' -SessionId 'sid-43-binding' -Signal 'planner-binding'
+    $null = New-PlannerBinding -RunId 'pb-43-roster' -SessionId 'sid-43-roster' -Signal 'roster'
+    $null = New-PlannerBinding -RunId 'pb-43-lease' -SessionId 'sid-43-lease' -Signal 'lease'
+    $ctx43B = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-43-binding'
+    $ctx43R = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-43-roster'
+    $ctx43L = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-43-lease'
+    Assert-True ($ctx43B.isPlanner -eq $true -and $ctx43B.signal -eq 'planner-binding') 'T43 signal ① state/planner.json dsh_session_id identifies the planner' ("signal=$($ctx43B.signal)")
+    Assert-True ($ctx43R.isPlanner -eq $true -and $ctx43R.signal -eq 'roster') 'T43 signal ② the roster row role=PLANNER identifies the planner' ("signal=$($ctx43R.signal)")
+    Assert-True ($ctx43L.isPlanner -eq $true -and $ctx43L.signal -eq 'lease') 'T43 signal ③ the planner lease holder identifies the planner' ("signal=$($ctx43L.signal)")
+    $lease43Path = Join-Path $Work '.rdd/goal-trees/pb-43-lease/planner-lease.json'
+    $lease43 = Get-Content -LiteralPath $lease43Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $lease43 | Add-Member -NotePropertyName stale -NotePropertyValue $true -Force
+    $lease43 | Add-Member -NotePropertyName acquired_at -NotePropertyValue ((Get-Date).ToUniversalTime().AddHours(-3).ToString('o')) -Force
+    Write-Utf8NoBom $lease43Path ($lease43 | ConvertTo-Json -Depth 4)
+    $ctx43Stale = Get-PlannerContext -RepoRoot $Work -SessionId 'sid-43-lease'
+    Assert-True ($ctx43Stale.isPlanner -eq $true -and $ctx43Stale.signal -eq 'lease') 'T43 an expired (stale) lease still identifies the planner (identity vs liveness)' ("signal=$($ctx43Stale.signal)")
+
+    # ---- T44: intake-origin sidecar -> init roots the archive on the PLANNER ----
+    $null = New-PlannerBinding -RunId 'pb-44-planner' -SessionId 'sess-planner44'
+    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T44 planner-first intake probe') 'sess-planner44'
+    Assert-True ($r.exit -eq 0 -and (Get-LastCreateParent) -eq 'sess-planner44') 'T44 planner-first intake PM parents to the planner session' ("parent=$(Get-LastCreateParent)")
+    $pm44 = [string]((Get-CreateCalls)[-1].assigned_sid)
+    $intakePath = Join-Path $Work '.rdd/lineage-intake.json'
+    $intakeMap = $null
+    if (Test-Path -LiteralPath $intakePath -PathType Leaf) { $intakeMap = Get-Content -LiteralPath $intakePath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    Assert-True ($pm44 -ne '' -and $null -ne $intakeMap -and $null -ne $intakeMap.PSObject.Properties[$pm44] -and [string]$intakeMap.PSObject.Properties[$pm44].Value.plannerSessionId -eq 'sess-planner44') 'T44 the intake-origin sidecar keys the CREATED PM session to the planner' "pm=$pm44"
+    $arch44 = Join-Path $Work '.rdd/changes/archive/sl-t44'
+    New-Item -ItemType Directory -Path (Join-Path $arch44 'requirements') -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $arch44 'requirements/overview.md') "# sl-t44`n`nplanner-first root 测试归档。`n"
+    Write-Utf8NoBom (Join-Path $Work 'sl-t44-init.json') '[{"title":"T44","requirement":"requirements/t1.md","currentOwners":["PM"],"designDocs":[]}]'
+    $prevSid44 = $env:DSH_SESSION_ID
+    $env:DSH_SESSION_ID = $pm44
+    try { $r44 = Invoke-Ps1 $FlowPs1 @('-Command', 'init', '-Archive', '.rdd/changes/archive/sl-t44', '-TasksFile', 'sl-t44-init.json') }
+    finally { if ($prevSid44) { $env:DSH_SESSION_ID = $prevSid44 } else { Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue } }
+    $root44 = Get-RegistryRoot (Read-Registry) 'sl-t44'
+    Assert-True ($r44.exit -eq 0 -and $root44 -eq 'sess-planner44') 'T44 init in the planner-pulled PM registers the PLANNER as the requirement root' ("exit=$($r44.exit) root=$root44")
+    Assert-True ($r44.err -match '规划者先行') 'T44 the planner-first root registration is narrated on stderr' ($r44.err)
+    $arch44b = Join-Path $Work '.rdd/changes/archive/sl-t44b'
+    New-Item -ItemType Directory -Path (Join-Path $arch44b 'requirements') -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $arch44b 'requirements/overview.md') "# sl-t44b`n`n存量根不回修测试归档。`n"
+    Write-Utf8NoBom (Join-Path $Work 'sl-t44b-init.json') '[{"title":"T44b","requirement":"requirements/t1.md","currentOwners":["PM"],"designDocs":[]}]'
+    Set-RegistryRoot 'sl-t44b' 'sess-legacy44'
+    $env:DSH_SESSION_ID = $pm44
+    try { $r44b = Invoke-Ps1 $FlowPs1 @('-Command', 'init', '-Archive', '.rdd/changes/archive/sl-t44b', '-TasksFile', 'sl-t44b-init.json') }
+    finally { if ($prevSid44) { $env:DSH_SESSION_ID = $prevSid44 } else { Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue } }
+    Assert-True ($r44b.exit -eq 0 -and (Get-RegistryRoot (Read-Registry) 'sl-t44b') -eq 'sess-legacy44') 'T44 an already-recorded root is never re-pointed by the intake origin (R10)' ("root=$(Get-RegistryRoot (Read-Registry) 'sl-t44b')")
+
+    # ---- T45: -NoLineage wins over planner recognition; no intake origin is written ----
+    $null = New-PlannerBinding -RunId 'pb-45-planner' -SessionId 'sess-planner45'
+    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T45 opt-out intake probe', '-NoLineage') 'sess-planner45'
+    Assert-True ($r.exit -eq 0) 'T45 -NoArchive -NoLineage intake from a planner session succeeded' ($r.raw)
+    $last45 = (Get-CreateCalls)[-1]
+    Assert-True ($null -eq $last45.payload.PSObject.Properties['parentSessionId']) 'T45 -NoLineage keeps the top-level escape hatch even for a planner caller' (($last45.payload | ConvertTo-Json -Compress))
+    $pm45 = [string]$last45.assigned_sid
+    $intakeMap45 = $null
+    if (Test-Path -LiteralPath $intakePath -PathType Leaf) { $intakeMap45 = Get-Content -LiteralPath $intakePath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    Assert-True ($pm45 -ne '' -and ($null -eq $intakeMap45 -or $null -eq $intakeMap45.PSObject.Properties[$pm45])) 'T45 an opt-out intake writes NO intake-origin key (optout wins)' "pm=$pm45"
 }
 finally {
     Pop-Location
