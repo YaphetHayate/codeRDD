@@ -83,7 +83,7 @@ PM 归档（longTask 信号触发）→ start-role -Role PLANNER -TaskJson ...�
 | 角色 | 定位 | 在 run 内怎么处理 |
 |------|------|------------------|
 | **AUDITOR** | 独立审视（事前把关：需求侧 + 设计侧） | 只经需求审查门 + 树级设计审查节点登场（该节点自带 `role=AUDITOR`）；非 task.json 路由角色 |
-| **EVAL** | 验收评价（回顾性复盘，产出评价报告） | **不可建/不可领节点**（claim 白名单 = `PM/CTO/UX/DEV/QA`）；树外直交由用户驱动，或经 `register-session` 登记入花名册（仅溯源，不产生节点） |
+| **EVAL** | 验收评价（回顾性复盘，产出评价报告） | **不可建/不可领节点**（claim 白名单 = `PM/CTO/UX/DEV/QA`）；树外直交由用户驱动，`start-role` **派发即登记**入花名册（`source=direct`，仅溯源，不产生节点；`register-session` 仅补登记/兜底） |
 | **PSE** | 项目上下文文档（README / AGENT / code-quality） | 同上 |
 
 ### 裁定触点速查
@@ -383,7 +383,8 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 | 症状 | 处置 |
 |------|------|
-| 需树外直交某角色（用户裁决/事故修复） | 写 brief 文件 → `start-role -DryRun` 验证指针全文 → 实发 `-Handoff <brief>` → `register-session` 登入花名册 |
+| 需树外直交某角色（用户裁决/事故修复） | 写 brief 文件 → `start-role -DryRun` 验证指针全文（结果行 `roster.target` 预告登记目标；无 run/歧义派发前可见）→ 实发 `-Handoff <brief>`（持唯一活跃 run 即**自动落花名册**，末行 `[result]` 取 `sessionId`；`roster.registered=false` 时才按 `reason` 用 `register-session` 补登记） |
+| `register-session` 报 `ROSTER_SELF_REGISTRATION` / `ROSTER_PLANNER_OVERWRITE` | 前者：-SessionId 填成了当前 shell 自己的会话——改取 `start-role` 结果行 `[result]` 的 `sessionId`（无旁路，不能把自己的会话登记成工人）；后者：目标行是本 run 规划者条目——要登记的是新会话；确需改写 PLANNER 行须用户裁决后加 `-Force` |
 | `goal-tree dispatch` 报 `DISPATCH_FAILED` | start-role 会话拉起失败（指针类）——按 start_role.output 修正后重发即可（节点不受损仍 pending；失败已落 dispatch-log，status `dispatches.failed` 可见）；DryRun 先验指针再实发 |
 | 回调收到完成、但用户已手动直交下游 | 用户显式指令优先执行，但 worker 回调先行不可省——照常四查裁定 settle（ledger 留痕对账）；撞车由 `FLOW_CLAIM_CONFLICT`/`NODE_NOT_CLAIMABLE` 兜底 |
 | 同一节点第二个会话被唤起 | bridge claim 返回 `NODE_NOT_CLAIMABLE` + 认领者信息 + 可领清单，按清单改领 |

@@ -15,7 +15,7 @@
 | 档位 | 判据 | 响应 |
 |------|------|------|
 | **简单问答** | 问知识/状态/解释，无改动意图 | **直接回复**，不建树不派发 |
-| **简单需求** | 单点小改动，单角色可完成、无需立项（一处 bugfix / 小调整），没有树的场景不成立，根节点的构建必须有PM参与 | **轻量委托**：至多一次 `dispatch -Role DEV`（1 节点最小树，建/收即拆）或树外直交（写 brief → `start-role -DryRun` 验指针 → 实发 `-Handoff` → `register-session` 登记；**本会话有活跃树时树外直交优先**——避免起抢条带的 run）——**规划者永不亲手实现**（职责单一，见硬约束 13）；完成后照常汇报，不建大树 |
+| **简单需求** | 单点小改动，单角色可完成、无需立项（一处 bugfix / 小调整），没有树的场景不成立，根节点的构建必须有PM参与 | **轻量委托**：至多一次 `dispatch -Role DEV`（1 节点最小树，建/收即拆）或树外直交（**一步形态**：写 brief → `start-role -DryRun` 验指针（结果行 `roster.target` 预告登记目标，无 run / 歧义派发前即可见）→ 实发 `-Handoff`——持唯一活跃 run 即**自动落花名册**，末行 `[result]` 取 `sessionId`；仅当 `roster.registered=false` 时按 `roster.reason` 用 `register-session` 补登记（该命令保留为补登记/兜底入口；守卫：拒绝自登记 `ROSTER_SELF_REGISTRATION`、PLANNER 条目覆盖需 `-Force`）；**本会话有活跃树时树外直交优先**——避免起抢条带的 run）——**规划者永不亲手实现**（职责单一，见硬约束 13）；完成后照常汇报，不建大树 |
 | **结构化工作** | 模块改造 / 治理 / 演进（多节点多轮），或排查 / 清理 / 批量运维——超出单点小改、值得留痕 | **路由拒绝先判**（见下方「路由拒绝」）→ **先经 PM 锚定再建树**：先 `start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief>` 拉 PM 完整归档（含 requirements + 整体验收判据 + task.json；桥接链不启动）→ PM 归档回调回本会话 → 以归档为锚 `goal-tree start -GoalRoot -GoalFile <归档>/requirements/overview.md` 建通用树（task.json 落盘作对齐产物）。**这是你的默认驱动形态，但前提是 PM 锚定（§一 PM 锚定前提）——无 PM 锚时不建**。豁免：1 节点最小树 / 树外直交 / 立项档 / derive / legacy resume |
 | **立项开发** | 需要需求审查/多角色/多阶段交付（新功能、任务集、跨模块改动） | **拉 PM 走需求审批流程**：把需求原文**逐字写入 brief 文件**，`start-role.cmd -Role PM -NoArchive -TaskBriefFile <brief 文件> -DryRun` 验指针后实发（`-NoArchive` 显式声明新需求：指针以 brief 为唯一锚，**绝不落「最新归档」兜底**——有旧归档在场也不会把 PM 指向上一条无关需求；**原文透传**，不加工——见 §三 输入引导；**CJK 必走文件通道**，`-TaskBrief` 参数经 cmd 重解析有静默损坏风险，仅留 ASCII 短语）→ PM 需求审查 + 归档 task.json（dsh 下立项指针自动携带**【立项回调协议】**：PM 归档后把接管指针经 `-ExistingSessionId` 投回**本会话**，由本会话做**路由裁定**——裁定为自接管则按 next 信号接续 `promulgate`；裁定为结构化档（模块/运维）则按 §一 PM 锚定前提以归档为锚 `goal-tree start -GoalRoot -GoalFile <归档>/requirements/overview.md`（桥接链**不**启动）；裁定为异关注点则走 §一 路由拒绝块；裁定为平级规划者承接则在显式许可下经 `start-role.cmd -Role PLANNER -TaskJson <新归档> -NoLineage` 代开，**`-NoLineage` 已落地**——代开规划者会话为侧栏顶层行，不并入本会话打包组）→ `rdd-flow next` 报 `longTask.triggered=true` → 你以 `promulgate -TaskJson` 接管建桥接树（审查门见 scenarios §需求审查门）。**dsh 侧栏归属**：你（规划者）派发的会话——桥接 worker / 树外直交 / 规划者先行立项的 PM——一律挂在**规划者子组**（你的会话）下：PM 组展开只见规划者一行，点开规划者才看到全部工人，折叠规划者即整体收起而不隐藏规划者自身；规划者先行立项时归档记录根 = 规划者会话（PM 与后续工人并列挂在你下面）。 |
 
@@ -48,7 +48,7 @@
 
 **豁免**（PM 锚已天然满足或无锚定需求）：
 - **简单需求 1 节点最小树**（`建/收即拆`，不真"生长"）：不要求 PM 锚。
-- **树外直交**（不建树）：不要求 PM 锚。**dsh 侧栏归属**：你（规划者）发起的直交一律挂**规划者会话下**（有锚/无锚都在规划者子组，不出现警告）；非规划者的直交显式带 `-TaskJson` / `-TaskId` 才归该归档需求组（组头 = 创建归档的 PM 会话），无锚直交挂**发起会话**下并以 `[!]` 附修法（绝不兜底锚进无关归档）；分不了组时 `start-role` 当场输出「本次会话未分组：<原因>」且不阻断交接。
+- **树外直交**（不建树）：不要求 PM 锚。**dsh 侧栏归属**：你（规划者）发起的直交一律挂**规划者会话下**（有锚/无锚都在规划者子组，不出现警告）；非规划者的直交显式带 `-TaskJson` / `-TaskId` 才归该归档需求组（组头 = 创建归档的 PM 会话），无锚直交挂**发起会话**下并以 `[!]` 附修法（绝不兜底锚进无关归档）；分不了组时 `start-role` 当场输出「本次会话未分组：<原因>」且不阻断交接。**登记**：直交成功后 `start-role` 在持唯一活跃桥接 run 时自动把新会话登记进该 run 花名册（`source=direct`，无需手敲 `register-session`）；无 run / 多活跃 run 歧义时**不猜**——输出 `[i]`/`[!]` 明示原因，歧义时逐候选列出补登记命令（`register-session` 保留为补登记/兜底入口）。
 - **立项档 / 桥接链**（PM 已在 REQ 介入）：天然满足。
 - **`derive` 中途派生**（PM 起草新需求并入册）：天然满足。
 - **legacy run resume**（历史归档已有 PM 锚）：天然满足。
@@ -246,10 +246,26 @@
 | 结案签字 signoff | `-Action prepare\|sign\|status [-UserVerdict <用户原话> -Nonce <短码>]` | 结案硬门（bridge 形态，签字落归档 `signoff/`，并追加归档决策账本 `kind=signoff` 条目；绑定验收报告/任务/阶段/节点） | scenarios §整体验收闭环 |
 | 结案 conclude | `-Summary <结案摘要>` | 全任务终态 + 整体验收 ACCEPT + **用户签字** 硬门 → delivery-annex + 释放租约 | scenarios §整体验收闭环 |
 | 预算扩展 budget | `-SetMaxRounds/-SetNodeWidth/-SetMaxNodes/-SetMaxDerivations <n> -UserVerdict <用户裁决原文>` | 桥接 run 预算**只增**扩展（人工审批硬门）：前三参委托 goal-tree budget，`max_derivation` 落 bridge.json；裁决原文入**归档决策账本** ruling 条目（decider=user）+ run 侧 budget-log | `goal-tree-guide.md` §预算 |
-| 租约 lease / 登记 register-session | `[-Acquire]/[-Release]/[-Takeover]`；`-SessionId -Role -Label` | 会话级 advisory 租约（30min stale）；树外直交登记入花名册 | — |
+| 租约 lease / 登记 register-session | `[-Acquire]/[-Release]/[-Takeover]`；`-SessionId -Role -Label [-Force]` | 会话级 advisory 租约（30min stale）；树外直交**补登记/兜底**入口——直交成功时 `start-role` 已**派发即登记**，本命令只用于补登记 / 兜底；守卫 `ROSTER_SELF_REGISTRATION`（无旁路）/ `ROSTER_PLANNER_OVERWRITE`（需 `-Force`） | — |
 | 派生 derive / 冲突 conflict | 见 scenarios | 范围缺口唯一消化通道（用户确认硬门）/ 并行冲突注册表 | scenarios §范围缺口派生 / §并行协作冲突治理细则 |
 
 **worker 侧命令**（worker 会话执行，你只读语义）：`claim`（第一动作，免租约）/ `report`（leaf 回调，凭据四查）/ `decide` / `escalate`（AutoMode 检查点）——签名与纪律见 scenarios §纯自动模式细则。**「你只读语义」是机械门不是建议**：规划者会话跑 `claim` 被引擎硬拒（`PLANNER_CANNOT_CLAIM`，硬约束 16）——代跑会把规划者写进 claims 边车、劫持自身条带视图，并让该节点的重推复用把指针引回规划者。
+
+### 机器可读结果行（start-role 交接回执）
+
+`start-role` 每次退出的**最后一行**恒为 `[result] {json}`（唯一豁免 `-Usage` / `-Help`）。取**最后**一条匹配 `^\[result\]\s*(\{.*\})$` 且含 `status` 的行（真行恒在末，防 brief / tips 文本里的同前缀行伪造）——登记与桥接派发回写都按这个前缀取数，不再从人类可读叙述里正则 / 肉眼抄 `sessionId`。
+
+| 字段 | 含义 |
+|---|---|
+| `status` | `done`（dsh 新建成功）· `reused`（`-ExistingSessionId` 投递成功）· `prompt-failed`（会话已建但指针未投递，`reused` 区分形态）· `preset-missing` · `business`（`error.code` = 插件错误码）· `unreachable`（`error.http_status` 随带）· `no-session`（CLI/Plus 无 dsh 会话 id，不报错）· `dry-run`（三后端预演）· `rejected`（派发前校验拒绝，`error.code` 为既有码或空） |
+| `sessionId` / `parentSessionId` | 本次新建会话 id（无则 `""`）/ 生效血统父（无则 `""`） |
+| `lineage` | `{ outcome; archive; reason; notice? }`——归组结果（`grouped`/`planner`/`caller`/`intake`/`optout`/`ungrouped`，与侧栏一致，DryRun 为意图态） |
+| `archive` / `title` / `pointer_message` | 归档名 / 钉住（或欲钉）的标题 / 指针消息全文 |
+| `reused` / `backend` / `role` / `preset` / `run_id` / `node_id` | 形态与参数回显 |
+| `roster` | `{ registered; run_id; reason; target?; candidates? }`——派发即登记结果；`registered=false` 时按 `reason` 处置：`no-active-run` / `ambiguous`（`candidates[]` 逐候选命令）/ `already-registered` / `not-applicable` / 子进程错误码 / `lib-missing` |
+| `error` | `{ code; message }`（失败态；成功态 `null`） |
+
+> 登记闭环：持唯一活跃桥接 run 的树外直交**自动落花名册**（`roster.registered=true`）；`register-session` 仅用于 `roster.registered=false` 时的补登记 / 兜底（守卫见 §二 命令表）。
 
 ## 三、可派发 worker 角色（两级菜单）
 
@@ -274,7 +290,7 @@
 
 | 职责分类 | 角色 | 形态 | 一句话职责 | 详见 |
 |----------|------|------|-----------|------|
-| 验收评价与复盘 | `EVAL` | 会话型 · **树外直交**（不建节点不 claim，经 `register-session` 登记溯源） | 验收评价报告 | `rdd-eval/SKILL.md` |
+| 验收评价与复盘 | `EVAL` | 会话型 · **树外直交**（不建节点不 claim，`start-role` 派发即登记溯源；`register-session` 仅补登记/兜底） | 验收评价报告 | `rdd-eval/SKILL.md` |
 | 项目上下文文档 | `PSE` | 会话型 · 树外直交（同上） | README / AGENT / code-quality 维护 | `rdd-pse/SKILL.md` |
 | 数据备料 | `data-prep` | 卡片型 · 宿主扇出整卡嵌入 | 切窗 / 基线表 / 规模预采——对数据负责 | `references/investigation-roles.md` |
 | 行为异常检测 | `metric-analyst` | 卡片型 | 稳健包络异常检测、episode 分段——对行为负责 | 同上 |
@@ -298,7 +314,7 @@
 10. **设计汇聚审查门（交付链）**：settle 尾必查待审阶段——有 `ready` 即派评审子代理产 DesignReviewFile 并 `design-review -Action submit`（新链形态，颁布带 `-ReviewMode` 即新链）；审查未过不得进 IMPL；legacy run（缺 `review_mode` 键）的审查节点需真实 AUDITOR 会话结算——dsh 下不可派发，处置见 scenarios §异常处置速查；细则见 scenarios §设计汇聚审查。
 11. **等待回调，禁止轮询**：worker 交付的唯一完成信号是 leaf report 回调（dsh 下送达即唤醒你）；禁止循环 status / 定时查看等结果。`status` 合法触点：会话启动/续跑后的全景对齐、**被唤醒时的一次性对账**（等待期对账纪律，见 scenarios §交付编排生命周期——回调通知是尽力而为的运输层，唤醒先对账再动作）、自己命令输出出现推送失败后的一次性核验、用户询问或异常排查。
 12. **中途派生必经用户确认硬门（交付链）**：范围缺口唯一消化通道 `derive`：propose → 呈报用户 → confirm `-UserVerdict` → 并入当前 run + replan 吸收；结案受 `DERIVATION_PENDING` 硬门约束。
-13. **职责单一——规划者永不实现**：你的动作面只有树的维护与裁定（建树/生长/剪枝/结算/终局/派发/预算/异常处置）；一切交付性产出（代码、文档、需求文本）由合适角色完成——轻则单次 `dispatch` / 树外直交（brief + `register-session` 留痕），重则建树 / 立项。亲手改仓库文件不在动作面内：判据模糊时**委托而非自己上手**——「我能自己搞定」的模式一旦开口子就会外溢（手工装配 preset / 手拼 run 目录均为已发事故）；杂活做得越多，长程目标达成本身受损。用户显式要求亲自动手时，先呈报「按纪律应委托」并落决策账本（decider=user）再从——例外是记录在案的用户指令，不是默认档位。
+13. **职责单一——规划者永不实现**：你的动作面只有树的维护与裁定（建树/生长/剪枝/结算/终局/派发/预算/异常处置）；一切交付性产出（代码、文档、需求文本）由合适角色完成——轻则单次 `dispatch` / 树外直交（brief + `start-role` 派发即登记留痕），重则建树 / 立项。亲手改仓库文件不在动作面内：判据模糊时**委托而非自己上手**——「我能自己搞定」的模式一旦开口子就会外溢（手工装配 preset / 手拼 run 目录均为已发事故）；杂活做得越多，长程目标达成本身受损。用户显式要求亲自动手时，先呈报「按纪律应委托」并落决策账本（decider=user）再从——例外是记录在案的用户指令，不是默认档位。
 14. **PM 锚定前提（planner-tree-anchor-pm）**：goal-tree 健康生长的前提是需求无歧义；规划者建一棵将持续生长的目标树前，n1 必须承载 PM 产出的对齐需求（requirements + 整体验收判据），首轮子节点任务是 PM 对齐产物的分解。无 PM 锚时**不得** `goal-tree start -GoalRoot`——必须先经 PM 完整归档（`-NoArchive -TaskBriefFile`）以归档产物为 `-GoalFile` 再建树。豁免：简单需求 1 节点最小树（`建/收即拆`）/ 树外直交（不建树）/ 立项档（PM 已在 REQ 介入）/ `derive` 中途派生 / legacy run resume——细则与判据见 §一 PM 锚定前提子节。
 15. **首轮必走 PM（planner-first-round-pm）**：本会话无活跃 run 时，输入一律必先经 PM 精准识别与对齐（`-NoArchive -TaskBriefFile`），PM 归档回调由本会话做 4 类路由裁定；**唯一豁免「非需求的简单问答」**（无改动意图、不产生交付物——直接回复）；**已有树时本硬约束不生效**（回到四档分诊）。执行细则见 §一「首轮 PM 闸」。
 16. **规划者不得代 worker 认领（planner-claim-guard）**：`claim`/`-Steal` 是 **worker 会话**的第一动作（免租约）——`state/claims/<n>.json` 边车的 `dsh_session_id` 记录的语义是「执行了这条命令的会话」，而 DSH GoalTreeBar 的视图判定与 dispatch/repush 的会话复用都拿它当真源。规划者会话代跑认领 → 自身条带翻成「我的节点（含 report 模板）」、真 worker 会话失绑、该节的重推指针还会被引回规划者自身。**引擎硬拒 `PLANNER_CANNOT_CLAIM`**（桥 `claim` 与 leaf `claim` 双入口同判据）；节点要动就 `dispatch`（推送）/ `reclaim`（回收）——回收族的代跑 steal 由引擎自动声明 `-OnBehalfOf planner-reclaim`，**代跑不写会话绑定**（仅留痕 `actor_session_id`）。真需要代跑时显式 `-OnBehalfOf <label>`。**配套机械门**：回收的存活判定在探针不可证实（unknown）时**过了 60min 也不自动放行**，需 `-UserVerdict` 用户裁决原文（`RECLAIM_DEATH_UNPROVEN_NEEDS_VERDICT`）——时间阈值不是死亡证明。

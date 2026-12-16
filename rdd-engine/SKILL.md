@@ -162,7 +162,7 @@ $rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; 
 
 **Plus 后端**：脚本据 TaskId/TaskJson 定位归档，发送指针消息 `请处理 .rdd/changes/archive/<name>/ 下的需求。`（见 `transition-guide.md` 入口 B2），由目标员工的 `agent_mode` 绑定的角色 SKILL 接管。
 
-**dsh 后端**：发送同样的 B2 指针消息；preset 按命名约定 `rdd-<角色小写>` 绑定（先经 `agentPreset.list` 预检，miss 报错并列出可用 preset），会话先经 `workspace.create` resolve-or-create 项目 workspace、再以 `workspaceId` 创建入账，新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不入 workspace 账，只会落入侧栏底部 Ungrouped 区），指针消息被接受即自动驱动目标角色开工。dsh 不可达时报错并回退人工指引（不降级 CLI 开窗）；`-EmployeeId` 属 Plus 语义，dsh 分支显式忽略。
+**dsh 后端**：发送同样的 B2 指针消息；preset 按命名约定 `rdd-<角色小写>` 绑定（先经 `agentPreset.list` 预检，miss 报错并列出可用 preset），会话先经 `workspace.create` resolve-or-create 项目 workspace、再以 `workspaceId` 创建入账，新会话直接出现在 Web GUI 侧栏的项目 workspace 文件夹内（cwd-only 创建不入 workspace 账，只会落入侧栏底部 Ungrouped 区），指针消息被接受即自动驱动目标角色开工。dsh 不可达时报错并回退人工指引（不降级 CLI 开窗）；`-EmployeeId` 属 Plus 语义，dsh 分支显式忽略。**每次调用退出的最后一行恒为机器可读结果** `[result] {json}`（`status` / `sessionId` / `parentSessionId` / `lineage` / `archive` / `title` / `pointer_message` / `roster` 等，字段表见 `references/planner-guide.md`「机器可读结果行」；唯一豁免 `-Usage` / `-Help`）——规划者登记与桥接派发回写都按此前缀取 sessionId，不再正则抓人类可读输出；CLI / Plus 后端以 `status=no-session` 输出（无 dsh 会话 id，不报错）。树外直交（`-Handoff` / `-SessionLabel`）在持唯一活跃桥接 run 时**派发即登记**（`roster.registered=true`），`register-session` 保留为补登记 / 兜底入口。
 
 脚本不校验 TaskId 有效性，由目标角色拉 handoff 时自行判断。详见 `references/transition-guide.md` 入口 B0。
 

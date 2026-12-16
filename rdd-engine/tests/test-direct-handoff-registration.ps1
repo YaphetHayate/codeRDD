@@ -533,7 +533,9 @@ try {
         $ptrS = Get-PointerText $mrSelf.obj
         Assert-True ($sidS.text -eq $shape.sid) ('DHR-T3a 适配层自检：sessionId 解析（' + $tag + '）') ("got=$($sidS.text)")
         Assert-True ($parS.present) ('DHR-T3b 适配层自检：parentSessionId 字段存在（' + $tag + '）') ''
-        Assert-True ($outS.present -and $outS.text -match '(?i)grouped|caller|intake|optout|ungrouped') ('DHR-T3c 适配层自检：归组 outcome 解析（' + $tag + '）') ("got=$($outS.text)")
+        # 2026-12-15 M-B: same enum mirror as DHR-101e — keep planner in sync so the
+        # two assertions cannot drift apart (synthetic samples stay grouped/caller).
+        Assert-True ($outS.present -and $outS.text -match '(?i)grouped|planner|caller|intake|optout|ungrouped') ('DHR-T3c 适配层自检：归组 outcome 解析（' + $tag + '）') ("got=$($outS.text)")
         Assert-True ($archS.text -match $shape.arch) ('DHR-T3d 适配层自检：归档名解析（' + $tag + '）') ("got=$($archS.text)")
         Assert-True ($titleS.text -eq $shape.title) ('DHR-T3e 适配层自检：标题解析（' + $tag + '）') ("got=$($titleS.text)")
         Assert-True ($ptrS.text -match $shape.arch) ('DHR-T3f 适配层自检：指针消息解析（' + $tag + '）') ("got=$($ptrS.text)")
@@ -579,7 +581,9 @@ try {
         $parF = Get-ParentIdText $mr.obj
         Assert-True ($parF.present) 'DHR-101d AC-1 结果含 parentSessionId 字段（值可为空=未分组）' ("field=$($parF.text)")
         $outF = Get-OutcomeText $mr.obj
-        Assert-True ($outF.present -and $outF.text -match '(?i)grouped|caller|intake|optout|ungrouped') 'DHR-101e AC-1 结果含归组 outcome（grouped/caller/intake/optout）' ("field=$($outF.text)")
+        # 2026-12-15 M-A (S1 第 4 轮审查 advisory): planner 是 #1 新增的 outcome 值
+        # （规划者发起的直交），#2 的结果行直接透传该枚举 —— 枚举镜像必须同步。
+        Assert-True ($outF.present -and $outF.text -match '(?i)grouped|planner|caller|intake|optout|ungrouped') 'DHR-101e AC-1 结果含归组 outcome（grouped/planner/caller/intake/optout/ungrouped）' ("field=$($outF.text)")
         $archF = Get-ArchiveField $mr.obj
         Assert-True ($archF.present -and $archF.text -match 'dhr-a1') 'DHR-101f AC-1 结果含归档名' ("field=$($archF.text)")
         $titleF = Get-TitleText $mr.obj

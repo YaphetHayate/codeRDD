@@ -336,9 +336,21 @@ param(
 
     # register-session (planner-session-roster): off-tree direct-handoff
     # registration into the run's sessions.json roster — the planner records
-    # the dsh session start-role just created ([直交] <标签>·<角色>)
+    # the dsh session start-role just created ([直交] <标签>·<角色>). Today this
+    # is the 补登记 / 兜底 entry: start-role auto-registers on dispatch when the
+    # caller holds exactly one active bridge run (direct-handoff-registration-
+    # closure #2). Two roster guards ride the write (Test-RosterGuard):
+    # ROSTER_SELF_REGISTRATION (no bypass: never register your OWN session as a
+    # worker) and ROSTER_PLANNER_OVERWRITE (a role=PLANNER row may only be
+    # rewritten after user adjudication, with -Force).
     [string]$SessionId,
     [string]$Label,
+
+    # register-session override (direct-handoff-registration-closure #2):
+    # explicit user adjudication to rewrite a role=PLANNER roster row into a
+    # worker role (without it the write is rejected ROSTER_PLANNER_OVERWRITE).
+    # The self-registration guard has NO bypass.
+    [switch]$Force,
 
     # settle
     [string]$Note,
@@ -433,7 +445,7 @@ delivery-bridge.cmd — 交付桥接 CLI（大需求：PM 归档任务集的整�
                （结案签字硬门：conclude 不可由规划者独自触发——prepare 取摘要+短码呈用户，
                  用户给原话后 sign 落签；签字绑定验收报告/任务/阶段/节点内容，变了即失效）
   conclude     -Summary <结案摘要>                                     （必须有有效签字）
-  lease        -Takeover（规划者租约留痕）· register-session（树外直交会话登记入花名册）
+  lease        -Takeover（规划者租约留痕）· register-session（树外直交会话登记入花名册——通常由 start-role 派发即登记自动完成，本命令是补登记/兜底入口；守卫：自登记 ROSTER_SELF_REGISTRATION 无旁路、PLANNER 条目覆盖需 -Force）
   decide / escalate / conflict / replan / derive / design-review        （裁定与计划修正族）
 "@ 
 }
@@ -1194,12 +1206,47 @@ function Write-RosterFile {
     }
 }
 
+function Test-RosterGuard {
+    # 花名册写入守卫（direct-handoff-registration-closure #2）——唯一 upsert 点
+    # Add-RosterEntry 的「读花名册之后、写文件之前」判据（四条写入路径同门：
+    # 手动 register-session / start-role 自动登记 / 桥接 Register-PushedSession /
+    # Register-PlannerBody）。返回 @{ allowed; code; message }：
+    #   ROSTER_SELF_REGISTRATION  -SessionId = 当前 shell 自己的会话 ∧ Role≠PLANNER
+    #                             无旁路：派发者永远不会是自己的工人（派发的正确
+    #                             id 取 start-role 结果行的 sessionId）
+    #   ROSTER_PLANNER_OVERWRITE  既有行 role=PLANNER ∧ 新 Role≠PLANNER ∧ 无 -Force
+    # 放行：PLANNER→PLANNER（续跑/接管幂等）、worker→PLANNER（接管升级为规划者）。
+    param([string]$SessionId, [string]$Role, $ExistingEntry, [switch]$Force)
+    if ([string]::IsNullOrWhiteSpace($SessionId)) { return @{ allowed = $true; code = ""; message = "" } }
+    $current = [string]$env:DSH_SESSION_ID
+    if (-not [string]::IsNullOrWhiteSpace($current) -and $SessionId -eq $current -and $Role -ne "PLANNER") {
+        return @{
+            allowed = $false
+            code    = "ROSTER_SELF_REGISTRATION"
+            message = "拒绝自登记：-SessionId $SessionId 就是当前 shell 自己的会话（DSH_SESSION_ID）——派发者永远不会是自己的工人。请取 start-role 输出的机器可读结果行 [result] 里的 sessionId（本次派发新建的会话）再登记。"
+        }
+    }
+    if ($null -ne $ExistingEntry -and -not $Force) {
+        $existingRole = ""
+        if ($ExistingEntry -is [System.Collections.IDictionary]) { $existingRole = [string]$ExistingEntry['role'] }
+        if ($existingRole -eq "PLANNER" -and $Role -ne "PLANNER") {
+            return @{
+                allowed = $false
+                code    = "ROSTER_PLANNER_OVERWRITE"
+                message = "拒绝改写 PLANNER 条目：花名册中 $SessionId 是本 run 规划者本体（role=PLANNER）；要登记的是 start-role 结果行里的新会话 id。确需把该行改成工人角色须先经用户裁决，再追加 -Force 显式覆盖。"
+            }
+        }
+    }
+    return @{ allowed = $true; code = ""; message = "" }
+}
+
 function Add-RosterEntry {
     # idempotent upsert keyed by session_id: re-registration (planner resume,
     # same-session re-push) refreshes role/node/label/source/title and stamps
     # updated_at while preserving the first created_at. Returns
-    # @{ ok; entry; error } — advisory, never throws.
-    param([string]$RunDir, [string]$RunIdText, [string]$SessionId, [string]$Role, [string]$Node, [string]$Label, [string]$Source, [string]$Title, [int]$Segment = 0)
+    # @{ ok; entry; error } — advisory, never throws. Guarded refusal returns
+    # @{ ok=$false; guarded=$true; code; message } (zero half-writes).
+    param([string]$RunDir, [string]$RunIdText, [string]$SessionId, [string]$Role, [string]$Node, [string]$Label, [string]$Source, [string]$Title, [int]$Segment = 0, [switch]$Force)
     if ([string]::IsNullOrWhiteSpace($SessionId)) { return @{ ok = $false; entry = $null; error = "empty session id" } }
     $roster = Read-Roster $RunDir
     $now = Get-UtcNowIso
@@ -1207,6 +1254,8 @@ function Add-RosterEntry {
     foreach ($s in @($roster.sessions)) {
         if ($null -ne $s -and $s -is [System.Collections.IDictionary] -and [string]$s['session_id'] -eq $SessionId) { $entry = $s; break }
     }
+    $guard = Test-RosterGuard -SessionId $SessionId -Role $Role -ExistingEntry $entry -Force:$Force
+    if (-not $guard.allowed) { return @{ ok = $false; entry = $null; guarded = $true; code = $guard.code; message = $guard.message; error = $guard.message } }
     if ($null -eq $entry) {
         $entry = @{ session_id = $SessionId; created_at = $now }
         $roster.sessions += ,$entry
@@ -1225,16 +1274,19 @@ function Add-RosterEntry {
 }
 
 function Register-PushedSession {
-    # 桥接派发回写：parse the created dsh sessionId out of start-role's success
-    # output ("sessionId: <id>") and upsert the roster row (source=bridge-dispatch,
-    # title mirrors start-role's pinned "[<run短名>] T<#>·<角色>·<节点>"). No
-    # sessionId in the output (CLI/Plus backend) or any write failure -> silent
-    # skip: the push ledger in bridge.json remains the authoritative record.
+    # 桥接派发回写（direct-handoff-registration-closure #2）：从 start-role 的
+    # **机器可读结果行**（`[result] {json}`，见 Read-StartRoleResultLine）取本次
+    # 新建的 dsh sessionId——不再正则匹配人类可读输出；upsert the roster row
+    # (source=bridge-dispatch, title mirrors start-role's pinned
+    # "[<run短名>] T<#>·<角色>·<节点>"). No 机器可读结果行 (CLI/Plus backend, or an
+    # older start-role) or any write failure -> silent skip: the push ledger in
+    # bridge.json remains the authoritative record.
     param([string]$RunDir, [string]$RunIdText, [string]$Stage, [int]$TaskIdNum, [string]$NodeId, [string]$StartRoleText)
     if ([string]::IsNullOrWhiteSpace($StartRoleText)) { return $null }
-    $m = [regex]::Match($StartRoleText, 'sessionId[：:]\s*([A-Za-z0-9][A-Za-z0-9_-]*)')
-    if (-not $m.Success) { return $null }
-    $sid = $m.Groups[1].Value
+    $resultLine = Read-StartRoleResultLine -Text $StartRoleText
+    if ($null -eq $resultLine) { return $null }
+    $sid = [string]$resultLine.sessionId
+    if ([string]::IsNullOrWhiteSpace($sid)) { return $null }
     $title = ""
     $short = ConvertTo-RunShort $RunIdText
     if ($short) {
@@ -1558,6 +1610,27 @@ function Set-NodeRepushFlag {
     $Bridge.pushes[$NodeId]['needs_repush'] = $true
     Write-BridgeFile $RunDir $Bridge
     return $Bridge
+}
+
+function Read-StartRoleResultLine {
+    # 机器可读结果行分类器（direct-handoff-registration-closure #2）：start-role
+    # 每次退出在人类可读叙事之后输出一行 `[result] {json}`（恒为最后一行）。取
+    # **最后**一条匹配该前缀、可 ConvertFrom-Json 且含 status 的行——防 brief /
+    # tips 文本里的同前缀行伪造（真行恒在末）。无结果行（旧版 start-role / 非交接
+    # 输出）→ $null（调用方静默跳过）。
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    $lines = @([string]$Text -split "`r?`n")
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        $line = $lines[$i].Trim()
+        if ($line -notmatch '^\[result\]\s*(\{.*\})\s*$') { continue }
+        $obj = $null
+        try { $obj = $Matches[1] | ConvertFrom-Json } catch { continue }
+        if ($null -eq $obj) { continue }
+        if ($null -eq $obj.PSObject.Properties['status']) { continue }
+        return $obj
+    }
+    return $null
 }
 
 function Get-PushFailureClass {
@@ -10180,8 +10253,11 @@ function Invoke-BridgeRegisterSession {
     $null = Enter-PlannerLease $runDir
 
     $title = "[直交] $Label·$Role"
-    $r = Add-RosterEntry -RunDir $runDir -RunIdText $RunId -SessionId $SessionId -Role $Role -Node $null -Label $Label -Source "direct" -Title $title
-    if (-not $r.ok) { Write-ErrorResult "ROSTER_WRITE_FAILED" "sessions.json write failed: $($r.error)" 3 }
+    $r = Add-RosterEntry -RunDir $runDir -RunIdText $RunId -SessionId $SessionId -Role $Role -Node $null -Label $Label -Source "direct" -Title $title -Force:$Force
+    if (-not $r.ok) {
+        if ($r.guarded) { Write-ErrorResult ([string]$r.code) ([string]$r.message) 1 }
+        Write-ErrorResult "ROSTER_WRITE_FAILED" "sessions.json write failed: $($r.error)" 3
+    }
     return @{
         success = $true
         data    = @{

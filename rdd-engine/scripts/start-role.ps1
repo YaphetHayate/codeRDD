@@ -139,7 +139,111 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Write-Step { param([string]$Message); Write-Host "[*] $Message" -ForegroundColor Cyan }
 function Write-Ok   { param([string]$Message); Write-Host "[+] $Message" -ForegroundColor Green }
-function Write-Err  { param([string]$Message); Write-Host "[x] $Message" -ForegroundColor Red; exit 1 }
+
+# --- 机器可读结果行（direct-handoff-registration-closure #2）--------------------
+# start-role 每次退出**恰好输出一行**前缀标记的结果（`[result] ` + 紧凑 JSON），且
+# 恒为本次调用的最后一行（唯一豁免 -Usage / -Help：用法面不是交接）。规划者与桥接
+# 回写按前缀取行，不再正则 / 肉眼抄人类可读输出；人类可读叙事一行不删（验收 6）。
+# 消费规则：取**最后**一条匹配 `^\[result\]\s*(\{.*\})\s*$`、可 ConvertFrom-Json 且
+# 含 status 的行（真行恒在末）——防 brief / tips 文本里的同前缀行伪造。字段表见
+# rdd-engine/references/planner-guide.md「机器可读结果行」；机读面字段名冻结。
+$script:StartRoleResultEmitted = $false
+
+function Get-StartRoleResultLineage {
+    # 血统透传（#1 的 Resolve-LineageOutcome state/archive/reason/notice → 机读面
+    # outcome/archive/reason[/notice]）。DryRun 传意图态（Resolve-SessionLineageParent
+    # 的 outcome 键）——两形态都认，notice 有则带、无则省略。
+    param($Lineage, [string]$Archive)
+    $obj = [ordered]@{ outcome = ""; archive = [string]$Archive; reason = "" }
+    if ($null -eq $Lineage) { return $obj }
+    $state = [string]$Lineage.state
+    if ([string]::IsNullOrWhiteSpace($state)) { $state = [string]$Lineage.outcome }
+    $obj['outcome'] = $state
+    if (-not [string]::IsNullOrWhiteSpace([string]$Lineage.archive)) { $obj['archive'] = [string]$Lineage.archive }
+    $obj['reason'] = [string]$Lineage.reason
+    if (-not [string]::IsNullOrWhiteSpace([string]$Lineage.notice)) { $obj['notice'] = [string]$Lineage.notice }
+    return $obj
+}
+
+function Get-StartRoleResultTitle {
+    # 机读面 title 恒非空：钉住/欲钉标题（Get-PinnedTitle）→ 运行短名 → 角色名。
+    # 无标记形态不钉标题时，短名就是侧栏可辨识标签（归档名去 deliver-/日期前缀）。
+    param([string]$PinnedTitle, [string]$Archive)
+    if (-not [string]::IsNullOrWhiteSpace($PinnedTitle)) { return $PinnedTitle }
+    $name = [string]$Archive
+    if ($name -match '^deliver-') { $name = $name.Substring(8) }
+    if ($name -match '^\d{4}-\d{2}-\d{2}-') { $name = $name.Substring(11) }
+    if (-not [string]::IsNullOrWhiteSpace($name)) { return $name }
+    if (-not [string]::IsNullOrWhiteSpace($Role)) { return $Role }
+    return ""
+}
+
+function Get-StartRoleResultError {
+    # 失败态 error { code; message }（+ 可选域字段）；成功态 null。
+    param([string]$Status, [string]$Code, [string]$Message, $Extra)
+    if (@("done", "reused", "no-session", "dry-run") -contains $Status) { return $null }
+    $err = [ordered]@{ code = [string]$Code; message = [string]$Message }
+    if ($null -ne $Extra) { foreach ($k in @($Extra.Keys)) { $err[$k] = $Extra[$k] } }
+    return $err
+}
+
+function Write-StartRoleResult {
+    # 结果行本体。幂等：一次进程只发一行（首个退出点胜出，后续调用被忽略）。
+    param(
+        [string]$Status,
+        [string]$SessionId = "",
+        [string]$ParentSessionId = "",
+        $Lineage = $null,
+        [string]$Archive = "",
+        [string]$Title = "",
+        [string]$PointerMessage = "",
+        [bool]$Reused = $false,
+        [string]$ErrorCode = "",
+        [string]$ErrorMessage = "",
+        $Roster = $null,
+        $ErrorExtra = $null
+    )
+    if ($script:StartRoleResultEmitted) { return }
+    $script:StartRoleResultEmitted = $true
+    # archive 延迟到「确有投递尝试」的形态才解析（rejected / no-session 无锚 →
+    # ""）：避免「最新归档」兜底把无关归档写进拒绝态结果行（同 tips 5 的坑）。
+    if ([string]::IsNullOrWhiteSpace($Archive) -and @("done", "reused", "prompt-failed", "dry-run", "preset-missing", "business", "unreachable") -contains $Status) {
+        if (Get-Command Get-LineageAnchor -ErrorAction SilentlyContinue) {
+            try { $Archive = [string](Get-LineageAnchor) } catch { $Archive = "" }
+        }
+    }
+    $rosterObj = $(if ($null -ne $Roster) { $Roster } else { [ordered]@{ registered = $false; run_id = ""; reason = "not-applicable" } })
+    $obj = [ordered]@{
+        status          = $Status
+        sessionId       = [string]$SessionId
+        parentSessionId = [string]$ParentSessionId
+        lineage         = (Get-StartRoleResultLineage -Lineage $Lineage -Archive $Archive)
+        archive         = [string]$Archive
+        title           = (Get-StartRoleResultTitle -PinnedTitle $Title -Archive $Archive)
+        pointer_message = [string]$PointerMessage
+        reused          = $Reused
+        backend         = $(if ([string]::IsNullOrWhiteSpace([string]$mode)) { "" } else { [string]$mode })
+        role            = [string]$Role
+        preset          = $(if ([string]::IsNullOrWhiteSpace($Role)) { "" } else { "rdd-" + $Role.ToLower() })
+        run_id          = [string]$GoalTreeRun
+        node_id         = [string]$GoalTreeNode
+        roster          = $rosterObj
+        error           = (Get-StartRoleResultError -Status $Status -Code $ErrorCode -Message $ErrorMessage -Extra $ErrorExtra)
+    }
+    $json = ""
+    try { $json = ($obj | ConvertTo-Json -Depth 6 -Compress) } catch { $json = "" }
+    if (-not [string]::IsNullOrWhiteSpace($json)) { Write-Host ("[result] " + $json) }
+}
+
+function Write-Err {
+    # 派发前校验拒绝（exit 1）：人类可读 [x] 行 + 机读结果行 status=rejected。
+    # -Code 只带**既有**错误码（PLANNER_RUN_ACTIVE / SESSION_REUSE_UNSUPPORTED …）；
+    # 裸参数校验拒绝无既有码 → "" + 文本（不为无码拒绝新造码名）。
+    param([string]$Message, [string]$Code = "")
+    Write-Host "[x] $Message" -ForegroundColor Red
+    Write-StartRoleResult -Status "rejected" -ErrorCode $Code -ErrorMessage $Message
+    exit 1
+}
 
 # --- 用法面（start-role-usage）--------------------------------------------------
 # 免读千行源码即可拿到参数签名；完整语义以各参数上方注释为准。
@@ -602,6 +706,16 @@ function Get-RunShortName {
     return (ConvertTo-RunShortName (Split-Path -Leaf (Split-Path -Parent $taskJsonAbs)))
 }
 
+function Get-DirectHandoffLabel {
+    # 「直交」标签单一派生点：-SessionLabel 优先，否则取 brief 文件名（去扩展名）。
+    # Get-SessionTitle 的 [直交] 标题、Get-SessionBadges 的 rdd:direct 判定、#2 的
+    # 花名册自动登记三处共用（同源 = 标题里的标签与花名册 label 恒一致）。
+    if (-not [string]::IsNullOrWhiteSpace($SessionLabel)) { return $SessionLabel.Trim() }
+    if ([string]::IsNullOrWhiteSpace($Handoff)) { return "" }
+    $leaf = Split-Path -Leaf ($Handoff.Trim())
+    return [System.IO.Path]::GetFileNameWithoutExtension($leaf)
+}
+
 function Get-SessionTitle {
     # planner-session-roster: the structured, distinguishing title pinned onto
     # the freshly created dsh session (session.rename appends a user-source
@@ -634,14 +748,7 @@ function Get-SessionTitle {
     $handoffPresent = -not [string]::IsNullOrWhiteSpace($Handoff)
     $labelPresent = -not [string]::IsNullOrWhiteSpace($SessionLabel)
     if ($handoffPresent -or $labelPresent) {
-        $label = ""
-        if ($labelPresent) {
-            $label = $SessionLabel.Trim()
-        }
-        else {
-            $leaf = Split-Path -Leaf ($Handoff.Trim())
-            $label = [System.IO.Path]::GetFileNameWithoutExtension($leaf)
-        }
+        $label = Get-DirectHandoffLabel
         if ([string]::IsNullOrWhiteSpace($label)) { return "" }
         return "[直交] $label·$Role"
     }
@@ -673,18 +780,10 @@ function Get-SessionBadges {
     $handoffPresent = -not [string]::IsNullOrWhiteSpace($Handoff)
     $labelPresent = -not [string]::IsNullOrWhiteSpace($SessionLabel)
     if ($handoffPresent -or $labelPresent) {
-        # Same label validity gate as Get-SessionTitle's 直交 shape: an empty
-        # derived label means no marker at all (no title, no badge — the
-        # regression anchor stays byte-identical).
-        $label = ""
-        if ($labelPresent) {
-            $label = $SessionLabel.Trim()
-        }
-        else {
-            $leaf = Split-Path -Leaf ($Handoff.Trim())
-            $label = [System.IO.Path]::GetFileNameWithoutExtension($leaf)
-        }
-        if (-not [string]::IsNullOrWhiteSpace($label)) {
+        # Same label validity gate as Get-SessionTitle's 直交 shape (one derivation
+        # point: Get-DirectHandoffLabel). An empty label means no marker at all
+        # (no title, no badge — the regression anchor stays byte-identical).
+        if (-not [string]::IsNullOrWhiteSpace((Get-DirectHandoffLabel))) {
             $badges += @{ kind = "rdd:direct" }
         }
     }
@@ -1298,8 +1397,9 @@ function Write-DshLineageOutcome {
     # 规划者先行立项的 intake-origin）。拆出 Invoke-DshHandoff 以守住 50 行
     # 质量上限；两者都是显示层，永不阻断交接。
     param($Intended, $Create)
-    Write-SessionLineageNote -Outcome (Resolve-LineageOutcome -Intended $Intended -Create $Create)
-    if (-not $script:LineageLibLoaded) { return }
+    $outcome = Resolve-LineageOutcome -Intended $Intended -Create $Create
+    Write-SessionLineageNote -Outcome $outcome
+    if (-not $script:LineageLibLoaded) { return $outcome }
     $newSessionId = [string]$Create.value.sessionId
     # An explicit top-level intake marks its NEW session so a later rdd-flow init
     # in it never registers it as a requirement root (separate sidecar —
@@ -1316,6 +1416,7 @@ function Write-DshLineageOutcome {
             $null = Add-LineageIntakeOrigin -SessionId $newSessionId -PlannerSessionId $plannerSid -RepoRoot $root
         }
     }
+    return $outcome
 }
 
 function Write-SessionLineageNote {
@@ -1339,6 +1440,165 @@ function Write-SessionLineageNote {
         "optout" { Write-Host "[i] 会话血统: -NoLineage 生效，新会话为侧栏顶层行（不并入任何打包组）" -ForegroundColor Cyan }
         default { Write-Host "[i] 会话血统: 本次会话未分组：$($Outcome.reason)" -ForegroundColor Yellow }
     }
+}
+
+function Write-RosterAdvisory {
+    # 花名册自动登记的人类可读叙述（级别钉死：需人介入才闭环 → [!]；预期内 → [i]）。
+    param([string]$Level, [string]$Text)
+    if ($Level -eq "!") { Write-Host "[!] $Text" -ForegroundColor Yellow }
+    else { Write-Host "[i] $Text" -ForegroundColor Cyan }
+}
+
+function Write-RosterAmbiguousAdvisory {
+    # 多活跃桥接 run 歧义：不猜目标 run，逐候选列出 run_id + state 与可直接粘贴的
+    # 补登记命令（显式指定后条目仍落在树内——用户裁决「跟树有关的派发一律落在树内」）。
+    param($Candidates, [string]$SessionId, [string]$Label, [string]$RoleText)
+    Write-Host "[!] 花名册：未自动登记——本会话同时是 $(@($Candidates).Count) 个活跃桥接 run 的规划者（不猜目标 run）；请显式指定其一后手动登记：" -ForegroundColor Yellow
+    foreach ($c in @($Candidates)) {
+        Write-Host ("    run {0}（state={1}）: delivery-bridge.cmd -Command register-session -RunId {0} -SessionId {2} -Role {3} -Label {4}" -f [string]$c.run_id, [string]$c.state, $SessionId, $RoleText, $Label) -ForegroundColor Cyan
+    }
+}
+
+function Test-DirectHandoffRosterShape {
+    # 自动登记谓词（与 Get-SessionTitle 的 [直交] 形态同源）：dsh 直交形态 ∧ 无
+    # -GoalTreeRun（桥接派发自己回写，两套登记互斥）∧ 无 -NoArchive / -GoalTreeWorker
+    # ∧ Role≠PLANNER ∧ 标签非空。会话是否已存在由调用点决定（DryRun 尚无会话）。
+    if ($GoalTreeWorker) { return $false }
+    if ($NoArchive) { return $false }
+    if (-not [string]::IsNullOrWhiteSpace($GoalTreeRun)) { return $false }
+    if ($Role -eq "PLANNER") { return $false }
+    if ([string]::IsNullOrWhiteSpace($Handoff) -and [string]::IsNullOrWhiteSpace($SessionLabel)) { return $false }
+    return (-not [string]::IsNullOrWhiteSpace((Get-DirectHandoffLabel)))
+}
+
+function Get-DirectHandoffRunCandidates {
+    # 活跃**桥接**候选 run 集合——唯一输入 = #1 的 Get-PlannerContext -All 的 runs[]
+    # （concluded run 已在 lib 内过滤，本函数不再自行过滤）。0 个活跃 run →
+    # no-active-run；有活跃但皆非桥接 → not-applicable；恰 1 → ok；≥2 → ambiguous
+    # （不猜）。lib 缺失 / 读取异常 → lib-missing（fail-soft，永不阻断交接）。
+    $empty = @{ reason = "lib-missing"; run_id = ""; run_dir = ""; runs = @(); candidates = @() }
+    if (-not $script:PlannerIdentityLibLoaded) { return $empty }
+    $ctx = $null
+    try { $ctx = Get-PlannerContext -RepoRoot $root -SessionId ([string]$env:DSH_SESSION_ID) -All } catch { $ctx = $null }
+    if ($null -eq $ctx) { return $empty }
+    $runs = @($ctx.runs)
+    if ($runs.Count -eq 0) { return @{ reason = "no-active-run"; run_id = ""; run_dir = ""; runs = @(); candidates = @() } }
+    $bridgeRuns = @($runs | Where-Object { Test-Path -LiteralPath (Join-Path ([string]$_.runDir) "bridge.json") -PathType Leaf })
+    if ($bridgeRuns.Count -eq 0) { return @{ reason = "not-applicable"; run_id = ""; run_dir = ""; runs = $runs; candidates = @() } }
+    if ($bridgeRuns.Count -eq 1) {
+        return @{ reason = "ok"; run_id = [string]$bridgeRuns[0].runId; run_dir = [string]$bridgeRuns[0].runDir; runs = $runs; candidates = @() }
+    }
+    $cands = @()
+    foreach ($r in $bridgeRuns) { $cands += [ordered]@{ run_id = [string]$r.runId; state = [string]$r.state } }
+    return @{ reason = "ambiguous"; run_id = ""; run_dir = ""; runs = $runs; candidates = $cands }
+}
+
+function Test-RosterContainsSession {
+    # 只读窥视目标 run 的花名册（insert-only 自检）：已在册的会话绝不再投
+    # register-session——那会把桥接行改写成 source=direct 并覆盖 node/segment。
+    param([string]$RunDir, [string]$SessionId)
+    if ([string]::IsNullOrWhiteSpace($RunDir) -or [string]::IsNullOrWhiteSpace($SessionId)) { return $false }
+    try {
+        $p = Join-Path $RunDir "sessions.json"
+        if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }
+        $obj = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($s in @($obj.sessions)) {
+            if ($null -ne $s -and [string]$s.session_id -eq $SessionId) { return $true }
+        }
+    }
+    catch { return $false }
+    return $false
+}
+
+function Invoke-RosterRegisterSession {
+    # 子进程公共 CLI（桥接只经公共 CLI 编排、不 dot-source 引擎内部——与
+    # Test-ActiveDeliveryRun / Get-RoleTips 同形态）：stdout JSON 信封 + try/catch
+    # + 任何失败降级为 advisory（绝不阻断交接）。
+    param([string]$RunId, [string]$SessionId, [string]$RoleText, [string]$Label)
+    $bridgeCmd = Join-Path $PSScriptRoot "delivery-bridge.cmd"
+    if (-not (Test-Path -LiteralPath $bridgeCmd -PathType Leaf)) {
+        return @{ ok = $false; code = "lib-missing"; message = "delivery-bridge.cmd 缺失（引擎安装不完整）" }
+    }
+    $output = ""
+    try { $output = (& $bridgeCmd -Command "register-session" -RunId $RunId -SessionId $SessionId -Role $RoleText -Label $Label) -join "`n" }
+    catch { return @{ ok = $false; code = "subprocess-failed"; message = [string]$_.Exception.Message } }
+    $parsed = $null
+    try { $parsed = $output | ConvertFrom-Json } catch { $parsed = $null }
+    if ($null -eq $parsed) { return @{ ok = $false; code = "subprocess-failed"; message = "register-session 输出不是 JSON 信封" } }
+    if ([bool]$parsed.success) { return @{ ok = $true; code = ""; message = "" } }
+    return @{ ok = $false; code = [string]$parsed.error.code; message = [string]$parsed.error.message }
+}
+
+function Register-DirectHandoffSession {
+    # 派发即登记（验收 2）：规划者持**恰一个**活跃桥接 run 的直交 → 子进程
+    # register-session 落花名册（只新增、永不改写既有行）。其余分支一律 advisory
+    # 降级并明示手动命令。返回机读面 roster 对象（结果行原样透出）。
+    param([string]$SessionId, [string]$Label)
+    $roster = [ordered]@{ registered = $false; run_id = ""; reason = "not-applicable" }
+    if (-not (Test-DirectHandoffRosterShape)) { return $roster }
+    if ([string]::IsNullOrWhiteSpace($SessionId)) { return $roster }
+    $cand = Get-DirectHandoffRunCandidates
+    $manual = "delivery-bridge.cmd -Command register-session -RunId <runId> -SessionId $SessionId -Role $Role -Label $Label"
+    switch ([string]$cand.reason) {
+        "lib-missing" {
+            $roster.reason = "lib-missing"
+            Write-RosterAdvisory -Level "!" -Text "花名册：未自动登记——lib/planner-identity.ps1 缺失（规划者上下文不可判定）。手动补登记: $manual"
+            return $roster
+        }
+        "no-active-run" {
+            $roster.reason = "no-active-run"
+            Write-RosterAdvisory -Level "i" -Text "花名册：未自动登记——当前不是任何活跃 run 的规划者（无 run 可挂）。如需登记请手动执行: $manual"
+            return $roster
+        }
+        "not-applicable" {
+            $roster.reason = "not-applicable"
+            $ids = (@($cand.runs) | ForEach-Object { [string]$_.runId }) -join ', '
+            Write-RosterAdvisory -Level "i" -Text "花名册：未自动登记——活跃 run $ids 非桥接 run（无 bridge.json），花名册登记不适用"
+            return $roster
+        }
+        "ambiguous" {
+            $roster.reason = "ambiguous"
+            $roster["candidates"] = @($cand.candidates)
+            Write-RosterAmbiguousAdvisory -Candidates $cand.candidates -SessionId $SessionId -Label $Label -RoleText $Role
+            return $roster
+        }
+    }
+    $runId = [string]$cand.run_id
+    $roster.run_id = $runId
+    if (Test-RosterContainsSession -RunDir ([string]$cand.run_dir) -SessionId $SessionId) {
+        $roster.reason = "already-registered"
+        Write-RosterAdvisory -Level "i" -Text "花名册：该会话已在 run $runId 的花名册中（只新增、永不改写既有行），跳过自动登记"
+        return $roster
+    }
+    $child = Invoke-RosterRegisterSession -RunId $runId -SessionId $SessionId -RoleText $Role -Label $Label
+    if ($child.ok) {
+        $roster.registered = $true
+        $roster.reason = "ok"
+        Write-RosterAdvisory -Level "i" -Text "花名册：已自动登记到 run $runId（role=$Role label=$Label source=direct）"
+        return $roster
+    }
+    $roster.reason = $(if ([string]::IsNullOrWhiteSpace([string]$child.code)) { "subprocess-failed" } else { [string]$child.code })
+    Write-RosterAdvisory -Level "!" -Text "花名册：未自动登记——$($roster.reason): $($child.message)；交接不受影响（advisory）。手动补登记: delivery-bridge.cmd -Command register-session -RunId $runId -SessionId $SessionId -Role $Role -Label $Label"
+    return $roster
+}
+
+function Get-DirectHandoffRosterPreview {
+    # DryRun 预告（零写入）：单一目标 → reason=dry-run + target（实发将登记的 run
+    # 与条目字段）；歧义 → candidates 同列；无活跃 run / 非桥接 / 形态不命中 →
+    # 同名 reason。`already-registered` 在 DryRun 不可判（会话尚未创建）。
+    param([string]$Label)
+    $roster = [ordered]@{ registered = $false; run_id = ""; reason = "not-applicable" }
+    if (-not (Test-DirectHandoffRosterShape)) { return $roster }
+    $cand = Get-DirectHandoffRunCandidates
+    $reason = [string]$cand.reason
+    if ($reason -eq "ok") {
+        $roster.reason = "dry-run"
+        $roster["target"] = [ordered]@{ run_id = [string]$cand.run_id; role = $Role; label = $Label }
+        return $roster
+    }
+    $roster.reason = $reason
+    if ($reason -eq "ambiguous") { $roster["candidates"] = @($cand.candidates) }
+    return $roster
 }
 
 function Invoke-DshHandoff {
@@ -1371,7 +1631,7 @@ function Invoke-DshHandoff {
     $sessionId = [string]$create.value.sessionId
     # session-group-root: four-state narration from the echo + the explicit
     # no-grouping intake marker (display-layer; never blocks the handoff).
-    Write-DshLineageOutcome -Intended $lineage -Create $create
+    $lineageOutcome = Write-DshLineageOutcome -Intended $lineage -Create $create
     # preset-default-model: surface the effective model and its source (R15).
     Write-PresetModelNote -Create $create
 
@@ -1429,9 +1689,9 @@ function Invoke-DshHandoff {
         content   = @(@{ type = "text"; text = $Message })
     }
     if ($prompt.status -ne "ok") {
-        return @{ status = "prompt-failed"; sessionId = $sessionId; title = $titleResult; badges = $badgesResult; failure = $prompt }
+        return @{ status = "prompt-failed"; sessionId = $sessionId; title = $titleResult; badges = $badgesResult; failure = $prompt; lineage = $lineageOutcome }
     }
-    return @{ status = "done"; sessionId = $sessionId; title = $titleResult; badges = $badgesResult }
+    return @{ status = "done"; sessionId = $sessionId; title = $titleResult; badges = $badgesResult; lineage = $lineageOutcome }
 }
 
 function Start-WithWindowsTerminal {
@@ -1519,7 +1779,7 @@ if (Test-Path -LiteralPath $plannerIdentityLibPath -PathType Leaf) {
 # silent new session — the caller (bridge in-place path) must decide the
 # fallback itself, a fresh session here would silently defeat the reuse intent.
 if (-not [string]::IsNullOrWhiteSpace($ExistingSessionId) -and $mode -ne "dsh") {
-    Write-Err "SESSION_REUSE_UNSUPPORTED: -ExistingSessionId 只在 dsh 后端可用（当前后端 $mode 无法按 id 重入既有会话）。调用方应回落新建会话路径（reclaim 回落 / -NoReuse）。"
+    Write-Err -Code "SESSION_REUSE_UNSUPPORTED" "SESSION_REUSE_UNSUPPORTED: -ExistingSessionId 只在 dsh 后端可用（当前后端 $mode 无法按 id 重入既有会话）。调用方应回落新建会话路径（reclaim 回落 / -NoReuse）。"
 }
 
 # --- TaskBriefFile resolution (dispatch-brief-file) ---------------------------
@@ -1565,7 +1825,10 @@ if ($NoArchive) {
 #     blocked; prints an advisory line naming the current lease holder.
 if ($Role -eq "PLANNER") {
     if ([string]::IsNullOrWhiteSpace($RunId)) {
-        if (Test-PlannerTakeoverBlocked) { exit 1 }
+        if (Test-PlannerTakeoverBlocked) {
+            Write-StartRoleResult -Status "rejected" -ErrorCode "PLANNER_RUN_ACTIVE" -ErrorMessage "该归档已有活跃的规划者交付 run，拒绝重复启动 PLANNER（唯一有效规划者约束）。"
+            exit 1
+        }
     }
     else {
         $leaseHolder = Get-PlannerLeaseHolder -Root $root -RunId $RunId
@@ -1593,6 +1856,8 @@ if ($mode -eq "app") {
         }
         Write-Host "[i] 指针消息: $plusMessage" -ForegroundColor Cyan
         Write-Host "[i] 请在应用层切换到该员工查看对话" -ForegroundColor Cyan
+        # 无 dsh 会话 id 的边界形态（验收 1 边界）：结构化「无会话 id」状态，不报错。
+        Write-StartRoleResult -Status "no-session" -PointerMessage $plusMessage
         exit 0
     }
     Write-Host "[!] Plus 后端不可达（$PlusUrl），降级为 CLI 开窗" -ForegroundColor Yellow
@@ -1670,6 +1935,7 @@ if ($mode -eq "dsh") {
                         requirement_rel = $(if ($null -ne $taskRow) { [string]$taskRow.requirement } else { "" })
                         reject_trail    = $(if ($null -ne $taskRow -and $taskRow.remark) { [string]$taskRow.remark } else { "（task.json 无打回轨迹记录）" })
                     }) -ForegroundColor Red
+                    Write-StartRoleResult -Status "rejected" -ErrorCode "REENTRY_CAP_EXCEEDED" -ErrorMessage "会话复用重入计数已达上限（task $TaskId × $Role 重入 $($entry.reentries)/$reentryMax）——按上方四种出口裁决后重跑。"
                     exit 1
                 }
                 else {
@@ -1694,6 +1960,7 @@ if ($mode -eq "dsh") {
             Write-Host "[DRYRUN] 复用会话: $ExistingSessionId（跳过 preset/workspace/session.create/setBadges/rename 四步）" -ForegroundColor Yellow
             Write-Host "[DRYRUN] RPC 1:   POST $DshUrl/api/session.prompt" -ForegroundColor Yellow
             Write-Host "[DRYRUN] payload: sessionId=$ExistingSessionId mode=queue text=$pointerMessage" -ForegroundColor Yellow
+            Write-StartRoleResult -Status "dry-run" -SessionId $ExistingSessionId -Reused $true -PointerMessage $pointerMessage -Roster (Get-DirectHandoffRosterPreview -Label (Get-DirectHandoffLabel))
             exit 0
         }
         Write-Step "检测到 dsh 运行时（$DshUrl），向角色 $Role 的既有会话投递指针（复用会话 $ExistingSessionId）..."
@@ -1703,16 +1970,20 @@ if ($mode -eq "dsh") {
             content   = @(@{ type = "text"; text = $pointerMessage })
         }
         if ($prompt.status -ne "ok") {
+            $reuseCode = ""
             if ($prompt.status -eq "business") {
                 $detailsText = ""
                 try { $detailsText = " details: $($prompt.details | ConvertTo-Json -Depth 6 -Compress)" } catch { }
+                $reuseCode = [string]$prompt.code
                 Write-Host "[x] 既有会话指针投递失败（业务错误 $($prompt.code)）: $($prompt.message)$detailsText" -ForegroundColor Red
             }
             else {
+                $reuseCode = "UNREACHABLE"
                 Write-Host "[x] dsh 服务不可达（$DshUrl）: $($prompt.message)" -ForegroundColor Red
             }
             Write-Host "[!] 会话 $ExistingSessionId 未收到指针；可在该会话内手动粘贴发送下面的指针消息（或由规划者 dispatch -NoReuse 重建新会话）：" -ForegroundColor Yellow
             Write-Host "[i] 指针消息: $pointerMessage" -ForegroundColor Cyan
+            Write-StartRoleResult -Status "prompt-failed" -SessionId $ExistingSessionId -Reused $true -ErrorCode $reuseCode -ErrorMessage ([string]$prompt.message) -PointerMessage $pointerMessage
             exit 1
         }
         Write-Ok "已向角色 $Role 的既有会话投递指针（复用会话 sessionId: $ExistingSessionId）"
@@ -1738,6 +2009,8 @@ if ($mode -eq "dsh") {
                 }
             }
         }
+        $reuseRoster = Register-DirectHandoffSession -SessionId $ExistingSessionId -Label (Get-DirectHandoffLabel)
+        Write-StartRoleResult -Status "reused" -SessionId $ExistingSessionId -Reused $true -PointerMessage $pointerMessage -Roster $reuseRoster
         exit 0
     }
 
@@ -1784,6 +2057,9 @@ if ($mode -eq "dsh") {
         }
         Write-Host "[DRYRUN] RPC $rpcNo`:   POST $DshUrl/api/session.prompt" -ForegroundColor Yellow
         Write-Host "[DRYRUN] payload: sessionId=<RPC 2 返回> mode=queue text=$pointerMessage" -ForegroundColor Yellow
+        # 预演结果行（意图态）：roster 预告将登记到哪个 run（歧义时列候选），派发前
+        # 即可发现「无 run / 歧义」，registered 恒 false（未写入）。
+        Write-StartRoleResult -Status "dry-run" -ParentSessionId ([string]$dryLineage.parent) -Lineage $dryLineage -Title $dryTitle -PointerMessage $pointerMessage -Roster (Get-DirectHandoffRosterPreview -Label (Get-DirectHandoffLabel))
         exit 0
     }
 
@@ -1813,6 +2089,15 @@ if ($mode -eq "dsh") {
         }
     }
 
+    # --- roster auto-registration (direct-handoff-registration-closure #2) -----
+    # 规划者持**恰一个**活跃桥接 run 的树外直交：成功后经子进程 register-session
+    # 落花名册（只新增、永不改写既有行；无 run / 歧义 / 子进程失败一律降级警告并
+    # 明示手动命令）。全部 advisory，永不阻断交接（边界 2）。
+    $rosterResult = [ordered]@{ registered = $false; run_id = ""; reason = "not-applicable" }
+    if ($result.status -eq "done" -or $result.status -eq "prompt-failed") {
+        $rosterResult = Register-DirectHandoffSession -SessionId ([string]$result.sessionId) -Label (Get-DirectHandoffLabel)
+    }
+
     switch ($result.status) {
         "done" {
             Write-Ok "已在 dsh 内为 $Role 创建会话（preset: $preset, sessionId: $($result.sessionId)）"
@@ -1834,11 +2119,17 @@ if ($mode -eq "dsh") {
             }
             Write-Host "[i] 指针消息: $pointerMessage" -ForegroundColor Cyan
             Write-Host "[i] 新会话已出现在 Web GUI 侧栏，目标角色已自动开工，可点开查看进度" -ForegroundColor Cyan
+            $pinnedTitle = ""
+            if ($null -ne $result.title -and $result.title.pinned) { $pinnedTitle = [string]$result.title.title }
+            Write-StartRoleResult -Status "done" -SessionId ([string]$result.sessionId) -ParentSessionId ([string]$result.lineage.parent) -Lineage $result.lineage -Title $pinnedTitle -PointerMessage $pointerMessage -Roster $rosterResult
             exit 0
         }
         "preset-missing" {
             $availableText = ($result.availablePresets) -join ", "
-            Write-Err "目标角色 preset 不存在: $($result.preset)。可用 preset: $availableText"
+            $presetMessage = "目标角色 preset 不存在: $($result.preset)。可用 preset: $availableText"
+            Write-Host "[x] $presetMessage" -ForegroundColor Red
+            Write-StartRoleResult -Status "preset-missing" -ErrorCode "PRESET_MISSING" -ErrorMessage $presetMessage -PointerMessage $pointerMessage
+            exit 1
         }
         "business" {
             $detailsText = ""
@@ -1850,16 +2141,23 @@ if ($mode -eq "dsh") {
                 # fixes; add where the files live and how to list live models.
                 Write-Host "[x] dsh 交接失败（业务错误 $($result.code)）: $($result.message)$detailsText" -ForegroundColor Red
                 Write-Host "[i] 预设模型：本次未创建会话、未投递指针。按上方三条修法之一修改 preset-models.json（用户级 ~/.rdd/preset-models.json，项目级 <仓库根>/.rdd/preset-models.json）后重跑；当前可派遣模型可在任一角色会话用 rdd_models 工具查看。" -ForegroundColor Cyan
+                Write-StartRoleResult -Status "business" -ErrorCode ([string]$result.code) -ErrorMessage ([string]$result.message) -PointerMessage $pointerMessage
                 exit 1
             }
-            Write-Err "dsh 交接失败（业务错误 $($result.code)）: $($result.message)$detailsText"
+            $businessMessage = "dsh 交接失败（业务错误 $($result.code)）: $($result.message)$detailsText"
+            Write-Host "[x] $businessMessage" -ForegroundColor Red
+            Write-StartRoleResult -Status "business" -ErrorCode ([string]$result.code) -ErrorMessage ([string]$result.message) -PointerMessage $pointerMessage
+            exit 1
         }
         "prompt-failed" {
             $failure = $result.failure
+            $failureCode = ""
             if ($failure.status -eq "business") {
                 $reason = "业务错误 $($failure.code): $($failure.message)"
+                $failureCode = [string]$failure.code
             } else {
                 $reason = $failure.message
+                $failureCode = "UNREACHABLE"
             }
             Write-Host "[x] 会话已创建（$($result.sessionId)）但指针消息发送失败: $reason" -ForegroundColor Red
             if ($result.title -and -not $result.title.pinned) {
@@ -1873,6 +2171,7 @@ if ($mode -eq "dsh") {
             # rdd-goal-tree plugin archives never-opened blank lineage sessions once they are stale).
             Write-Host "[!] 注意：该会话目前仍是空白会话——在同一工作区点「新会话」会直接复用它（带需求分组时仍归本需求折叠组）；若不打算手动投递，请在侧栏归档它（或 POST /rdd-api session.archive），rdd-goal-tree 插件默认也会在 30 分钟后自动归档从未被打开的空白带需求分组的血统会话" -ForegroundColor Yellow
             Write-Host "[i] 指针消息: $pointerMessage" -ForegroundColor Cyan
+            Write-StartRoleResult -Status "prompt-failed" -SessionId ([string]$result.sessionId) -ParentSessionId ([string]$result.lineage.parent) -Lineage $result.lineage -ErrorCode $failureCode -ErrorMessage $reason -PointerMessage $pointerMessage -Roster $rosterResult
             exit 1
         }
         "unreachable" {
@@ -1882,6 +2181,9 @@ if ($mode -eq "dsh") {
             }
             Write-Host "[!] 人工回退：在 Web GUI 侧栏新建会话并选择 preset $preset，粘贴发送下面的指针消息：" -ForegroundColor Yellow
             Write-Host "[i] 指针消息: $pointerMessage" -ForegroundColor Cyan
+            $unreachableExtra = $null
+            if ([int]$result.httpStatus -gt 0) { $unreachableExtra = @{ http_status = [int]$result.httpStatus } }
+            Write-StartRoleResult -Status "unreachable" -ErrorCode "UNREACHABLE" -ErrorMessage ([string]$result.message) -PointerMessage $pointerMessage -ErrorExtra $unreachableExtra
             exit 1
         }
         default {
@@ -1907,6 +2209,7 @@ if ($DryRun) {
     } else {
         Write-Host "[DRYRUN] 终端:     PowerShell 窗口 (wt.exe 不可用，降级)" -ForegroundColor Yellow
     }
+    Write-StartRoleResult -Status "dry-run" -PointerMessage $message
     exit 0
 }
 
@@ -1921,3 +2224,5 @@ if ($useWt) {
 
 Write-Host "[i] 预填消息: $message" -ForegroundColor Cyan
 Write-Host "[i] 在新窗口按回车发送即可进入 $Role 角色" -ForegroundColor Cyan
+# CLI 开窗形态无 dsh 会话 id（边界）：结构化「无会话 id」结果行，不报错。
+Write-StartRoleResult -Status "no-session" -PointerMessage $message

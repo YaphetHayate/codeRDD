@@ -3344,7 +3344,7 @@
                       "type":  "positive",
                       "priority":  "P0",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:568",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:570",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3355,7 +3355,7 @@
                                     "start-role -Role DEV -TaskId 1 -TaskJson <归档>/task.json -Project <夹具>",
                                     "逐行扫描 stdout，按语义（而非字段名）解析结果对象"
                                 ],
-                      "expected":  "exit 0；恰一行可被 ConvertFrom-Json 直接解析的对象；sessionId = 本次 session.create 分配 id；parentSessionId 字段存在（值可为空）；outcome ∈ grouped/caller/intake/optout；archive 含 dhr-a1；title = session.rename 钉住值；pointer 含归档路径"
+                      "expected":  "exit 0；恰一行可被 ConvertFrom-Json 直接解析的对象；sessionId = 本次 session.create 分配 id；parentSessionId 字段存在（值可为空）；outcome ∈ grouped/planner/caller/intake/optout/ungrouped（planner = 规划者发起的直交，#1 新增值）；archive 含 dhr-a1；title = session.rename 钉住值；pointer 含归档路径"
                   },
                   {
                       "id":  "TC-B182",
@@ -3363,7 +3363,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-6",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:592",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:596",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3382,7 +3382,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:606",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:610",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3401,7 +3401,7 @@
                       "type":  "exception",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:629",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:633",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3420,7 +3420,7 @@
                       "type":  "exception",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:641",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:645",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3439,7 +3439,7 @@
                       "type":  "exception",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:657",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:661",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3458,7 +3458,7 @@
                       "type":  "exception",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:670",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:674",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3477,7 +3477,7 @@
                       "type":  "boundary",
                       "priority":  "P1",
                       "acceptance":  "AC-1",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:683",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:687",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3496,7 +3496,7 @@
                       "type":  "positive",
                       "priority":  "P0",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:803",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:807",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3515,7 +3515,7 @@
                       "type":  "boundary",
                       "priority":  "P1",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:817",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:821",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3534,7 +3534,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:832",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:836",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3553,7 +3553,7 @@
                       "type":  "exception",
                       "priority":  "P1",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:848",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:852",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3572,7 +3572,7 @@
                       "type":  "boundary",
                       "priority":  "P1",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:867",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:871",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3591,7 +3591,7 @@
                       "type":  "negative",
                       "priority":  "P0",
                       "acceptance":  "AC-3",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:720",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:724",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3610,7 +3610,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-3",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:733",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:737",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3628,7 +3628,7 @@
                       "type":  "negative",
                       "priority":  "P0",
                       "acceptance":  "AC-4",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:762",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:766",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3647,7 +3647,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-4",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:775",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:779",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3666,7 +3666,7 @@
                       "type":  "negative",
                       "priority":  "P1",
                       "acceptance":  "AC-4",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:881",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:885",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3685,7 +3685,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-5",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:900",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:904",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3704,7 +3704,7 @@
                       "type":  "positive",
                       "priority":  "P0",
                       "acceptance":  "AC-5",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:917",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:921",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3723,7 +3723,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-7",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:957",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:961",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3743,7 +3743,7 @@
                       "type":  "positive",
                       "priority":  "P1",
                       "acceptance":  "AC-7",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:970",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:974",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3762,7 +3762,7 @@
                       "type":  "positive",
                       "priority":  "P2",
                       "acceptance":  "AC-7",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:980",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:984",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3800,7 +3800,7 @@
                       "type":  "positive",
                       "priority":  "P2",
                       "acceptance":  "AC-7",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:548",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:550",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
@@ -3819,7 +3819,7 @@
                       "type":  "positive",
                       "priority":  "P2",
                       "acceptance":  "AC-2",
-                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:699",
+                      "codeRef":  "rdd-engine/tests/test-direct-handoff-registration.ps1:703",
                       "sourceChange":  "2026-12-10-dsh-session-grouping-planner-subgroup",
                       "status":  "active",
                       "crossFeature":  [
