@@ -35,6 +35,7 @@ const CHECKOUT = process.env.DSH_CHECKOUT !== undefined
   : resolve(REPO_ROOT, '..', 'dsh', 'deepseek-harness-master')
 const PKG_ID = '@coderrdd/dsh-rdd-goal-tree'
 const DIST_DIR = join(REPO_ROOT, 'dist', 'plugin')
+const changeSet = join(REPO_ROOT, 'rdd-engine', 'scripts', 'change-set.mjs')
 
 /** Locate a typescript compiler: package-local, sibling plugin, repo, checkout. */
 function findTsc() {
@@ -184,10 +185,15 @@ function pack() {
 }
 
 function check() {
+  const vendor = join(PKG_DIR, 'src', '_vendor', 'change-set.mjs')
+  if (!existsSync(vendor) || !readFileSync(changeSet).equals(readFileSync(vendor)))
+    throw new Error('check: missing or stale src/_vendor/change-set.mjs, run node scripts/build-dsh-goal-tree.mjs without --check to sync')
+  const built = join(PKG_DIR, 'lib', '_vendor', 'change-set.mjs')
+  if (!existsSync(built)) throw new Error('check: missing plugin build, run node scripts/build-dsh-goal-tree.mjs without --check')
   const client = readFileSync(join(PKG_DIR, 'lib', 'client.js'), 'utf8')
   if (!client.startsWith('window.__ModuleLoader__.load({')) throw new Error('check: lib/client.js is not a module-loader registration')
   if (!client.includes(`\tid: "${PKG_ID}",`)) throw new Error('check: lib/client.js carries the wrong package id')
-  for (const file of ['lib/index.js', 'lib/goaltrees.js', 'lib/client.js', 'lib/_vendor/preset-models.js']) {
+  for (const file of ['lib/index.js', 'lib/goaltrees.js', 'lib/client.js', 'lib/_vendor/preset-models.js', 'lib/change-capture.js', 'lib/_vendor/change-set.mjs']) {
     if (!existsSync(join(PKG_DIR, file))) throw new Error(`check: missing build artifact ${file}`)
   }
   const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8'))
@@ -202,6 +208,7 @@ if (process.argv.includes('--check')) {
   check()
 } else {
   syncPresetModels()
+  copyFileSync(changeSet, join(PKG_DIR, 'src', '_vendor', 'change-set.mjs'))
   ensureReactTypes()
   writeGeneratedTsconfigs()
   runTsc('tsconfig.gen.json')

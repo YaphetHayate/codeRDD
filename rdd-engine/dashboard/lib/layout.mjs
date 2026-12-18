@@ -31,6 +31,7 @@ function renderSidebar(activeKey, counts) {
     navItem({ key: 'home', title: '项目主页', route: '/', icon: 'home' }, activeKey, undefined),
     navItem({ key: 'overview', title: '总览', route: '/overview', icon: 'overview' }, activeKey, undefined),
     ...DOMAIN_DEFS.map((definition) => navItem(definition, activeKey, counts[definition.key])),
+    navItem({ key: 'testing', title: '测试中心', route: '/testing', icon: 'flask' }, activeKey, undefined),
   ].join('')
   return `<aside class="sidebar" id="ops-sidebar"><div class="brand"><span class="brand-mark">${icon('home', 'brand-icon')}</span><div class="brand-text"><span class="brand-name">RDD 看板</span><span class="brand-sub">本地 · 三点可写</span></div></div><div class="nav-group"><span class="nav-group-title">数据域</span>${items}</div><div class="sidebar-foot"><span class="chip chip-strong">只读数据面</span><span class="sidebar-note">消费 .rdd/ · 可写：search-config.json + ux_subagent.json + preset-models.json（配置中心）</span><span class="sidebar-note">preset-models.json 的用户级在 ~/.rdd/，首次跨出数据根、影响本机所有项目</span><span class="sidebar-note">清单存 ~/.rdd/dashboard/projects.json，不写各项目 .rdd/</span></div></aside>`
 }
@@ -116,6 +117,7 @@ export function renderLayout(input) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(input.title)} · RDD 运营看板</title>
 <link rel="stylesheet" href="/static/style.css">
+${input.activeKey === 'testing' ? '<link rel="stylesheet" href="/static/testing.css">' : ''}
 <style>${CRITICAL_TOKENS}</style>
 <script>${THEME_BOOT}</script>
 </head>

@@ -7,6 +7,7 @@ import { absoluteFilePath, dateTime, esc } from './format.mjs'
 
 /** 16px inline icons — no emoji, no icon font (offline requirement). */
 const ICONS = {
+  flask: '<path fill-rule="evenodd" d="M8 2h8v2h-1v5.7l6.1 9.1A2 2 0 0 1 19.4 22H4.6a2 2 0 0 1-1.7-3.2L9 9.7V4H8zm3 2v6.3L8.5 14h7L13 10.3V4z"/>',
   overview: '<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/>',
   archive: '<path d="M3 5h18v4H3zM4 9h16v11H4zM9 13h6v2H9z"/>',
   cache: '<path d="M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 9.5c1.7 1.2 4.6 1.9 8 1.9s6.3-.7 8-1.9V12c0 1.7-3.6 3-8 3s-8-1.3-8-3zm0 5.5c1.7 1.2 4.6 1.9 8 1.9s6.3-.7 8-1.9V17c0 1.7-3.6 3-8 3s-8-1.3-8-3z"/>',

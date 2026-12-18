@@ -483,9 +483,9 @@ export const MODULE_DEFS = [
   {
     key: 'shared',
     title: '跨模块公用配置',
-    subtitle: '引擎与数据落点的定位变量：引擎装在哪（RDD_ENGINE_HOME）、项目数据落在哪（RDD_PROJECT_ROOT）。被几乎所有引擎命令共同消费——改动影响全部命令的定位行为，仅在启动 shell 前设置才生效，本页只读。',
+    subtitle: 'RDD_PROJECT_ROOT 指定项目根。角色优先使用项目内引擎，找不到时依次尝试 RDD_ENGINE_HOME 和用户级默认目录。本页只读。',
     items: [
-      { item: 'RDD_ENGINE_HOME', layer: '环境变量', editable: false, crossModule: true, consumers: ['所有引擎 CLI 的 $rdd 定位：三级定位链①，嵌入全部角色 SKILL 与 dsh preset 的调用 snippet（不在引擎脚本内）'] },
+      { item: 'RDD_ENGINE_HOME', layer: '环境变量', editable: false, crossModule: true, consumers: ['角色 SKILL 与 DSH 预设中的 $rdd 定位。项目内未命中时尝试该目录，无效时回退到 ~/.rdd/engine/current'] },
       { item: 'RDD_PROJECT_ROOT', layer: '环境变量', editable: false, crossModule: true, consumers: ['9 个数据面脚本的 Resolve-RepoRoot 根定位链（explore / explore-store / goal-tree / goal-tree-leaf / delivery-bridge / rdd-flow / start-role / sync-ux-subagents / tips）', '看板 Node 侧 resolveDataRoot（paths.mjs）'] },
       { item: INSTALL_JSON_REL, layer: '生态配置文件', editable: false, crossModule: true, probe: INSTALL_JSON_REL, consumers: ['非 git 项目根锚点（定位链④；本仓预期不存在）', '项目 RDD 版本真源（项目主页卡片读 version；同一文件单一口径）'] },
       { item: '~/.rdd/engine/manifest.json', layer: '生态配置文件', editable: false, crossModule: true, infoOnly: true, consumers: ['用户级安装版本账本（current junction 指针，定位链③；用户级文件，不在数据根内，仅列示）'] },

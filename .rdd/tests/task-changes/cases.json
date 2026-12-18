@@ -1,0 +1,115 @@
+{
+  "feature": "task-changes",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/scripts/change-set.mjs",
+    "rdd-engine/scripts/rdd-changes.mjs",
+    "rdd-engine/scripts/rdd-test.mjs",
+    "rdd-engine/scripts/testing/runner.mjs",
+    "dsh/rdd-goal-tree/src/change-capture.ts",
+    "dsh/rdd-goal-tree/src/index.ts",
+    "scripts/build-dsh-goal-tree.mjs"
+  ],
+  "testCode": [
+    "rdd-engine/tests/test-task-changes.mjs"
+  ],
+  "cases": [
+    {
+      "id": "TC-01",
+      "title": "并行登记与认领变更",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "CHANGE-AC-1",
+      "status": "active",
+      "sourceChange": "task-changes",
+      "steps": [
+        "在临时项目中运行 parallel"
+      ],
+      "expected": "同路径提示跨任务冲突，保留全部并发记录，拒绝旧认领和越界路径",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/change-set.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-changes.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-task-changes.mjs",
+        "selector": "parallel",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-task-changes.mjs::parallel"
+    },
+    {
+      "id": "TC-02",
+      "title": "按节点召回并向 QA 交接",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "CHANGE-AC-2",
+      "status": "active",
+      "sourceChange": "task-changes",
+      "steps": [
+        "在临时项目中运行 handoff"
+      ],
+      "expected": "无证据时不运行，QA 仅继承已完成的同任务 DEV 文件，凭据可追溯",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/change-set.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-changes.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-test.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/runner.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-task-changes.mjs",
+        "selector": "handoff",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-task-changes.mjs::handoff"
+    },
+    {
+      "id": "TC-03",
+      "title": "DSH 文件操作归属",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "CHANGE-AC-3",
+      "status": "active",
+      "sourceChange": "task-changes",
+      "steps": [
+        "使用项目 TypeScript 开发依赖从源码加载采集模块",
+        "在临时项目中运行 host"
+      ],
+      "expected": "按会话配对意图和写入结果，排除失败、歧义和过期事件，报告冲突",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/change-set.mjs"
+        },
+        {
+          "file": "dsh/rdd-goal-tree/src/change-capture.ts"
+        },
+        {
+          "file": "dsh/rdd-goal-tree/src/index.ts"
+        },
+        {
+          "file": "scripts/build-dsh-goal-tree.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-task-changes.mjs",
+        "selector": "host",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-task-changes.mjs::host"
+    }
+  ]
+}

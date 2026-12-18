@@ -42,6 +42,7 @@ import { renderRequirementsPage, renderRequirementDetail } from './lib/views/req
 import { renderExplorationPage } from './lib/views/exploration.mjs'
 import { renderHitRatePage } from './lib/views/hit-rate.mjs'
 import { renderQualityPage } from './lib/views/quality.mjs'
+import { renderTesting } from './lib/views/testing.mjs'
 import { renderTipsPage } from './lib/views/tips.mjs'
 import { renderGoalTreesPage } from './lib/views/goal-trees.mjs'
 import { renderConfigPage } from './lib/views/config.mjs'
@@ -556,10 +557,14 @@ async function serveStatic(pathname, res) {
  * project panel/ home view of this request read the same root and the same list
  * snapshot (the per-request atomicity invariant is unchanged).
  */
-function servePage(pathname, res, holder) {
+function servePage(pathname, res, holder, query) {
   const context = holder.getCurrent()
   const listed = holder.listProjects()
   const panelProjects = readProjects(listed.projects, { currentRoot: context.projectRoot, detail: false })
+  if (pathname === '/testing') {
+    const input = buildViewInput(context, panelProjects, 'testing')
+    return send(res, 200, 'text/html; charset=utf-8', renderTesting(input, listed, query))
+  }
   if (pathname === '/requirements') {
     return send(res, 200, 'text/html; charset=utf-8', renderRequirementsPage(buildViewInput(context, panelProjects, 'requirements')))
   }
@@ -694,7 +699,7 @@ function createHandler(holder) {
         }
         return
       }
-      servePage(pathname, res, holder)
+      servePage(pathname, res, holder, url.searchParams)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const body = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>取数失败</title></head><body><h1>该数据域取数失败（HTTP 500）</h1><p>其余数据域不受影响。请刷新重试；若持续失败，检查 .rdd/ 数据文件是否可读。</p><pre>${message.replace(/[<>&]/g, '')}</pre></body></html>`

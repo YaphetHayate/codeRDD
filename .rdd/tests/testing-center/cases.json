@@ -1,0 +1,274 @@
+{
+  "feature": "testing-center",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/scripts/testing/catalog.mjs",
+    "rdd-engine/scripts/testing/selection-lines.mjs",
+    "rdd-engine/scripts/testing/store.mjs",
+    "rdd-engine/scripts/rdd-test.mjs",
+    "rdd-engine/scripts/testing/runner.mjs",
+    "rdd-engine/scripts/testing/cache.mjs",
+    "rdd-engine/scripts/testing/command.mjs",
+    "rdd-engine/scripts/change-set.mjs",
+    "rdd-engine/dashboard/lib/project-list.mjs",
+    "rdd-engine/dashboard/lib/views/testing.mjs",
+    "rdd-engine/dashboard/server.mjs",
+    "rdd-engine/scripts/testing/pytest_one.py",
+    "rdd-engine/scripts/testing/verify-qa.mjs",
+    "rdd-engine/scripts/lib/execution.ps1",
+    "rdd-engine/scripts/goal-tree-leaf.ps1",
+    "rdd-engine/scripts/delivery-bridge.ps1"
+  ],
+  "testCode": [
+    "rdd-engine/tests/test-testing-center.mjs"
+  ],
+  "cases": [
+    {
+      "id": "TC-01",
+      "title": "根据文件、符号和验收项召回",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-1",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在临时项目中执行 recall"
+      ],
+      "expected": "变更文件及符号交集准确，预览不执行脚本",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/catalog.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/store.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-test.mjs"
+        }
+      ],
+      "cache": {
+        "inputs": [
+          "rdd-engine/scripts/testing/runner.mjs",
+          "rdd-engine/scripts/testing/cache.mjs",
+          "rdd-engine/scripts/testing/command.mjs",
+          "rdd-engine/scripts/change-set.mjs",
+          "rdd-engine/dashboard/lib/project-list.mjs"
+        ]
+      },
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "recall",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::recall"
+    },
+    {
+      "id": "TC-02",
+      "title": "重复执行与完整批次回归",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-2",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在临时项目中执行 execution"
+      ],
+      "expected": "旧配置不影响多脚本执行、失败后继续运行、重复验证与并发控制",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/runner.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/store.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-test.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "execution",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::execution"
+    },
+    {
+      "id": "TC-03",
+      "title": "测试中心查询和内容转义",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-3",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在临时项目中执行 dashboard"
+      ],
+      "expected": "搜索仅展示命中项，标题安全显示，精准检索按批次去重统计测试代码行数，旧批次不虚报",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/selection-lines.mjs"
+        },
+        {
+          "file": "rdd-engine/dashboard/lib/views/testing.mjs"
+        },
+        {
+          "file": "rdd-engine/dashboard/server.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-test.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "dashboard",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::dashboard"
+    },
+    {
+      "id": "TC-04",
+      "title": "pytest 仅执行精确的单个节点",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-04",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在隔离项目执行 pytest"
+      ],
+      "expected": "按 codeRef 召回，新旧用例均可运行，拒绝误跑参数化套件，跳过不计通过",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/catalog.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/store.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/runner.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/pytest_one.py"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "pytest",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::pytest"
+    },
+    {
+      "id": "TC-05",
+      "title": "QA 凭据与认领和执行历史一致",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-05",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在隔离项目执行 receipts"
+      ],
+      "expected": "拒绝无效、跨认领、失败和篡改回执，修复后只重跑失败项",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/verify-qa.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/runner.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/lib/execution.ps1"
+        },
+        {
+          "file": "rdd-engine/scripts/goal-tree-leaf.ps1"
+        },
+        {
+          "file": "rdd-engine/scripts/delivery-bridge.ps1"
+        },
+        {
+          "file": "rdd-engine/scripts/rdd-test.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "receipts",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::receipts"
+    },
+    {
+      "id": "TC-06",
+      "title": "缓存失效、强制重跑与执行中输入变化",
+      "priority": "P0",
+      "type": "boundary",
+      "acceptance": "TEST-AC-06",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": ["在隔离项目执行 cache"],
+      "expected": "只复用可追溯的通过记录，依赖变化、上次失败、来源损坏时实跑",
+      "targets": [
+        {"file":"rdd-engine/scripts/testing/cache.mjs"},
+        {"file":"rdd-engine/scripts/testing/command.mjs"},
+        {"file":"rdd-engine/scripts/testing/runner.mjs"},
+        {"file":"rdd-engine/scripts/testing/catalog.mjs"},
+        {"file":"rdd-engine/scripts/testing/store.mjs"},
+        {"file":"rdd-engine/scripts/rdd-test.mjs"}
+      ],
+      "execution": {"runner":"node","file":"rdd-engine/tests/test-testing-center.mjs","selector":"cache","isolated":true},
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::cache"
+    },
+    {
+      "id": "TC-07",
+      "title": "QA 独立验收复用 DEV 实跑结果",
+      "priority": "P0",
+      "type": "positive",
+      "acceptance": "TEST-AC-07",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": ["在隔离项目执行 cacheHandoff"],
+      "expected": "混合批次只运行未命中的用例，全命中仍签发独立回执，验收时拒绝过期或损坏的证据",
+      "targets": [
+        {"file":"rdd-engine/scripts/testing/cache.mjs"},
+        {"file":"rdd-engine/scripts/testing/runner.mjs"},
+        {"file":"rdd-engine/scripts/testing/verify-qa.mjs"},
+        {"file":"rdd-engine/scripts/rdd-test.mjs"}
+      ],
+      "execution": {"runner":"node","file":"rdd-engine/tests/test-testing-center.mjs","selector":"cacheHandoff","isolated":true},
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::cacheHandoff"
+    },
+    {
+      "id": "TC-08",
+      "title": "执行中断后释放项目锁和共享槽位",
+      "priority": "P0",
+      "type": "exception",
+      "acceptance": "TEST-AC-08",
+      "status": "active",
+      "sourceChange": "testing-center",
+      "steps": [
+        "在隔离项目执行 recovery"
+      ],
+      "expected": "拒绝无效认领，子进程退出后自动回收锁，损坏的历史记录不阻断显式执行",
+      "targets": [
+        {
+          "file": "rdd-engine/scripts/testing/runner.mjs"
+        },
+        {
+          "file": "rdd-engine/scripts/testing/store.mjs"
+        }
+      ],
+      "execution": {
+        "runner": "node",
+        "file": "rdd-engine/tests/test-testing-center.mjs",
+        "selector": "recovery",
+        "isolated": true
+      },
+      "codeRef": "rdd-engine/tests/test-testing-center.mjs::recovery"
+    }
+  ]
+}
