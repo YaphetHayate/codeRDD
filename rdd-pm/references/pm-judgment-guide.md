@@ -99,7 +99,7 @@ PM 在同一轮对话中可能在三种姿态间切换。关键是**知道什么
 
 ## 检查点留痕（统一决策账本）
 
-对话中经用户确认的检查点决策（需求取舍、拆分口径、验收判据改定）值得入账——判据：该决策改变了产物走向且后续环节可能追问「当时为什么这么定」。入账命令：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason <原因>] [-Options <A|B>] [-Background <背景>] [-Role PM]`——条目即时落归档级 `decisions.jsonl`（四要素 background/options/decision/reason + decider=user），**确认即记、不等归档**（集中补记会丢细节且多轮取舍互相覆盖；归档前只需核对无遗漏）；琐碎澄清不入账（账本噪声即失真）。
+TREE 将用户原话和影响回报 Planner。以下登记仅适用于 FLOW 或建树前。对话中经用户确认的检查点决策（需求取舍、拆分口径、验收判据改定）值得入账——判据：该决策改变了产物走向且后续环节可能追问「当时为什么这么定」。入账命令：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -File <决策.json>`——条目即时落归档级 `decisions.jsonl`（四要素 background/options/decision/reason + decider=user），**确认即记、不等归档**（集中补记会丢细节且多轮取舍互相覆盖；归档前只需核对无遗漏）；琐碎澄清不入账（账本噪声即失真）。
 
 ---
 

@@ -4,13 +4,15 @@
 
 ## 自测规则
 
+桥接任务由 DSH 自动记录文件工具变更。Shell、生成器或其他宿主遗漏的文件用 `rdd-changes.cmd record --run <RunId> --node <NodeId> --file <项目相对路径>` 补登记。核对 plan 的命中依据，选例过宽时按 `--ac`、`--case` 或 `--symbol` 缩小范围。缺少用例映射时用 `rdd-test.cmd register` 或 `update` 补齐。把回执和验证缺口写入 `extras.verification`。详见引擎 `references/testing-center.md`。
+
 每个任务完成后，必须通过以下验证才算完成：
 
 | 检查项 | 条件 | 不通过时处理 |
 |--------|------|-------------|
 | Lint | 项目有 lint 配置时执行 | 必须修复，不能标记完成 |
 | TypeCheck | 项目有 typecheck 配置时执行 | 必须修复，不能标记完成 |
-| 相关模块测试 | 项目有测试框架时执行 | 必须修复，不能标记完成 |
+| 定向自测 | 验证本次变更及受影响行为 | 必须修复，不能标记完成 |
 | 构建 | 项目有构建配置时执行 | 必须修复，不能标记完成 |
 | 代码度量（出报门） | PowerShell 变更必跑：三级定位链调用 `code-metrics.cmd -Command scan`（定位链见 `rdd-engine/references/capability-manifest.md`），退出码 0 才算过；项目无 lint/typecheck 配置时，该工具的 AST 解析兼作语法检查兜底。**凭据是机械门硬要求**（dev-quality-prescan-gate）：漏带凭据或违规计数 > 0 时，出报/流转会被引擎确定性拒绝（桥接 `SETTLE_EVIDENCE_REJECTED` / 链式 `HANDOFF_GATE_REJECTED`），原地补扫重报即可，不产生跨会话返工 | 必须修复，不能标记完成 |
 | 冒烟检查 | 单任务完成后执行轻量验证 | 必须修复，不能标记完成 |

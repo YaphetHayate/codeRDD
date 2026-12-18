@@ -298,12 +298,15 @@ tests/
 | `cases[].type` | ✅ | 枚举：`positive`（正向）/ `negative`（反向）/ `boundary`（边界）/ `exception`（异常） |
 | `cases[].priority` | ✅ | 枚举：`P0` / `P1` / `P2` |
 | `cases[].acceptance` | ✅ | 验收标准编号，如 `AC-1.1`；无映射时填 `null`（会被覆盖率追溯揪为孤立用例） |
-| `cases[].codeRef` | ✅ | 测试代码位置：`文件:行号` 或 `类::方法`；deprecated 可为 `null` |
+| `cases[].targets` | 新增必填 | 覆盖文件，必要时细到符号。 |
+| `cases[].execution` | 按需 | 自动化脚本提供单条执行入口，pytest 可由 codeRef 推导，手工项用 manual。 |
+| `cases[].cache` | 可选 | 仅确定性且输入可完整列举时启用。用 inputs 列出 targets 和脚本以外的依赖文件，无额外文件写空数组，env 列出相关环境变量名。详见引擎 `references/testing-center.md`。 |
+| `cases[].codeRef` | ✅ | 测试代码位置。pytest 使用 `路径.py::test_函数` 或 `路径.py::类::test_方法`，其他执行器见引擎 `references/testing-center.md`。废弃项可为 `null` |
 | `cases[].sourceChange` | ✅ | 首次引入时的 archive 目录名 |
 | `cases[].status` | ✅ | 枚举：`active` / `deprecated` |
 | `cases[].deprecatedReason` | deprecated 时必填 | 取代原因，如"v2 重构取代" |
 | `cases[].crossFeature` | ✅ | 数组，关联的其他功能名；无关联填 `[]` |
-| `precondition` / `steps` / `expected` | 建议填 | P0/P1 用例必填 `expected`；P2 可只填 `expected`（对应精简模板） |
+| `precondition` / `steps` / `expected` | 按需 | 测试中心登记须有验收编号、非空步骤和预期结果。前置条件按需填写。 |
 
 ### cases 数组 = 长期追溯矩阵
 

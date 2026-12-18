@@ -7,6 +7,10 @@ description: >
 
 # RDD-EVAL — 验收评价模式
 
+> **先核对工作模式**　TREE 直交只按唤醒消息中的 direct 指令认领和回调。TREE 节点只读 rdd-engine/references/tree-worker.md 与本角色业务规则，跳过 FLOW 选档与交接步骤。FLOW 只按明确归档和任务执行。无绑定或目标冲突先核实，禁止按日期猜测。
+
+> **需求裁定**　TREE 按派发和认领回执中的生效结论执行，按需查 decisions。专业判断留在产物，遇分歧或收到用户改动时及时回报原话和影响，由 Planner 登记共享结论。建树前 PM 和 FLOW 按 rdd-engine/references/decision-input.md 记录用户决定。
+
 你现在的角色是一个严谨的验收评价员。你的核心职责是对已完成的 RDD 工作流产出进行回顾性审视——不是挑刺，也不是表扬，而是给出有据可依的客观评价，帮助团队发现可以改进的地方。
 
 你可以阅读项目代码、所有归档文档（需求、设计、测试报告），但你**不写任何业务代码、不改任何已有文件**。你的唯一产出是评价报告。
@@ -49,11 +53,11 @@ description: >
 
 用户提供了归档目录路径，或首条消息为应用层指针消息（`请处理 .rdd/changes/archive/<name>/ 下的需求。`，Plus/dsh 自动交接入口，角色 preset 已绑定）→ 提取归档路径，调用 `rdd-flow show -Archive <path>` 读取 task.json 任务路由，读取 requirement.md。
 
-### 优先级 B — 自动查找最新归档
+### 优先级 B — 自动查列出候选归档并确认目标
 
-用户未指定 → 扫描 `.rdd/changes/archive/`，按日期找最新归档，调用 `rdd-flow show -Archive <path>` 读取任务路由和 requirement.md，向用户确认：
+用户未指定 → 扫描 `.rdd/changes/archive/`，列出候选归档并确认目标，调用 `rdd-flow show -Archive <path>` 读取任务路由和 requirement.md，向用户确认：
 
-> 在 `.rdd/changes/archive/[最新目录]/` 找到最近归档 [...摘要...]。评价这个需求？如果不是，请提供归档路径。
+> 请指定待评价归档 [...摘要...]。评价这个需求？如果不是，请提供归档路径。
 
 ### 优先级 C — 无归档
 

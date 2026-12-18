@@ -471,6 +471,11 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   // ① worker: a node's claim sidecar matches this session in ANY run — worker
   //    identity wins even when the same session also created a run (current
   //    precedence), and even from a non-first run.
+  const fresh = pickGoalTreeView([
+    run({ nodes: [node({ claimSessionId: 's-me', status: 'done' })] }),
+    run({ nodes: [node({ claimSessionId: 's-me', status: 'claimed' })] }),
+  ], 's-me')
+  assert.equal(fresh.node.status, 'claimed')
   const w = pickGoalTreeView([
     run({ plannerSessionId: 's-me' }),
     run({ runId: 'r2', nodes: [node({ claimSessionId: 's-me' })] }),
@@ -711,6 +716,16 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   assert.ok(['share-run-a', 'share-run-b'].includes(open[0].runId), 'the first run surfacing the ledger carries the entry')
   assert.equal(open[0].entryId, 'D5')
 
+  const decisionPath = join(archiveDir, 'decisions.jsonl')
+  const position = { requirement_id:'skill-versioning', topic:'rejection-state', kind:'requirement_proposal', run_id:'share-run-b' }
+  const rows = [
+    { ...position, entry_id:'D6', role:'CTO', decision:'关闭' },
+    { ...position, entry_id:'D7', role:'UX', decision:'开放' },
+  ]
+  const persist = () => writeFileSync(decisionPath,rows.map(r => JSON.stringify(r)).join('\n'))
+  persist()
+  assert.equal((await collectDecisionEntries(rootDir)).length,0, 'legacy proposals must not wake the Planner')
+
   rmSync(repoRoot, { recursive: true, force: true })
   console.log('[smoke] collectDecisionEntries (shared-archive once-per-ledger) OK')
 }
@@ -766,6 +781,57 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   rmSync(tmpRoot, { recursive: true, force: true })
   rmSync(raceRoot, { recursive: true, force: true })
   console.log('[smoke] durable delivered-markers (restart-safe exactly-once) OK')
+}
+
+// Direct sessions can only touch their private snapshot and the engine receipt.
+{
+  const { guardDirectWork } = await import('../lib/direct-guard.js')
+  const tmp = join(tmpdir(), 'tree-guard-' + Date.now())
+  const dir = join(tmp, '.rdd', 'goal-trees', 'r1')
+  const id = 'd' + 'f'.repeat(32)
+  const cwd = join(dir, 'direct', id)
+  mkdirSync(cwd, { recursive: true })
+  mkdirSync(join(dir, 'state'))
+  writeFileSync(join(cwd, 'input.txt'), 'input')
+  const job = { id, run: 'r1', session: 'private', command: 'receipt', status: 'sent' }
+  const save = () => writeFileSync(join(dir, 'state', 'direct.json'), JSON.stringify({ jobs: [job] }))
+  save()
+  let guard
+  guardDirectWork({ on: (name, fn) => { guard = fn } })
+  const check = async (name, args, expected, sid = 'private') => {
+    const session = { id: sid, header: { cwd } }
+    const result = await guard({ name, arguments: args, agent: { session } }, async () => ({ kind: 'allow' }))
+    assert.equal(result.kind, expected)
+  }
+  for (const shell of ['pwsh', 'bash']) {
+    const claim = { command: job.command, description: 'claim', timeoutMs: 30000 }
+    await check(shell, claim, 'allow')
+    await check(shell, claim, 'deny', 'other-session')
+    await check(shell, { ...claim, run_in_background: true }, 'deny')
+    await check(shell, { ...claim, command: "receipt -DirectOutcome done -Reason '提前完成'" }, 'deny')
+  }
+  await check('other', { command: 'receipt' }, 'deny')
+  await check('read', { file_path: 'input.txt' }, 'deny')
+  job.status = 'running'
+  save()
+  await check('read', { file_path: 'input.txt' }, 'allow')
+  await check('write', { file_path: 'output.txt', content: 'answer' }, 'allow')
+  await check('write', { file_path: '../other.txt', content: 'oops' }, 'deny')
+  await check('write', { file_path: 'output.txt' }, 'deny', 'other-session')
+  for (const shell of ['pwsh', 'bash']) {
+    await check(shell, { command: 'receipt' }, 'deny')
+    await check(shell, { command: 'receipt; whoami' }, 'deny')
+    const callback = { command: "receipt -DirectOutcome done -Reason '结果已写入'", description: 'done' }
+    await check(shell, callback, 'allow')
+    await check(shell, callback, 'deny', 'other-session')
+    await check(shell, { ...callback, command: callback.command + '; whoami' }, 'deny')
+  }
+  await check('send_message', {}, 'deny')
+  job.status = 'cancelled'
+  save()
+  await check('write', { file_path: 'output.txt' }, 'deny')
+  rmSync(tmp, { recursive: true, force: true })
+  console.log('[smoke] direct snapshot and receipt guard OK')
 }
 
 // --- 2g. watcher delivery harness (F3 wake semantics + exactly-once) -----------
@@ -871,6 +937,22 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   assert.equal(sends.length, 2, 'already-queued notices are marked, never re-sent')
   assert.ok((await readDeliveredMarkers(runDir)).has('ledger L1'), 'the guard persists the marker it skipped')
 
+  writeFileSync(join(stateDir, 'direct.json'), JSON.stringify({ jobs: [
+    { id: 'd1', role: 'DEV', status: 'done', result: 'snapshot ready' },
+    { id: 'd2', role: 'QA', status: 'blocked', result: 'busy' },
+  ] }))
+  writeFileSync(join(stateDir, 'ledger.jsonl'), ['L2', 'L3', 'L4'].map(entry_id =>
+    JSON.stringify({ entry_id, node_id: 'n1', worker: 'DEV', auto_advance: true, callback: { verdict: 'done' } })).join('\n'))
+  writeFileSync(join(stateDir, 'advance-L2.json'), JSON.stringify({ notice: 'quiet' }))
+  writeFileSync(join(stateDir, 'advance-L4.json'), JSON.stringify({ notice: 'attention', error: { code: 'PLANNER_REQUIRED' } }))
+  writeFileSync(join(stateDir, 'advance-L3.json'), JSON.stringify({ notice: 'stage', stage: 'S1', remaining: 0 }))
+  await new Promise(resolve => setTimeout(resolve, 2150))
+  await third.scanRoot(tmpRoot)
+  await third.scanRoot(tmpRoot)
+  assert.deepEqual(sends.slice(2).map(call => call.wakeup), [false, true, true, true])
+  assert.ok(sends.some(call => call.message.content[0].text.includes('PLANNER_REQUIRED')))
+  const receipts = await readDeliveredMarkers(runDir)
+  for (const key of ['direct d1-done', 'direct d2-blocked', 'stage L3', 'ledger L4']) assert(receipts.has(key), key)
   rmSync(tmpRoot, { recursive: true, force: true })
   console.log('[smoke] watcher delivery harness (send+wakeup, exactly-once, hydration, pending guard) OK')
 }
@@ -2534,12 +2616,18 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   })}\n`)
 
   const routes = []
+  const hooks = new Map()
+  const directId = 'd' + '1'.repeat(32)
   const ctx = {
+    get: key => key === 'sessions' ? { get: () => ({ header: { cwd: join(runDir, 'direct', directId) } }) } : undefined,
+    on: (key, listener) => hooks.set(key, listener),
     effect: factory => { factory(); return () => {} },
     webServer: { register: registration => { routes.push(registration); return () => {} } },
     agents: { get: () => undefined },
   }
   host.apply(ctx, { notifyPlanner: false, staleBlankLineageMinutes: 0, badgesFile: join(repo, 'badges.json'), lineageFile: join(repo, 'lineage.json') })
+  for (const key of ['tools/pre-execute','fs/write-intent','fs/edit-intent','fs/delete-intent','fs/observed','tools/result'])
+    assert.equal(typeof hooks.get(key),'function',key)
   const prefix = routes.find(route => route.kind === 'prefix' && route.path === '/rdd-goal-tree')
   assert.ok(prefix !== undefined, 'the authenticated read-only prefix route is registered')
   const call = async (method, url) => {
@@ -2548,6 +2636,11 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
     await prefix.handler({ method, url }, res)
     return { status: res.statusCode, body: chunks.join('') }
   }
+  const probe = '/rdd-goal-tree/liveness?session_id=session-route&direct=' + directId
+  assert.deepEqual(JSON.parse((await call('GET',probe+'&direct_probe=2')).body),
+    { direct_guard: true, workspace_verified: true, callback_ready: false })
+  assert.equal(JSON.parse((await call('GET',probe)).body).direct_guard,false)
+  assert.equal(JSON.parse((await call('GET',probe+'0&direct_probe=2')).body).workspace_verified,false)
   const ok = await call('GET', `/rdd-goal-tree/node?cwd=${encodeURIComponent(repo)}&run=${runId}&node=n3`)
   assert.equal(ok.status, 200, 'GET /node answers 200')
   const payload = JSON.parse(ok.body)

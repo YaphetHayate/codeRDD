@@ -54,5 +54,5 @@ DEV 不再执行提交（移交 QA）。完成自测后向用户汇报并推进�
 跳过 QA = 放弃验证模式的功能+质量双查与提交门禁，须用户显式裁决，DEV 不默认执行：
 
 1. 与用户确认提交处置：用户自行提交 / 暂不提交（DEV 仍不执行 git commit）
-2. 经 `delivery-bridge.cmd -Command decide -Kind checkpoint` 留痕（决策 = 跳过 QA + 提交处置方式，decider=user；用法见 SKILL.md「检查点留痕」）
+2. TREE 将用户原话和影响回报 Planner。以下登记仅适用于 FLOW。经 `delivery-bridge.cmd -Command decide -Kind checkpoint` 留痕（决策 = 跳过 QA + 提交处置方式，decider=user；用法见 SKILL.md「检查点留痕」）
 3. 闭环方式按用户指令：用户明确要求闭环时，DEV 凭该裁决调用 `rdd-flow complete` 标记（此为跳过 QA 的例外路径；正常路径仍由 QA 标记），否则任务保持待 QA 状态

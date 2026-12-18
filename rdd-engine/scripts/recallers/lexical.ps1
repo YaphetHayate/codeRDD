@@ -1,4 +1,4 @@
-# Lexical recaller plugin — BM25 over the frozen retrieval text.
+﻿# Lexical recaller plugin — BM25 over the frozen retrieval text.
 #
 # Frozen-contract mirror (change both sides together):
 #   - this file                  <-> rdd-engine recallers counterpart of

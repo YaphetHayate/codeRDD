@@ -1,0 +1,230 @@
+{
+  "feature": "engine-script-bom-guard",
+  "status": "active",
+  "relatedCode": [
+    "rdd-engine/scripts/",
+    "rdd-engine/tests/test-engine-script-bom-guard.ps1"
+  ],
+  "testCode": [
+    "rdd-engine/tests/test-engine-script-bom-guard.ps1",
+    ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1"
+  ],
+  "lastChange": "2026-12-11-ux-flow-sequencing-gates",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "守卫单条命令可运行：当前工作树绿时退出码 0，输出含 PASS 与「0 违规」汇总",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7.1",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:120",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "rdd-engine/scripts 下 .ps1 全部带 UTF-8 BOM（当前工作树基线）",
+      "steps": [
+        "在仓库根以 Windows PowerShell 5.1 运行守卫（powershell -NoProfile -ExecutionPolicy Bypass -File rdd-engine\\tests\\test-engine-script-bom-guard.ps1）",
+        "读取退出码与输出汇总行"
+      ],
+      "expected": "单条命令即可运行（零外部依赖、零网络）；退出码 0；输出含 PASS 与「N 个 .ps1 扫描完成，0 违规」"
+    },
+    {
+      "id": "TC-002",
+      "title": "存在违规时退出码非 0，失败输出逐条列出违规文件的路径与原因（一条命令即可定位）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-7.1",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:147",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "扫描范围内至少一个文件缺 BOM 且含非 ASCII",
+      "steps": [
+        "构造违规夹具（缺 BOM + 中文）后运行守卫",
+        "读取退出码与 VIOLATION 行"
+      ],
+      "expected": "退出码非 0（1）；每个违规文件一行 VIOLATION，含文件路径与原因「首 3 字节不是 UTF-8 BOM 且文件含非 ASCII 字节」；不再需要人工逐文件诊断"
+    },
+    {
+      "id": "TC-003",
+      "title": "判定条件：缺 BOM 且含非 ASCII → 违规且点名该文件",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7.2",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:149",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "夹具写入 no-bom-cn.ps1（无 BOM + 中文）",
+        "运行守卫，解析 VIOLATION 清单"
+      ],
+      "expected": "该文件被判违规且出现在失败清单中（两条件同时成立才违规）"
+    },
+    {
+      "id": "TC-004",
+      "title": "反向：带 BOM 且含非 ASCII 的文件不违规（不误报）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-7.2",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:152",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "夹具写入 with-bom-cn.ps1（带 BOM + 中文）",
+        "运行守卫，检查 VIOLATION 清单"
+      ],
+      "expected": "该文件不出现在失败清单中（带 BOM 无论内容均不违规）"
+    },
+    {
+      "id": "TC-005",
+      "title": "反向：纯 ASCII 且无 BOM 的文件不违规（不强制补 BOM、不误报）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-7.2",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:153",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "夹具写入 ascii-plain.ps1（纯 ASCII 无 BOM）",
+        "运行守卫，检查 VIOLATION 清单"
+      ],
+      "expected": "该文件不违规（无 BOM 也不会被 PS5.1 误解码，不要求补 BOM）"
+    },
+    {
+      "id": "TC-006",
+      "title": "边界：非中文的非 ASCII（箭头 / 破折号 / 全角标点）缺 BOM 同样判违规",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-7.2",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:151",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "夹具写入 arrow-dash-only.ps1（无 BOM，仅含 → — · 等非 ASCII 符号、无中文）",
+        "运行守卫，检查该文件是否被判违规"
+      ],
+      "expected": "判违规——判据取「非 ASCII 字节」超集，与是否中文无关"
+    },
+    {
+      "id": "TC-007",
+      "title": "扫描范围全量递归、免白名单：任意深度新增子目录自动进入范围，六类事故脚本均在覆盖内",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7.3",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:150",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "rdd-engine/scripts 保持本次事故现场目录结构（含 lib/ 与 recallers/）",
+      "steps": [
+        "夹具在 lib/deep/nested/ 下放缺 BOM 中文脚本，运行守卫",
+        "核对 lib/lineage.ps1、start-role.ps1、rdd-flow.ps1、explore.ps1、recallers/lexical.ps1、recallers/vector.ps1 均在盘且被递归扫描覆盖"
+      ],
+      "expected": "深层新增子目录的文件被抓出；扫描不是只查顶层或固定文件清单（对照 T6 仅 4 个固定文件）"
+    },
+    {
+      "id": "TC-008",
+      "title": "当前工作树为绿：真实 rdd-engine/scripts 运行退出码 0，扫描数等于盘上 .ps1 数（21）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7.4",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:121",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "统计 rdd-engine/scripts 递归 .ps1 数量",
+        "以默认扫描根运行守卫，比较汇总行扫描数"
+      ],
+      "expected": "退出码 0；汇总扫描数 == 盘上 .ps1 数（基线 21，本 run 人工补过 BOM 的 6 个文件在列）"
+    },
+    {
+      "id": "TC-009",
+      "title": "红绿可逆：抹掉事故文件 BOM 即红且点名该文件、补回即绿；四次运行后字节与运行前一致（守卫只读）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-7.5",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:189",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "扫描范围内可写副本（rdd-flow.ps1 与 recallers/lexical.ps1 的逐字节副本）+ 一个未改动对照文件",
+      "steps": [
+        "副本基线运行守卫（绿）",
+        "去掉 rdd-flow.ps1 副本首 3 字节 BOM → 运行守卫，检查退出码与失败清单",
+        "补回 BOM → 运行守卫；对 recallers/lexical.ps1 副本重复上述红 / 绿两步",
+        "比较四次运行前后三个副本的 SHA256"
+      ],
+      "expected": "抹 BOM → 退出码非 0 且失败清单只点名被抹文件（不含未改动文件）；补回 → 退出码 0；副本字节前后逐字节一致（守卫自身不得成为抹 BOM 的来源）"
+    },
+    {
+      "id": "TC-010",
+      "title": "守卫自身防护：守卫文件带 UTF-8 BOM 且在 Windows PowerShell 5.1 下语法可解析（守卫不先于被测对象瘫痪）",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-7.1",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:112",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "读取 rdd-engine/tests/test-engine-script-bom-guard.ps1 首 3 字节",
+        "用 PS5.1 的 Parser::ParseFile 解析该脚本并统计 parse error"
+      ],
+      "expected": "首 3 字节 = EF BB BF；parse error = 0（以 .ps1 实现时自身必须带 BOM）"
+    },
+    {
+      "id": "TC-011",
+      "title": "纳入验证路径：守卫运行命令登记进本归档集成验收命令清单，并给出退出码语义",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-7.6",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:198",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "归档 tests/integration-acceptance.md 已按 n35 测试先行登记守卫命令",
+      "steps": [
+        "读取归档集成验收命令清单",
+        "检索守卫文件名与退出码语义"
+      ],
+      "expected": "清单含 `test-engine-script-bom-guard.ps1` 运行命令与「exit 0 = 无违规」语义；整体验收时按此实跑留结果"
+    },
+    {
+      "id": "TC-012",
+      "title": "单源说明：判定规则与用法写在守卫头注释（只检测不修复、首 3 字节、>0x7F），后来者不读归档也可用",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-7.6",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:115",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "读取守卫文件头注释",
+        "核对判定规则、运行命令、只检测不修复口径是否同源成文"
+      ],
+      "expected": "头注释同时含「首 3 字节」「0x7F」「只检测不修复」与两条运行命令，构成单源说明"
+    },
+    {
+      "id": "TC-013",
+      "title": "不降低既有覆盖：局部自检 T6 保留，其四个固定文件 BOM 断言未被新守卫取代或弱化",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-7.7",
+      "codeRef": ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1:202",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "读取 rdd-engine/tests/test-interface-doc-alignment.ps1 的 T6 段",
+        "核对四个固定文件 BOM 断言仍在"
+      ],
+      "expected": "T6 四条 BOM 断言（测试自身 / tips.ps1 / goal-tree.ps1 / delivery-bridge.ps1）保留；`rdd-engine/scripts` 内容零改动（除为过门补 BOM）由 VERIFY 期以仅含本任务文件的临时 worktree 复核 git diff，不与共享工作树他人在途改动混判"
+    }
+  ]
+}

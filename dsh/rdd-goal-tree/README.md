@@ -5,7 +5,7 @@
 - **宿主半边**（exports `.`，经 `cordis.patch.yml` 插入插件行）：`inject ['webServer']`，注册 `GET /rdd-goal-tree/runs?cwd=<会话工作区>` 与 `GET /rdd-goal-tree/node?cwd=&run=&node=`（单节点详情，v0.12.0）；按 dsh 的项目根规则（向上找 `.git`）定位仓库，纯文件读取聚合 `.rdd/goal-trees/<run-id>/{manifest.json, state/tree.json, state/round-log.jsonl}`。
 - **浏览器半边**（exports `./client`，经 package.json `dsh.client: {platform:'web'}` 进 boot graph，浏览器从 `/plugins/@coderrdd/dsh-rdd-goal-tree/client.js` 加载）：`ctx.slots.inject('conversation.input.dock')` 注册 `GoalTreeDock`；`useSessions` 取当前会话 cwd，fetch 轮询（15s + 可见性恢复），渲染运行徽章、轮次 x/y、节点预算、状态计数与可展开的节点树。
 
-**只读边界**：不触碰 goal-tree 的任何写原语（锁/账本/审计由规划者会话的 CLI 独占）；无 run、加载中、cwd 缺失一律渲染空。`@deepseek-ai/*` 导入中仅 `@deepseek-ai/dsh-llm`（`createUserMessage`）与 `@deepseek-ai/dsh-agent`（agents 注册表服务）是运行时依赖，其余 type-only——两者均为 DSH 核心包，经 profile 的 hoisted store 解析。
+状态条读接口不写入节点、认领记录或报告账本。宿主插件另行监听文件工具，仅在唯一匹配任务认领时向 `state/changes/` 写入[变更记录](../../rdd-engine/references/task-changes.md)。可通过 `captureTaskChanges: false` 关闭。构建命令自动复制引擎模块，避免从项目工作区动态加载代码。
 
 **大树收敛（始终可达）**：条带卡片限高 `max(260px, 100vh − 200px)`，树体/桥接内容在卡内独立滚动；树工具条（census + 全部收起/展开）在滚动区 `position:sticky` 吸顶，条带头部（收起整树开关）作为卡内固定行——无论树多大、滚到哪，「收起」控制都可见可点。`全部收起` 会真正收起每个分支（此前的 cycle-leftover 兜底会把被折叠子树当成孤儿重新渲染，已修）。
 

@@ -219,11 +219,7 @@ function Add-LineageIntakeOrigin {
 }
 
 function Write-LineageNotice {
-    # Registration narration goes to STDERR: rdd-flow's stdout is the
-    # machine-parseable JSON result (this CLI's whole output model), and a child
-    # powershell's Write-Host lands on the captured stdout pipe — mixing
-    # narration there breaks every `| ConvertFrom-Json` caller (same policy as
-    # Write-DeliveryNotice).
+    # Keep normal outcomes in data.lineage. Only failures use stderr.
     param([string]$Message)
     [Console]::Error.WriteLine($Message)
 }
@@ -233,7 +229,7 @@ function Register-LineageRootFromEnv {
     # is that requirement's group head — UNLESS it is a planner-pulled intake
     # (the intake-origin sidecar names the planner session, which then becomes
     # the root). Order of precedence: no env (non-dsh archive, silent) -> opt-out
-    # session (skip + narrate) -> already recorded (R10, narrate) -> intake
+    # session (skip) -> already recorded (R10) -> intake
     # origin (planner-first, narrate) -> record this session. Any failure warns
     # and never blocks init.
     # Returns @{ registered = <bool>; state = no-env|optout|existing|failed|recorded }.
@@ -241,7 +237,6 @@ function Register-LineageRootFromEnv {
     $sid = [string]$env:DSH_SESSION_ID
     if ([string]::IsNullOrWhiteSpace($sid)) { return @{ registered = $false; state = "no-env" } }
     if (Test-LineageOptOut -SessionId $sid -RepoRoot $RepoRoot) {
-        Write-LineageNotice "[i] 血统登记：会话 $sid 为 -NoLineage 立项（显式顶层逃生阀），归档 $ArchiveName 不登记需求根"
         return @{ registered = $false; state = "optout" }
     }
     $state = Read-LineageRegistry -RepoRoot $RepoRoot
@@ -251,8 +246,7 @@ function Register-LineageRootFromEnv {
     elseif ($null -ne $state.archives) {
         $existing = $state.archives.PSObject.Properties[$ArchiveName]
         if ($null -ne $existing -and -not [string]::IsNullOrWhiteSpace([string]$existing.Value.rootSessionId)) {
-            Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 已登记需求根 $($existing.Value.rootSessionId)（存量不回修）"
-            return @{ registered = $false; state = "existing" }
+            return @{ registered = $false; state = "existing"; rootSessionId = $existing.Value.rootSessionId }
         }
     }
     # planner-first intake: the PM session was pulled BY a planner session, so
@@ -272,11 +266,5 @@ function Register-LineageRootFromEnv {
         return @{ registered = $false; state = "failed" }
     }
     if (-not $write.written) { return @{ registered = $false; state = "existing" } }
-    if (-not [string]::IsNullOrWhiteSpace($intakeOrigin)) {
-        Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 为规划者先行立项，需求根 = 规划者会话 $intakeOrigin（本 PM 会话与后续工人并列挂在它下面）"
-    }
-    else {
-        Write-LineageNotice "[i] 血统登记：归档 $ArchiveName 的需求根 = 本会话 $sid（该需求后续角色会话平铺在它下面）"
-    }
-    return @{ registered = $true; state = "recorded"; rootSessionId = $rootSessionId }
+    return @{ registered = $true; state = "recorded"; rootSessionId = $rootSessionId; plannerFirst = ($rootSessionId -cne $sid) }
 }

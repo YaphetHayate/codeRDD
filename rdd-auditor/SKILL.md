@@ -11,6 +11,10 @@ description: >
 
 # RDD-AUDITOR — 审视员方法论（上游产物独立审视）
 
+> **先核对工作模式**　TREE 直交只按唤醒消息中的 direct 指令认领和回调。TREE 节点只读 rdd-engine/references/tree-worker.md 与本角色业务规则，跳过 FLOW 选档与交接步骤。FLOW 只按明确归档和任务执行。无绑定或目标冲突先核实，禁止按日期猜测。
+
+> **需求裁定**　TREE 按派发和认领回执中的生效结论执行，按需查 decisions。专业判断留在产物，遇分歧或收到用户改动时及时回报原话和影响，由 Planner 登记共享结论。建树前 PM 和 FLOW 按 rdd-engine/references/decision-input.md 记录用户决定。 涉及业务裁定的 blocking 项标记 requires_decision=true，交 Planner 确认。
+
 **双用途定位**（auditor-subagent-review 后的角色卡改造）：
 
 1. **方法论 / 提示词素材源**：需求四维审视（`references/requirement-review.md`）与设计五查汇聚（`references/design-review.md`）的方法论，即评审子代理提示词的素材来源——规划者派子代理时按 `rdd-engine/references/review-input-template.md` 机械模板逐字携带，禁改写。

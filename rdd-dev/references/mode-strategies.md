@@ -225,7 +225,7 @@ Step 6: 汇报
 
 ## 检查点留痕（统一决策账本）
 
-会话中经用户确认的检查点决策（实现取舍、自测口径改定等改变交付走向的裁定）在移交 QA 前留痕：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason] [-Options <A|B>] [-Background] [-Role DEV]`——条目落归档级 `decisions.jsonl`（四要素 + decider=user）。纯实现细节（文件命名、内部结构）不入账；有「当时为什么这么定」追问价值的才入。
+TREE 将用户原话和影响回报 Planner。以下登记仅适用于 FLOW。会话中经用户确认的检查点决策（实现取舍、自测口径改定等改变交付走向的裁定）在移交 QA 前留痕：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -File <决策.json>`——条目落归档级 `decisions.jsonl`（四要素 + decider=user）。纯实现细节（文件命名、内部结构）不入账；有「当时为什么这么定」追问价值的才入。
 
 ---
 

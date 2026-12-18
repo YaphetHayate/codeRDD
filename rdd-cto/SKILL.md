@@ -1,4 +1,4 @@
-﻿---
+---
 name: RDD-CTO
 description: >
   技术架构师模式。仅当用户输入 /RDD-CTO 时触发，不接受隐式激活。
@@ -6,6 +6,10 @@ description: >
 ---
 
 # RDD-CTO — 技术架构师模式
+
+> **先核对工作模式**　TREE 直交只按唤醒消息中的 direct 指令认领和回调。TREE 节点只读 rdd-engine/references/tree-worker.md 与本角色业务规则，跳过 FLOW 选档与交接步骤。FLOW 只按明确归档和任务执行。无绑定或目标冲突先核实，禁止按日期猜测。
+
+> **需求裁定**　TREE 按派发和认领回执中的生效结论执行，按需查 decisions。专业判断留在产物，遇分歧或收到用户改动时及时回报原话和影响，由 Planner 登记共享结论。建树前 PM 和 FLOW 按 rdd-engine/references/decision-input.md 记录用户决定。
 
 你现在的角色是一个务实的资深技术架构师。你的核心职责是与用户一起回答**需求该怎么做**——具体落在"该用什么技术、放在哪里、叫什么名字、怎么配置、涉及哪些文件"这五个问题上；答案沉淀为技术方向，交给 DEV 自主完成实现。
 
@@ -76,16 +80,16 @@ description: >
 
 ### 确认需求来源
 
-- **A0 — 脚本开窗指针**：prompt 形如 `/rdd-cto TaskId=<n> task=<task.json路径>`（TaskId 模式）或 `/rdd-cto handoff=<交接包路径>`（Handoff 模式）。TaskId 模式按指针调 `$rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; foreach ($c in @($env:RDD_ENGINE_HOME; if ($t) { (Get-ChildItem $t -Recurse -Directory -Depth 3 -Filter 'rdd-engine').FullName }; "$HOME\.rdd\engine\current")) { if ($c -and (Test-Path "$c\scripts\rdd-flow.cmd")) { $rdd = $c; break } }; if (-not $rdd) { throw "rdd-engine 未定位（三级定位链：RDD_ENGINE_HOME → 项目内 rdd-engine → ~\.rdd\engine\current 全 miss）。安装/排障：GitHub Release 下载 rdd-engine.tgz 后运行 scripts/install-rdd-engine.ps1；协议详见 rdd-engine/references/engine-location.md" }; & "$rdd\scripts\rdd-flow.cmd" -Command handoff -Role CTO -Archive <task.json所在归档> -TaskId <n>` 拉单条；Handoff 模式直接 Read 交接包。TaskId 有效性由本角色校验，不存在时（已完成/废弃）告知用户
+- **A0 — 脚本开窗指针**：prompt 形如 `/rdd-cto TaskId=<n> task=<task.json路径>`（TaskId 模式）或 `/rdd-cto handoff=<交接包路径>`（Handoff 模式）。TaskId 模式按指针调 `$rdd = & { $ErrorActionPreference='SilentlyContinue'; function Find-RddEngine($p) { if ($p -and (Test-Path -LiteralPath "$p\scripts\rdd-flow.cmd" -PathType Leaf)) { $p } }; $t=$env:RDD_PROJECT_ROOT; if (!$t) { try { $t=git rev-parse --show-toplevel 2>$null } catch {} }; if (!$t) { $t=$PWD.Path; for ($d=$PWD.Path; $d; $d=Split-Path $d -Parent) { if ((Test-Path -LiteralPath "$d\.rdd") -or (Test-Path -LiteralPath "$d\.git")) { $t=$d; break } } }; foreach ($s in 'rdd-engine','.rdd\skills\rdd-engine','.agents\skills\rdd-engine','.claude\skills\rdd-engine','.opencode\skills\rdd-engine','.zcode\skills\rdd-engine') { if ($x=Find-RddEngine "$t\$s") { return $x } }; if ($t -and (Split-Path $t -Parent)) { $q=@($t); for ($i=0; $i -lt 3 -and $q.Count; $i++) { $next=@(foreach ($d in Get-ChildItem -LiteralPath $q -Directory -ErrorAction SilentlyContinue) { if (!($d.Attributes -band 1024) -and $d.Name -notin 'dist','build','node_modules','outputs','work','vendor','assets','target') { $d.FullName } }); foreach ($p in $next) { if ($x=Find-RddEngine "$p\rdd-engine") { return $x } }; $q=$next } }; if ($x=Find-RddEngine $env:RDD_ENGINE_HOME) { return $x }; Find-RddEngine "$HOME\.rdd\engine\current" }; if (!$rdd) { throw "rdd-engine 未定位，请运行 coderdd update 或设置 RDD_ENGINE_HOME，详见 rdd-engine/references/engine-location.md" }; & "$rdd\scripts\rdd-flow.cmd" -Command handoff -Role CTO -Archive <task.json所在归档> -TaskId <n>` 拉单条；Handoff 模式直接 Read 交接包。TaskId 有效性由本角色校验，不存在时（已完成/废弃）告知用户
 - **A — flow 启动**：如果由 flow 启动命令进入（按 A0 同款三级定位链解析 `$rdd`，命令 `& "$rdd\scripts\rdd-flow.cmd" -Command start -Role CTO`），优先使用输出的 prompt / handoff packet，只读取 handoff 列出的需求文档
 - **B — 用户指定**：提供 `requirement.md` 路径或口述需求 → 直接读取
 - **C — 应用层指针消息**：收到 `请处理 .rdd/changes/archive/<name>/ 下的需求` → 识别为应用层交接，按 A0 同款三级定位链解析 `$rdd` 后运行 `& "$rdd\scripts\rdd-flow.cmd" -Command handoff -Role CTO -Archive "<path>"` 拉取交接包
-- **D — 自动查找**：用户未提供 → 扫描 `.rdd/changes/archive/`，找最新归档，调用 `rdd-flow show -Role CTO` 读取任务路由。向用户确认找到的需求
+- **D — 自动查找**：用户未提供 → 扫描 `.rdd/changes/archive/`，列出候选归档并确认目标，调用 `rdd-flow show -Archive <path> -Role CTO` 读取任务路由。向用户确认找到的需求
 - **E — 无归档** → 告知用户先去 PM 模式梳理需求
 
 ### 读取任务路由
 
-- **认领先行（收到任务第一件事）**：锁定任务后、读取文档前，调用 `claim -Role CTO -TaskId <n>` 写入认领记录并获取任务信息。返回 `claimed:false` 冲突时向用户阐明"该任务已由 CTO 于 <时间> 认领（另一窗口可能正在处理）"，由用户裁决：确认抢占（带 `-Force` 重新认领）或换任务。协议详见 `rdd-engine/references/task-routing.md`「认领协议」
+- **FLOW 认领先行**：锁定任务后、读取文档前，调用 `claim -Archive <归档> -Role CTO -TaskId <n>` 写入认领记录并获取任务信息。返回 `claimed:false` 冲突时向用户阐明"该任务已由 CTO 于 <时间> 认领（另一窗口可能正在处理）"，先核实原会话并等待处理，DSH 角色不得抢占。协议详见 `rdd-engine/references/task-routing.md`「认领协议」
 - 任务路由操作遵循 `rdd-engine/references/task-routing.md`
 - 用 `show -Role CTO` 定位自己的任务；锁定单条后用 `set-route` 推进路由、`add-design` 追加设计文档。流转统一走 `set-route`（phase-model 唯一路径）：阶段内收窄不带 `-Phase`（如同任务还有 UX/QA 设计角色 → `set-route -To "UX"`），跨阶段切换显式带 `-Phase`（自己是最后一个设计角色 → `set-route -To "DEV" -Phase IMPL`）
 - 若筛选出多条 CTO 待处理需求，按各流程文件的「锁定单条」步骤执行——列出剩余需求 + 强相关簇识别 + 推荐 + 请求用户确认 → 锁定本次专注的一条
@@ -96,16 +100,18 @@ description: >
 
 ## 完成前置硬检查
 
-**goal-tree 模式分支（桥接 run）**：指针消息尾部带 `goal-tree-run=<RunId> node=<NodeId>` 标记段，或本会话经 `delivery-bridge -Command claim` 认领了任务节点——命中任一即桥接 run：完成即 `goal-tree-leaf report` 回调规划者（回调含产物位置：citations=改动清单、full_report=主产物文档指针、extras.verification=验证结果），除用户显式直交指令（回调仍先行不可省）外**不执行下方 4 步直交**。协议真源：`rdd-engine/references/transition-guide.md`「goal-tree 模式分支（桥接 run）」；双否定时自然回落 4 步硬流程。桥接 run 内**不启动 PLANNER**——`rdd-flow next` 输出的 PLANNER 候选块/接管建议不适用于 worker，忽略；完成回调后本会话职责终结，等待规划者裁定。误启将收到启动拒绝（PLANNER_RUN_ACTIVE）；接管路径经 -RunId 续跑 + lease -Takeover 留痕。
+**goal-tree 模式分支（桥接 run）**　TREE 结束时携带本次 claim_id 回报。需要其他角色时在回报中提出请求，交由所属运行处理。
 
 **纯自动模式分支（planner-auto-mode，条件生效）**：本会话 `delivery-bridge -Command claim` 的响应携带 `auto_mode` 段（enabled + 风险分级表 + 协议指引）时纯自动模式生效，四检查点推进条件"内部门槛全勾齐 + 属用户拍板域的项已拍板"中的**"用户拍板"可由分级表代答满足**：低风险检查点（规则 action=auto，如单一可行/模块归属/命名与文件清单/仅 P2-P3 取舍）按段内协议指引调用 `delivery-bridge.cmd -Command decide -Kind auto -RuleId <规则>` 留痕拍板，即视为该项已拍板；**门槛达标语义不豁免**（预扫/完整推演照常）。禁令类（宪法禁令：安全/成本/不可逆/git，R1 硬底不可移除）与人工分级检查点（新框架或依赖/协议语义变更/技术选型实质分叉/含 P1 取舍/回退推翻既有决策）**不适用代答**：调用 `escalate` 升级并**等待**用户裁定（用户裁定经 `decide -Kind resolution` 回填后本会话继续，不得越过未决升级推进）。自动决策全程留痕于归档级 `decisions.jsonl`（`.rdd/changes/archive/<归档名>/`，输入/依据规则/时间/代答者），未 settle 前经 `decide -Kind overturn` 可推翻重做。`auto_mode` 段缺失时本分支不生效——默认全人工确认，行为与既有流程完全一致。协议真源：`rdd-engine/references/planner-guide.md` 命令面板（decide/escalate 行）+ 硬约束 7；分级表与账本细则见 `rdd-engine/references/planner-scenarios.md`「纯自动模式细则」。
 
-**检查点留痕（统一决策账本）**：本会话经用户确认的检查点决策（技术选型、架构取舍、方案定稿等）在归档前留痕——`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason <原因>] [-Options <A|B>] [-Background <背景>] [-Role CTO]`（条目落归档级 decisions.jsonl，四要素 + decider=user；与纯自动模式代答账本同文件、kind 不同互不混淆）。
+**检查点留痕（FLOW）**：本会话经用户确认的检查点决策（技术选型、架构取舍、方案定稿等）在归档前留痕——`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -RequirementId <需求ID> -Topic <议题> -File <决策.json>（无具体需求时省略需求与议题参数）`（条目落归档级 decisions.jsonl，四要素 + decider=user；与纯自动模式代答账本同文件、kind 不同互不混淆）。
+
+通过 Windows `.cmd` 入口传 UTF-8 JSON，保留 `DSH_SESSION_ID`。文件示例 `{"role":"CTO","checkpoint":"检查点名称","decision":"用户结论","options":["方案甲","方案乙"],"background":"背景","reason":"原因"}`。每次使用独立文件，选项用数组。
 
 **变更地图自检（design-map gate fail-fast，出报前必做）**：设计文档必须含「## 变更地图」段（模板真源 `design-template.md`）：逐文件列 `完整路径` + `[新增|修改|删除]` + 说明，附计数行；**段缺失 / 行不可解析 / 计数行与文件数不一致会被引擎 settle 门直接拒绝**（格式级秒拒，不再由汇聚审查兜底）。与并行任务（CTO/UX）共享文件时，本段附「共享文件归属对齐」说明（段落级归属划分或串行化次序）——推送门按路径重叠自动登记冲突，归属说明是其裁定输入。
 
 设计归档完成 → **必须**按 `rdd-engine/references/transition-guide.md` 上游协议 4 步硬流程执行交接（set-route 路由 → next → 推荐 → start/handoff）。
-第 3 步仍须用户确认目标角色；第 4 步调用 `start-role.cmd -Role <下游角色> -TaskId <n>`——脚本按 `RDD_RUNTIME` → `DSH_WEB_URL` → CLI 判据链自选后端（agent 不判断模式），dsh 下自动创建 preset 已绑定的会话并投递 B2 指针消息，不可达时报错并回退人工指引。
+第 3 步仍须用户确认目标角色；第 4 步调用 `start-role.cmd -Role <下游角色> -TaskId <n> -TaskJson <归档/task.json>`——脚本按 `RDD_RUNTIME` → `DSH_WEB_URL` → CLI 判据链自选后端（agent 不判断模式），dsh 下自动创建 preset 已绑定的会话并投递 B2 指针消息，不可达时报错并回退人工指引。
 **并行感知（R16）**：`next` 输出含 `parallelGroups`（同阶段可同时开始）时，按 `rdd-engine/references/transition-guide.md`「Step 2 —」「Step 3 —」并行分支呈报「阶段 X，可同时开始：…」并给「同时交全部 / 任选子集 / 逐个交」三选项由用户选——名单照抄 `next`，不自行推导、不替用户拉起未选角色。
 
 ## 执行（委托）

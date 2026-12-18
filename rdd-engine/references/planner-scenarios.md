@@ -1,5 +1,7 @@
 # 规划者场景细则（planner-scenarios）
 
+> 本轮执行规则见 [TREE 编排和恢复](tree-control.md)。status 只读，tick 执行调度。TREE 禁止绕开来源树直交。
+
 > `planner-guide.md` 的场景下沉层：交付编排生命周期 / 交付角色分工 / 长程规划 / 交付回调四查 / 运行产物 / 需求审查门 / 收尾验收 / 并行冲突 / 设计审查 / 纯自动模式 / DEV 质量凭据 / 范围缺口派生。核心命令与硬约束见 planner-guide.md；本文各节仅在对应场景触发时阅读。
 
 ## 交付编排生命周期（planner-delivery，主体：大需求）
@@ -21,8 +23,8 @@ PM 归档（longTask 信号触发）→ start-role -Role PLANNER -TaskJson ...�
                   （不 start-role 直交下游、不启动 PLANNER——worker 侧规则见各角色卡）
   5. settle      四查门禁 → 阶段内收窄/末位汇聚/切换下阶段 → 自动推送新解锁节点；
                   四查不过即拒（不合格交付不流转）——同阶段重做走 reclaim，
-                  跨阶段回退走 rollback（剪枝+重建+路由回退+自动重推；仅限活跃
-                  任务上 report 未过四查的交付，已 completed 的事后返工不在此列
+                  跨阶段回退走 rollback。阶段验收失败时用验收节点和显式任务范围
+                  重新激活 completed 任务，验收补报只重开验收节点
                   ——见 §交付角色分工与裁定触点 速查 7）
   5.5 设计审查门  阶段边界五查汇聚：派评审子代理产 DesignReviewFile
                   → design-review -Action submit 契约入库（pass 放行 IMPL，fail 自动
@@ -30,7 +32,7 @@ PM 归档（longTask 信号触发）→ start-role -Role PLANNER -TaskJson ...�
                   —— 细则见 §设计汇聚审查
   5.6 需求派生    run 中途范围缺口 → derive（用户确认硬门）→ PM 起草新需求文档
                   → 受控入册 → replan 吸收并入当前 run——细则见 §范围缺口派生
-  6. 循环 4-5；中断后任意新规划者会话 resume 续跑（status 触碰兜底补推漏推节点）
+  6. 循环 4-5；中断后任意新规划者会话 resume 续跑（tick 兜底补推漏推节点）
   7. 集成验收链  全部子任务终态 → [集成/联调]（DEV）→ [整体验收]（QA）
                   —— 细则见 §整体验收闭环
   8. conclude    结案：全部任务终态 + ACCEPT 结论=通过 + **用户签字**（signoff 内容绑定）
@@ -83,18 +85,18 @@ PM 归档（longTask 信号触发）→ start-role -Role PLANNER -TaskJson ...�
 | 角色 | 定位 | 在 run 内怎么处理 |
 |------|------|------------------|
 | **AUDITOR** | 独立审视（事前把关：需求侧 + 设计侧） | 只经需求审查门 + 树级设计审查节点登场（该节点自带 `role=AUDITOR`）；非 task.json 路由角色 |
-| **EVAL** | 验收评价（回顾性复盘，产出评价报告） | **不可建/不可领节点**（claim 白名单 = `PM/CTO/UX/DEV/QA`）；树外直交由用户驱动，`start-role` **派发即登记**入花名册（`source=direct`，仅溯源，不产生节点；`register-session` 仅补登记/兜底） |
+| **EVAL** | 验收评价 | 参与主线时纳入计划。独立快照评价可用 goal-tree direct |
 | **PSE** | 项目上下文文档（README / AGENT / code-quality） | 同上 |
 
 ### 裁定触点速查
 
 1. **settle 语义复核**：`citations` 与该角色「主产物落点」不匹配（例：IMPL 节点只报测试文件、无实现改动）→ 机械四查可能通过但语义空洞，**照拒**（reclaim）。
-2. **不合格回退方向**：需求侧 → `rollback -To "PM" -Phase REQ`；设计侧 → `rollback -To "CTO+UX" -Phase DESIGN`；实现侧 → 同阶段 `reclaim`（reclaim 只在本阶段重做，跨阶段一律 rollback——但 rollback 仅限**活跃交付 report 不合格**；任务已 completed 的事后缺陷见 7）。**会话复用差异**：`reclaim` 无需传 SessionId——引擎从节点 claim 边车读原认领会话，探活后把重做指针+失败清单投回**原会话**（in-place，上下文连续即"缓存复用"），死会话才剪枝重建（`-NoReuse` 强制走重建）；`dispatch` 同理两级复用（节点现绑会话 → 同 task×role 存活会话）；**`rollback` 例外**：重建节点不复用原会话（inplace-redo v1 边界，进全新会话）——在意会话连续性优先 reclaim，必须跨阶段时接受换会话。
+2. **不合格回退方向**：需求侧 → `rollback -To "PM" -Phase REQ`；设计侧 → `rollback -To "CTO+UX" -Phase DESIGN`；实现侧 → 同阶段 `reclaim`（reclaim 只在本阶段重做，活跃任务跨阶段回退用 rollback，阶段和整体验收失败见 7）。**会话复用差异**：`reclaim` 无需传 SessionId——引擎从节点 claim 边车读原认领会话，探活后把重做指针+失败清单投回**原会话**（in-place，上下文连续即"缓存复用"），死会话才剪枝重建（`-NoReuse` 强制走重建）；`dispatch` 同理两级复用（节点现绑会话 → 同 task×role 存活会话）；**`rollback` 例外**：重建节点不复用原会话（inplace-redo v1 边界，进全新会话）——在意会话连续性优先 reclaim，必须跨阶段时接受换会话。
 3. **中途派生**：`derive -Owners` 只能取 DESIGN 白名单子集（`CTO` / `UX` / `QA`，可组合）——派生的是新需求，入册后落 DESIGN 相位。
 4. **冲突调和责任人**：`design` 冲突的调和结论出自设计生产者（CTO/UX），你裁定一致性并留痕；`file` 冲突的归属划分落在实施者（DEV）。
 5. **QA 两次登场**：DESIGN（用例设计）与 VERIFY（验收执行）是同一角色的两段职责——不要因"QA 已在 DESIGN 出现"就把后续 VERIFY 节点当重复而剪枝。
 6. **QA 尽量先行（与 CTO/UX 并行，不堆到交付尾部）**：QA 用例设计只依需求文档、对 CTO/UX 设计**零依赖**（禁读设计文档正是独立性根基），owner 集含 QA 即自动获得并行链头——用例在设计期成型，验收只剩执行。**接管/建树前审查时留意路由**：有可测验收标准的任务若 owner 集不含 QA，QA 就只会在 VERIFY 出现，整套用例被推迟到实现完成之后才开始写（最重的工作串行化到尾部）——建树前呈报用户或回流 PM 补路由（`set-route -To "CTO+UX+QA" -Phase DESIGN`；建树前 task.json 归 PM 管辖，不触硬约束 2 的双写禁区）。回退 DESIGN 且用例需返工 → `-To "CTO+UX+QA"` 把 QA 一并带回。
-7. **事后缺陷（任务已全链 settle / completed）不走 rollback**：引擎硬语义 `TASK_NOT_ACTIVE`——rollback 只覆盖**活跃**桥接任务的流转，completed 后的返工明确落在 `rdd-flow reopen` 语义。处置：`rdd-flow reopen`（如 `-To DEV`）把任务拉回活跃 → 按 rdd-flow 标准流转重做（树侧既有节点已终态，**不手工重建**；是否/如何再入桥接编排呈报用户裁定）。产品反馈可先在 run 目录 `report/` 落缺陷清单留痕（好习惯，非必需）——rollback 的失败上下文本就由引擎自动写入；失败清单指针是 `reclaim -FailureRef` 的参数。
+7. **验收发现已完成任务的缺陷**。Planner 对照证据指定任务和起始角色，用 `rollback -NodeId <验收节点> -TaskId <编号> -Phase DESIGN -To CTO+UX -Reason <理由>`。多任务改用 `-File <targets.json>`。补报走 `reclaim`，误操作先预览 `recover`。详见[验收返工](./tree-control.md#验收返工)。树托管期间禁止直接通过 FLOW 写归档。
 
 ## 长程规划与滚动追踪（long-task-planning）
 
@@ -197,7 +199,7 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 - **前置动作**（脚本消费前审视方必须完成）：`reject_return` → 需求文档「## 驳回记录」追加行 + `rdd-flow reject -From <PLANNER/AUDITOR/AUDITOR-DELEGATED> -To PM`（见 `rejection-protocol.md`「PLANNER / AUDITOR 发起的驳回」——子代理形态驳回由规划者代递，署名 `auditor-delegated`）；`merged_into_task_id` → `rdd-flow deprecate -TaskId <被判合并的那条任务（verdict 自身的 task_id）>`——并入方（`merged_into_task_id` 指向者）必须保持可交付，误把并入方废弃会在建树前 `REVIEW_FILE_INVALID` 硬拒（误判经 `reopen` 可恢复）。
 - **机械消费保证**：排除任务不建节点、不进 bridge.tasks、不被推送；依赖被合并排除的任务重定向到并入方；依赖悬空于驳回排除任务硬拒 `REVIEW_EXCLUDED_DEP`（**禁止静默丢弃依赖**——静默丢弃会让依赖方被过早推送，正是审查门要消灭的错序 bug 类）；审查显式依赖指向后位任务时经 `deps add` 延后缝合（DAG 校验 + 审计），缝合**只补缺失边**（已建边不重放：后向边由单遍建树表达，重放会撞 goal-tree `DEP_EXISTS` 并中止颁布）。
 - **错误码**：`REVIEW_FILE_INVALID`（解析/schema/字段一致性）/ `REVIEW_TASK_NOT_FOUND`（task_id/override/merge 指向不在归档）/ `REVIEW_EXCLUDED_DEP`（依赖悬空）。
-- **结论呈现**：`report/review.md`（人读逐条结论表）+ promulgate 返回值 `review` 段 + bridge.json `review` 段。用户可随时干预或推翻裁定（**最终裁决权在用户**）：建树前直接改 ReviewFile 重产出；run 已颁布 → 误合并 `rdd-flow reopen` 恢复 + `deps`/graft 补树内调整，误驳回 PM 按驳回协议辩解翻案或 `reopen`，会话内留痕说明。
+- **结论呈现**：`report/review.md`（人读逐条结论表）+ promulgate 返回值 `review` 段 + bridge.json `review` 段。用户可随时干预或推翻裁定（**最终裁决权在用户**）：建树前直接改 ReviewFile 重产出；run 已颁布 → 先复核树的映射和影响范围。失效映射或未纳入树的任务须重新规划，禁止直接写 FLOW，会话内留痕说明。
 - **结案如实呈现**：conclude 门禁豁免严格限定 `reject_return` 集；annex 根目标措辞：无未决驳回=「达成」，有=「部分达成（N 条驳回回流 PM）」；被合并任务标注「deprecated（树内合并至 #N，非放弃）」。
 
 ## 整体验收闭环（overall-delivery）
@@ -352,7 +354,7 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 ## 范围缺口派生（planner-midrun-derive）
 
-**适用判定**：run 中途出现「只管新增、不管改既有」的范围缺口——rollback（跨阶段回退既有交付）/ reclaim（同阶段重做既有交付）均不对症；树外直交产物又进不了当前树（结案验收覆盖不到）。**唯一消化通道是 derive**。两项用户拍板口径不可偏移：(a) 新需求**并入当前 run**（非链式新 run——单 run 收敛到结案）；(b) 用户确认门是**硬门**——无确认记录的执行请求确定性拒绝。
+**适用判定**：run 中途出现「只管新增、不管改既有」的范围缺口——rollback（跨阶段回退既有交付）/ reclaim（同阶段重做既有交付）均不对症；独立直交产物又进不了当前树（结案验收覆盖不到）。**唯一消化通道是 derive**。两项用户拍板口径不可偏移：(a) 新需求**并入当前 run**（非链式新 run——单 run 收敛到结案）；(b) 用户确认门是**硬门**——无确认记录的执行请求确定性拒绝。
 
 **全链时序**：
 
@@ -372,7 +374,7 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 ## 统一决策账本（checkpoint / ruling）
 
-- **五角色检查点留痕**（`decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason] [-Options A|B] [-Background] [-Role] [-RunId]`）：五交付角色经用户确认的检查点决策入账（纪律性义务，SKILL 协议层引导角色执行；无 run/节点绑定要求）。四要素 + decider=user + checkpoint/role 上下文字段。
+- TREE 由 Planner 统一登记共享裁定。分歧走现有冲突机制，涉及用户取舍先取得原话。提交审查前给需要裁定的 blocking 项绑定生效 decision_ref，按 [决策文件](decision-input.md) 处理已交付及在途节点。
 - **编排裁定自动入账**（机械零负担，advisory）：rollback / reclaim / replan / conclude / conflict-resolve 命令尾自动追加 kind=ruling 条目（decider=planner，背景=命令与裁定内容）——规划者裁定也是决策，统一账本可分析。追加失败降级为命令 warnings，不回滚主命令语义。
 - **路由拒绝与覆写**（planner-routing-refusal，规划者输出时建议性入账）：`planner-guide.md` §一 路由拒绝触发的拒与「并入」opt-in 覆写均走 `ruling` kind——拒时 decider=`planner`（背景=旧 runId + 判据三选一结果 + 新需求摘要，options=[拒、新会话、PM 路径]，decision=disposition，reason=命中判据条目）；覆写时 decider=`user`（ref_entry→对应拒条目，背景=触发词原文 + 旧树近尾声确认）。与命令尾自动入账同源，路径同归档根 `decisions.jsonl`，零 schema 改动。
 - 账本文件契约见 §纯自动模式细则「决策账本」段（归档级路径、append-only、坏行隔离、旧形态缺字段容忍读）。
@@ -383,10 +385,10 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 
 | 症状 | 处置 |
 |------|------|
-| 需树外直交某角色（用户裁决/事故修复） | 写 brief 文件 → `start-role -DryRun` 验证指针全文（结果行 `roster.target` 预告登记目标；无 run/歧义派发前可见）→ 实发 `-Handoff <brief>`（持唯一活跃 run 即**自动落花名册**，末行 `[result]` 取 `sessionId`；`roster.registered=false` 时才按 `reason` 用 `register-session` 补登记） |
+| 独立直交 | 按 [编排与恢复](tree-control.md) 判定，先登记再投递，结束向当前 Planner 回调 |
 | `register-session` 报 `ROSTER_SELF_REGISTRATION` / `ROSTER_PLANNER_OVERWRITE` | 前者：-SessionId 填成了当前 shell 自己的会话——改取 `start-role` 结果行 `[result]` 的 `sessionId`（无旁路，不能把自己的会话登记成工人）；后者：目标行是本 run 规划者条目——要登记的是新会话；确需改写 PLANNER 行须用户裁决后加 `-Force` |
 | `goal-tree dispatch` 报 `DISPATCH_FAILED` | start-role 会话拉起失败（指针类）——按 start_role.output 修正后重发即可（节点不受损仍 pending；失败已落 dispatch-log，status `dispatches.failed` 可见）；DryRun 先验指针再实发 |
-| 回调收到完成、但用户已手动直交下游 | 用户显式指令优先执行，但 worker 回调先行不可省——照常四查裁定 settle（ledger 留痕对账）；撞车由 `FLOW_CLAIM_CONFLICT`/`NODE_NOT_CLAIMABLE` 兜底 |
+| 已存在下游会话 | 核实执行权与投递记录，禁止重复派发 |
 | 同一节点第二个会话被唤起 | bridge claim 返回 `NODE_NOT_CLAIMABLE` + 认领者信息 + 可领清单，按清单改领 |
 | 节点被依赖阻塞 | `NODE_BLOCKED_BY_DEPS` 附阻塞源：等上游 settle（解锁后自动推送）或 `deps remove` |
 | claim/dispatch 报 `NODE_BLOCKED_BY_GATE`（消息含 replan 吸收指引） | 派生任务已入册未吸收——`replan` 将其纳入阶段（见 §范围缺口派生）；**无 Force 旁路** |
@@ -402,11 +404,11 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 | reclaim 报 `RECLAIM_INPLACE_PROMPT_FAILED` | 重做指针投递原会话失败（节点零残留）——`dispatch -NodeId` 重投原会话，或 `reclaim -NoReuse` 重建 |
 | rollback 报 `ROLLBACK_REQUIRES_UNQUALIFIED` | 该节点证据合格——不该回退，settle 即可 |
 | rollback 报 `ROLLBACK_REQUIRES_REPORTED` | 节点非 report 态（claimed/pending/终态）——卡死认领走 `reclaim -NodeId`，待推节点等回调；rollback 只回退「report 未过四查」的交付 |
-| rollback 报 `TASK_NOT_ACTIVE` | 任务已 completed——rollback 不覆盖事后返工：`rdd-flow reopen`（如 `-To DEV`）拉回活跃后按 rdd-flow 流转重做，再入桥接编排呈报用户（见 §交付角色分工与裁定触点 速查 7） |
+| rollback 报 `TASK_NOT_ACTIVE` | 检查当前验收节点。验收失败从该节点定向 rollback，误完结先预览 recover。见速查 7 |
 | rollback 报 `ROLLBACK_GRAFT_FAILED` | prune 已完成、graft 未成——**重跑同一条 rollback 命令**（幂等续跑，不二次剪枝） |
-| 推送失败（status pushes 账可见） | `session-create` 类：status 触碰自动重试；`pointer` 类：人工 `dispatch -NodeId` 重推（防会话堆积） |
+| 推送失败 | 先查回执，未知时核实会话并按需 recover，确认未发出后再 tick |
 | worker 已 report 但你没收到回调通知 | 通知层尽力而为（watcher 停摆/租约漂移可缺席）——`status -RunId` 看 `reported` 节点与 ledger 条目为权威，照常四查 settle；勿干等、勿据 inbox 有无判定 |
-| 下游会话迟迟未起（如 DEV 没被派出、你在干等） | 先 `status` 对账 `pushes`/`dispatches` 账：session-create 类失败→status 触碰自动重试；pointer 类失败→人工 `dispatch -NodeId` 重推；节点 pending 且无推送记录→查依赖/冲突门（`NODE_BLOCKED_BY_DEPS` / `held_by_conflict`）。**通用树（非桥接）没有自动推送——`dispatch` 是你的主动动作**，建了树不派发就是永久等待 |
+| 下游未起 | status 检查依赖和投递，再按授权 tick |
 | graft/round-start 报 `ROUNDS_EXCEEDED`/`NODES_EXCEEDED`/`WIDTH_EXCEEDED` | 预算触顶：**先呈报用户，获批后同 run 只增扩展**——`budget -SetMaxRounds/-SetNodeWidth/-SetMaxNodes <n> -UserVerdict <用户裁决原文>`（硬门：缺裁决报 `BUDGET_VERDICT_MISSING`；只增不减报 `BUDGET_RAISE_ONLY`；桥接形态另支持 `-SetMaxDerivations`，裁决入归档决策账本）。扩展即生效（graft/round-start 解锁、budget_exhausted 诚实门按新上限重挂）。用户不批 → `conclude budget_exhausted` 诚实收口，续作开**新 RunId**（开工前读旧 run final-report/ledger 摘要继承上下文），**勿自行删目录重建** |
 | 新 run 开出后要找回旧 run 记录 | 旧 run 目录 `.rdd/goal-trees/<run-id>/` 永不迁移、随时可查（`status -RunId <旧>` / `report/final-report.md` / `state/ledger.jsonl`）；全部 run 清单 = `.rdd/goal-trees/` 目录名。**禁止删除旧 run 目录腾 RunId**——桥接 RunId 冻结 `deliver-<归档>`，删目录重建 = 销毁全部审计记录（「删 run 重建」仅适用于颁布形态错误的死锁处置且须用户确认） |
 | 双规划者误起 | 启动即被 `PLANNER_RUN_ACTIVE` 拒绝；确认原会话已死后 `lease -Takeover` 留痕接管 |
@@ -432,11 +434,11 @@ worker 完成即经 `goal-tree-leaf.cmd -Command report` 回调**你**（回调�
 | derive confirm 报 `DERIVE_BUDGET_EXCEEDED` | 预算不足且 graft 未尝试——派生卡 confirmed 不可自动重试：withdraw 撤销，或本 run 收口后另起新 run（颁布时 `-MaxNodes`/`-NodeWidth` 预留） |
 | derive confirm 报 `DERIVE_ALREADY_CONFIRMED`/`DERIVE_STATE_INVALID` | 状态机守卫——confirm 一次/仅 proposed；registered 撤销走 `rdd-flow deprecate` |
 | settle 派生节点降级警告 `DERIVE_REQUIREMENT_DOC_MISSING` | PM 交付未引用新需求文档——`reclaim` 重做 PM 节点（citations 带 requirements/<name>.md） |
-| settle 派生节点降级警告 `DERIVE_ADD_TASK_FAILED` | 桥代写 add-task 失败（task.json 未动）——status 触碰巡检自动重试 |
+| settle 派生节点降级警告 `DERIVE_ADD_TASK_FAILED` | 桥代写 add-task 失败（task.json 未动）——tick 巡检自动重试 |
 | add-task 报 `ADD_TASK_BRIDGE_RUN_REQUIRED`/`ADD_TASK_BRIDGE_RUN_MISMATCH` | 归档处于活动 bridge run——mid-run 范围增长走 derive；确需直写则带匹配 `-BridgeRun` |
 | propose 返回 `DERIVATION_LIMIT_WARNING` | 超防滥用阈值（警告不硬拒）——mid-run 范围增长是节奏异常信号，如实呈报用户 |
 | settle/dispatch 报 `NODE_HELD_BY_CONFLICT` / conflict 报 `CONFLICT_*` | 见 §并行协作冲突治理细则（已 resolved 的裁定变更按新条目重开） |
 | status 报回执偏差/`DESIGN_MAP_INVALID` 警示 | 警示级不阻塞——核对变更地图是否漏报（重叠检测失明风险），见 §并行协作冲突治理细则 |
-| 用户推翻 planner 审查裁定 | 建树前：直接改 ReviewFile 重产出（未消费零残留）；已颁布：`rdd-flow reopen` 恢复 + `deps`/graft 补树内调整；会话内向用户留痕说明（详见 §需求审查门） |
+| 用户推翻 planner 审查裁定 | 建树前：直接改 ReviewFile 重产出（未消费零残留）；已颁布：先核对树的映射和影响范围，失效映射须重新规划；会话内向用户留痕说明（详见 §需求审查门） |
 | status 报 `BRIDGE_FORMAT_UNSUPPORTED` | 旧版 v1 桥零兼容——重新 promulgate 或按本协议人工处置存量 run |
 | 需求/设计不可行 | 走 `rdd-engine/references/rejection-protocol.md` 驳回协议移交上游 |

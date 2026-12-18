@@ -24,9 +24,18 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("start", "graft", "prune", "redo", "reset", "rotate", "settle", "conclude", "round-start", "round-end", "status", "resume", "deps", "dispatch", "budget", "signoff")]
+    [ValidateSet("start", "graft", "prune", "redo", "reset", "rotate", "settle", "conclude", "round-start", "round-end", "status", "resume", "deps", "dispatch", "budget", "signoff", "direct", "recover")]
     [string]$Command = "status",
 
+    [string]$PreviewVersion,
+    [switch]$Stopped,
+    [string]$DirectId,
+    [string]$BriefFile,
+    [ValidateSet('query','execute','prepare','develop')]
+    [string]$Kind,
+    [ValidateSet('done','failed','blocked','cancelled')]
+    [string]$DirectOutcome,
+    [switch]$Independent,
     [string]$RunId,
 
     # start
@@ -206,7 +215,10 @@ goal-tree.cmd — 树管理面 CLI（仅规划者会话；worker 消费面是 go
   deps         -DepAction add|remove|list -NodeId <n> -On <m> [-UserVerdict <用户裁决原文>]
                （add/remove 走 DAG 校验 + deps-log 审计；remove 命中 promulgate 落账的裁定边
                  （state/adjudicated-deps.json：需求依赖/审查 override/合并重定向）须 -UserVerdict 硬门）
-  round-start  （开轮；status 触碰会兜底补推）
+  direct       -Role <role> -Kind query|execute|prepare|develop -Independent -BriefFile <快照> [-DryRun]
+               -DirectId <id> [-DirectOutcome done|blocked|failed|cancelled -Reason <结果>]
+  recover      -NodeId <n> -Reason <原因> [-PreviewVersion <版本> [-Stopped]]
+  round-start  （开轮）
   round-end    [-Summary <本轮结论> -Decision <下轮方向>]
   status       [-View summary|dispatches]                                  （对齐态势）
   resume       （断点续跑）
@@ -235,6 +247,14 @@ if ($Usage -or $Help) { Show-UsageFace; exit 0 }
 # (2)+(3) keep every existing git project byte-identical (regression anchor);
 # (4)+(5) only rescue trees where git says "not a repository".
 function Resolve-RepoRoot {
+    # DSH runs direct receipts inside the job directory, including non-git projects.
+    if ($Command -eq 'direct' -and $DirectId -match '^d[0-9a-f]{32}$' -and $RunId -match '^[\p{L}0-9_.-]+$') {
+        $here = (Get-Location).ProviderPath
+        $suffix = [IO.Path]::DirectorySeparatorChar + ".rdd\goal-trees\$RunId\direct\$DirectId".Replace('\',[IO.Path]::DirectorySeparatorChar)
+        if ($here.EndsWith($suffix,[StringComparison]::OrdinalIgnoreCase)) {
+            return [IO.Path]::GetFullPath((Join-Path $here '../../../../..'))
+        }
+    }
     $envRoot = [string]$env:RDD_PROJECT_ROOT
     if (-not [string]::IsNullOrWhiteSpace($envRoot)) {
         if (Test-Path -LiteralPath $envRoot -PathType Container) { return $envRoot }
@@ -263,6 +283,8 @@ function Resolve-RepoRoot {
     return $start
 }
 $repoRoot = Resolve-RepoRoot
+. "$PSScriptRoot/lib/execution.ps1"
+. "$PSScriptRoot/lib/recovery.ps1"
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:GoalTreesRoot = Join-Path $repoRoot ".rdd/goal-trees"
@@ -308,7 +330,11 @@ function Invoke-EngineCli {
     $output = $null
     $exitCode = 0
     try {
-        $output = & $Script @ArgList 2>$null
+        $oldPermit = $env:RDD_CHILD_PERMIT
+        $env:RDD_CHILD_PERMIT = "rdd-child-" + [guid]::NewGuid().ToString("N")
+        $permit = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$env:RDD_CHILD_PERMIT)
+        try { $output = & $Script @ArgList 2>$null }
+        finally { $permit.Dispose(); $env:RDD_CHILD_PERMIT = $oldPermit }
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -2181,6 +2207,7 @@ function Assert-PruneClaimGate {
     # 门本体：仅对 claimed 目标生效；返回 $true = 放行（错误路径已 Write-ErrorResult）。
     param($Target)
     if ([string]$Target.status -ne "claimed") { return $true }
+    $NodeId = $Target.id
     $live = Get-TreeClaimLiveness $RunDir $NodeId
     if ($live.liveness -eq "alive") {
         Write-ErrorResult "PRUNE_TARGET_ALIVE" "Node $NodeId is claimed by a LIVE session (session_id=$($live.session_id), $($live.reason)). Pruning does not interrupt the worker — prune + re-graft means TWO workers on the same task. Long-running work is not prunable: wait for its report, or recover through the reclaim command family (delivery-bridge reclaim applies the same liveness evidence and repush semantics)." 1
@@ -2216,7 +2243,11 @@ function Invoke-Prune {
         if ($null -eq $target) { Write-ErrorResult "NODE_NOT_FOUND" "Node not found: $NodeId" 2 }
         if ($target.status -eq "pruned") { Write-ErrorResult "ALREADY_PRUNED" "Node $NodeId is already pruned" 1 }
         # claimed 节点活性门：见 Assert-PruneClaimGate 头注（n49→n52 双跑事故的根修）
-        $null = Assert-PruneClaimGate $target
+        foreach ($affectedId in (@($NodeId) + @(Get-NodeDescendants $tree $NodeId))) {
+            Assert-RddOpen $RunDir $affectedId
+            Assert-RddNoFlight $RunDir $affectedId
+            $null = Assert-PruneClaimGate (Find-Node $tree $affectedId)
+        }
         if (-not [string]::IsNullOrWhiteSpace($UserVerdict)) {
             $Reason = "$Reason（用户裁决：$UserVerdict）"
         }
@@ -2277,6 +2308,9 @@ function Update-RedoClaimSidecar {
             $claim = [System.IO.File]::ReadAllText($claimsPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
             if ($claim.PSObject.Properties['dsh_session_id'] -and $claim.dsh_session_id) { $sessionOfClaim = [string]$claim.dsh_session_id }
             $claim.claimed_at = $At
+            $claim | Add-Member NoteProperty claim_id ([guid]::NewGuid().ToString('N')) -Force
+            $claim | Add-Member NoteProperty entry_id $null -Force
+            $claim | Add-Member NoteProperty requires_token $true -Force
             [System.IO.File]::WriteAllText($claimsPath, (ConvertTo-Json $claim -Depth 4), $script:Utf8NoBom)
         } catch { }
     }
@@ -2455,7 +2489,7 @@ function Invoke-Redo {
 
         return @{
             success = $true
-            data    = @{ run_id = $RunId; node_id = $NodeId; status = "claimed"; worker = $Worker; session_id = $sessionOfClaim; failure_ref = $FailureRef; trigger = $Trigger; round = $round; wake = $newWake; wake_max = $wakeMax; duty = $target.duty; duty_switched = $dutySwitched; lock = $lockInfo }
+            data    = @{ run_id = $RunId; node_id = $NodeId; status = "claimed"; worker = $Worker; claim_id = (Read-RddState "$RunDir/state/claims/$NodeId.json").claim_id; session_id = $sessionOfClaim; failure_ref = $FailureRef; trigger = $Trigger; round = $round; wake = $newWake; wake_max = $wakeMax; duty = $target.duty; duty_switched = $dutySwitched; lock = $lockInfo }
         }
     }
     finally {
@@ -2496,6 +2530,10 @@ function Invoke-Reset {
         if ($target.status -eq "pruned") {
             Write-ErrorResult "ALREADY_PRUNED" "Node $NodeId is pruned (terminal); a pruned slot is re-planned, not reset." 1
         }
+        Assert-RddNoFlight $RunDir $NodeId
+        if ($target.status -eq 'claimed' -and !(Test-RddChild)) {
+            Write-ErrorResult 'RECOVER_REQUIRED' 'Freeze and confirm the active writer has stopped with recover.' 1
+        }
         if ($target.status -eq "pending") {
             return @{
                 success = $true
@@ -2531,6 +2569,7 @@ function Invoke-Reset {
         # 只有真实转移落盘（pending 幂等 no-op 在上方提前返回，不刷新），
         # 语义恒为「当前 pending 世代起点」。
         $target.reset_at = $now
+        Close-RddDispatch $RunDir $NodeId 'revoked'
         # wake_count / steal_count / ledger_refs stay: history is the node's own.
 
         Write-TreeFile $RunDir $tree
@@ -2597,6 +2636,7 @@ function Invoke-Rotate {
         if (@('claimed', 'reported') -contains [string]$target.status) {
             Write-ErrorResult "ROTATE_NOT_AT_HANDOFF" "Node $NodeId is '$($target.status)' — rotation happens at handoff only (never mid-claim): settle the report or reset the claim first, then rotate." 1
         }
+        Assert-RddNoFlight $RunDir $NodeId
         # pending 是幂等重入（已是交接态）；done 需要按 reset 语义先重开。
         # 二层总量门（权威判定在锁内）：+1 预留新段首唤，触顶即拒。
         $wakeTotal = Get-NodeWakeTotal $target
@@ -3204,9 +3244,7 @@ function Invoke-Status {
         if ($manifest.state -eq "running") {
             $ledger = Read-Ledger $RunDir
             if ($ledger.bad_lines.Count -gt 0) {
-                Invoke-LedgerQuarantine $RunDir $ledger.entries $ledger.bad_lines
-                $quarantined = $ledger.bad_lines.Count
-                $warnings += "$($ledger.bad_lines.Count) unparseable ledger line(s) quarantined to ledger.jsonl.corrupt"
+                $warnings += "$($ledger.bad_lines.Count) unparseable ledger line(s), ledger left intact"
             }
         }
         $ledger2 = Read-Ledger $RunDir
@@ -3341,6 +3379,10 @@ function Invoke-Status {
             success = $true
             data    = [ordered]@{
                 run_id         = $RunId
+                mode           = 'TREE'
+                direct         = @((Read-RddState "$RunDir/state/direct.json").jobs | Where-Object { $_ })
+                recovery       = Read-RddState "$RunDir/state/recover.json"
+                waiting        = @(Get-ChildItem -LiteralPath "$RunDir/state" -Filter 'wait-n*.json' | ForEach-Object { $_.BaseName.Substring(5) })
                 state          = $manifest.state
                 concluded      = $manifest.concluded
                 goal           = $manifest.goal
@@ -3809,6 +3851,7 @@ function Invoke-Dispatch {
         if ($node.status -ne "pending") {
             Write-ErrorResult "NODE_NOT_DISPATCHABLE" "Node $NodeId is '$($node.status)'; dispatch targets open work only (pending). Stuck 'claimed' nodes are recovered via goal-tree-leaf claim -Steal by the next worker; 'reported' nodes await your settle/prune; 'done'/'pruned' are terminal." 1
         }
+        if ($node.role -and $node.role -ne $Role) { Write-ErrorResult 'ROLE_MISMATCH' 'Node belongs to another role.' 1 }
         $depState = Get-NodeBlockedDeps $tree $node
         if ($depState.blocked.Count -gt 0) {
             Write-ErrorResult "NODE_BLOCKED_BY_DEPS" "Node $NodeId is blocked by unsatisfied dependencies: [$($depState.blocked -join ', ')] — dispatch would pull a session whose first claim fails. Settle or prune the blockers first (or dispatch them)." 1
@@ -3923,7 +3966,12 @@ function Invoke-Dispatch {
         $startArgs += @("-ExistingSessionId", $reusePlan.session_id)
     }
 
+    if (!$DryRun) {
+        $reservation = New-RddDispatch $RunDir $NodeId $Role $reusePlan.session_id
+        if (!$reservation) { Write-ErrorResult 'DISPATCH_EXISTS' 'Check the outstanding delivery before retrying.' 1 }
+    }
     $r = Invoke-EngineCli (Join-Path $script:ScriptDir "start-role.cmd") $startArgs
+    if (!$DryRun) { Complete-RddDispatch $RunDir $reservation $r }
 
     # --- phase 3: audit append (real dispatches only — dry runs touch nothing)
     if (-not $DryRun) {
@@ -3984,7 +4032,19 @@ function Invoke-Dispatch {
 
 # === Dispatch ===
 
+if ($RunId -match '[\\/]|^\.\.?$' -or ($NodeId -and $NodeId -notmatch '^n[0-9]+$')) { Write-ErrorResult 'INVALID_TARGET' 'Invalid run or node identifier.' 1 }
+try {
+if ($Command -notin @('status','resume') -and !(Test-RddChild)) {
+    Enter-RddOperation $repoRoot $RunId
+    if ($Command -ne 'direct') { Assert-RddActor $repoRoot $RunId 'planner' $NodeId }
+    if ($Command -ne "recover" -and $RunId -and $NodeId) { Assert-RddOpen (Get-RunDir $RunId) $NodeId }
+    if ($RunId -and (Test-Path -LiteralPath "$(Get-RunDir $RunId)/bridge.json") -and $Command -in @('dispatch','settle','conclude','redo','reset','prune','recover')) {
+        Write-ErrorResult 'BRIDGE_REQUIRED' 'Use delivery-bridge for managed nodes.' 1
+    }
+}
 switch ($Command) {
+    "recover"     { $result = Invoke-RddRecovery (Resolve-RunDir $RunId) }
+    "direct"      { . "$PSScriptRoot/lib/direct.ps1"; $result = Invoke-RddDirect (Resolve-RunDir $RunId) }
     "start"       { $result = Invoke-Start }
     "graft"       { $runDir = Resolve-RunDir $RunId; $result = Invoke-Graft $runDir }
     "prune"       { $runDir = Resolve-RunDir $RunId; $result = Invoke-Prune $runDir }
@@ -4003,5 +4063,6 @@ switch ($Command) {
     "signoff"     { $runDir = Resolve-RunDir $RunId; $result = Invoke-Signoff $runDir }
 }
 
+} finally { Exit-RddOperation }
 ConvertTo-PortableJson $result -Depth 14
 exit 0

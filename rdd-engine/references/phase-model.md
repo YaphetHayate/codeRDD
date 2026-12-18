@@ -106,15 +106,14 @@ set-route -To <角色集> [-Phase <阶段>]
 
 wake 形状注：阶段推进 graft 的锚点是任务的需求容器（`Invoke-GraftNextStage` `delivery-bridge.ps1:7893`，槽位唯一、redo/reset 复用同槽）；legacy 形状沿用链头链尾。
 
-## 6. 回退语义（rollback，`Invoke-BridgeRollback` `delivery-bridge.ps1:6963`）
+## 6. 回退语义
 
 ```
-rollback -RunId <id> -NodeId <失败节点> -Reason <理由>
+rollback -RunId <id> -NodeId <失败节点> [-TaskId <编号>] -To <角色集> -Phase <阶段> -Reason <理由>
 ```
 
-- **回退目标是引擎自动推导的**（一阶段回退 + 变更地图重叠路由）：`Get-RollbackContext` 从 phase 链反推目标阶段/角色集（`delivery-bridge.ps1:6688` 记 `target_roles`/`target_phase`），并按 design_maps 重叠把 IMPL 失败路由回重叠设计角色（如 CTO+UX）。UX 通常无变更地图段（1.5.0 design-map-ux-exempt），重叠路由按实际解析结果判定——UX 文档带段才可能命中。**不接收**规划者手填 `-To`/`-Phase`——显式多阶段回退走 `replan`。
-- 剪枝失败节点 → 重建目标角色集节点 → flow 侧 set-route 回退 → 自动重推。
-- 回退到需求阶段：走 `reject -To PM`。
+- Planner 明确指定最早返工阶段和同阶段角色集。回到需求阶段用 `-To PM -Phase REQ`，技术与交互共同返工用 `-To CTO+UX -Phase DESIGN`。
+- 活跃任务按失败节点定位。阶段或整体验收失败后，已完成任务按 TaskId 或批量文件定位，详见[验收返工](./tree-control.md#验收返工)。
 
 ## 7. 实现落点（原「脚本改动清单」，已全部实施）
 
@@ -160,7 +159,7 @@ rollback -RunId <id> -NodeId <失败节点> -Reason <理由>
 2. 并行 `["CTO","UX"]`：建 2 节点 → CTO settle 不 graft → UX settle 才 graft 唯一 DEV。
 3. 阶段内串行 `["CTO"]` + `-To UX`：CTO settle 立即 graft UX。
 4. QA 测试先行 `["CTO","UX","QA"]`：QA settle 只收窄，不触发阶段切换。
-5. 回退：剪枝失败节点 → 自动推导重建目标角色集 → set-route 回退。
+5. 回退按指定角色集重建或唤醒，路由由桥接引擎同步。
 6. `check`：`["UX","DEV"]` 跨阶段 → `PHASE_OWNER_MISMATCH`。
 7. 旧归档无 `phase`：读面 `phase=null`，settle/check 保守降级不 crash。
 8. 依赖多锚点：下游 `depends_on` 上游 CTO+UX 两节点，全 terminal 才解锁。
@@ -169,7 +168,7 @@ rollback -RunId <id> -NodeId <失败节点> -Reason <理由>
 
 1. **批 A（flow 层）**：✅ 常量 + `phase` schema + `set-route -Phase` + `check` 校验 + 读面透出。
 2. **批 B（bridge 编排）**：✅ `Resolve-InitialGroup` + 并行组建树 + settle 阶段感知 + graft 汇聚。
-3. **批 C（回退 + 展示 + 文档）**：✅ rollback 自动推导回退 + `∥` 展示 + 文档同步。
+3. **批 C（回退 + 展示 + 文档）**：✅ rollback 指定目标回退 + `∥` 展示 + 文档同步。
 
 ## 11. 迁移与兼容
 

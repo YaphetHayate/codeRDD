@@ -20,6 +20,7 @@
  */
 
 import { join } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -80,6 +81,7 @@ interface PendingDelivery {
   runId: string
   /** Dedupe marker (`ledger L<n>` / `decision D<n>`) — also the inbox-scan probe. */
   marker: string
+  wake?: boolean
   message: UserMessage
   /** Log-line prefix; the resolved session id is appended on delivery. */
   log: string
@@ -127,6 +129,8 @@ class PlannerCallbackWatcher {
     }
   }
 
+  get running(): boolean { return this.timer !== undefined }
+
   start(): void {
     if (!this.enabled || this.intervalMs <= 0 || this.timer !== undefined) return
     this.timer = setInterval(() => { void this.scan() }, this.intervalMs)
@@ -167,12 +171,68 @@ class PlannerCallbackWatcher {
       aggregateGoalTrees(goalTreesRoot),
     ])
     const plannerOf = await this.resolvePlanners(repoRoot, goalTreesRoot, runs)
-    await this.deliverPending(repoRoot, goalTreesRoot, plannerOf, entries.map(entry => ({
+    const jobs: PendingDelivery[] = []
+    for (const run of runs) {
+      for (const job of run.direct ?? []) {
+        const terminal = ['done', 'failed', 'cancelled', 'blocked'].includes(job.status)
+        if (!terminal && !(Date.now() - Date.parse(job.at) > 60 * 60_000)) continue
+        const status = terminal ? job.status : 'unconfirmed'
+        const marker = `direct ${job.id}-${status}`
+        const summary = `TREE ${run.runId} 直交 ${job.role} ${status}`
+        jobs.push({
+          runId: run.runId, marker, wake: status !== 'done',
+          log: `rdd-goal-tree: ${marker}`,
+          message: this.createMessage({
+            content: [{ type: 'text', text: `${summary} (${marker}) ${job.result} ${job.artifact}` }],
+            source: { kind: SOURCE_KIND, form: 'notice', summary: boundSummary(summary) },
+          }),
+        })
+      }
+    }
+    const review = []
+    for (const entry of entries) {
+      if (entry.autoAdvance && /^L[0-9]+$/.test(entry.entryId)) {
+        try {
+          const path = join(goalTreesRoot, entry.runId, 'state', `advance-${entry.entryId}.json`)
+          const action = JSON.parse(await readFile(path, 'utf8'))
+          if (action?.notice === 'quiet') continue
+          if (action?.notice === 'attention') {
+            const marker = `ledger ${entry.entryId}`
+            const summary = `TREE ${entry.runId} · ${entry.nodeId} 自动推进需处理`
+            const detail = JSON.stringify(action.error ?? action.issues ?? []).slice(0, 800)
+            jobs.push({ runId: entry.runId, marker, log: summary, message: this.createMessage({
+              content: [{ type: 'text', text: [
+                `${summary} (${marker}) 处理路径 ${action.route ?? 'planner'}，${detail}`,
+                entry.summary, artifactLine(entry),
+                '先查当前节点与后继状态。已完成的节点无需再次裁决，派发回执未知时先核实会话。',
+              ].filter(Boolean).join('\n') }],
+              source: { kind: SOURCE_KIND, form: 'notice', summary: boundSummary(summary) },
+            }) })
+            continue
+          }
+          if (action?.notice === 'stage') {
+            const marker = `stage ${entry.entryId}`
+            const summary = `TREE ${entry.runId} · ${action.stage} 阶段检查 · 剩余 ${action.remaining} 项`
+            jobs.push({ runId: entry.runId, marker, log: summary, message: this.createMessage({
+              content: [{ type: 'text', text: `${summary} (${marker})。请核对阶段验收或设计审查，按当前状态裁定。` }],
+              source: { kind: SOURCE_KIND, form: 'notice', summary: boundSummary(summary) },
+            }) })
+            continue
+          }
+        } catch {
+          // An in-flight transition gets a bounded grace period. A crashed one wakes the Planner.
+          if (Date.now() - Date.parse(entry.reportedAt ?? '') < 90_000) continue
+        }
+      }
+      review.push(entry)
+    }
+    await this.deliverPending(repoRoot, goalTreesRoot, plannerOf, review.map(entry => ({
       runId: entry.runId,
       marker: `ledger ${entry.entryId}`,
       message: this.buildMessage(entry),
       log: `rdd-goal-tree: callback delivered — run "${entry.runId}" ${entry.entryId} (${entry.nodeId} by ${entry.worker ?? '?'})`,
     })))
+    await this.deliverPending(repoRoot, goalTreesRoot, plannerOf, jobs)
     // planner-auto-mode: open escalations ride the same pipeline with a
     // `decision <id>` marker namespace (never collides with ledger ids).
     await this.deliverPending(repoRoot, goalTreesRoot, plannerOf, decisions.map(entry => ({
@@ -316,7 +376,7 @@ class PlannerCallbackWatcher {
         await this.persist(runDir, key, item.marker) // a previous plugin life delivered it: mark and move on
         continue
       }
-      agent.send(item.message, 'next-turn', true)
+      agent.send(item.message, 'next-turn', item.wake ?? true)
       await this.persist(runDir, key, item.marker)
       this.ctx.logger.info(`${item.log} → session ${plannerSessionId}`)
     }
@@ -362,7 +422,7 @@ class PlannerCallbackWatcher {
       if (message.source.kind !== SOURCE_KIND) continue
       for (const block of message.content) {
         if (block.type !== 'text') continue
-        for (const token of block.text.match(/\b(?:ledger|decision|digest)\s+[^\s,.;:)]+/g) ?? []) {
+        for (const token of block.text.match(/\b(?:ledger|decision|digest|direct|stage)\s+[^\s,.;:)]+/g) ?? []) {
           if (token.replace(/\s+/g, ' ') === marker) return true
         }
       }
@@ -380,7 +440,7 @@ class PlannerCallbackWatcher {
     const text = [
       `[rdd-goal-tree] run "${entry.runId}" · node ${entry.nodeId} reported by ${entry.worker ?? 'unknown'} — verdict=${entry.verdict ?? 'unknown'}${confidence} (ledger ${entry.entryId}).`,
       artifactLine(entry),
-      'Planner action: settle (goal-tree.cmd -Command settle) or prune with a reason, or graft follow-up nodes; reported nodes are never re-consumed.',
+      'TREE Planner: inspect current status before acting. Use delivery-bridge for managed runs, goal-tree for generic runs. Never re-consume a report.',
       ...(summary === '' ? [] : [`Worker summary: ${summary}`]),
     ].join('\n')
     return this.createMessage({

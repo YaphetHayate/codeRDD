@@ -92,6 +92,8 @@ const zh = {
   'count.pruned': '已剪枝',
   'blocked': '被依赖阻塞',
   'mine': '我的节点',
+  'mine.pending': '待认领',
+  'mine.upstream': '等待上游返工',
   'mine.claimed': '执行中',
   'mine.reported': '已回报·待裁定',
   'mine.done': '已裁定完成',
@@ -103,7 +105,7 @@ const zh = {
   'mine.mockup': '视觉稿',
   'docs.open': '点击打开',
   'docs.missing': '未产出',
-  'task.reportNext': '完成后回报：goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -CallbackFile <callback.json>',
+  'task.reportNext': '完成后回报：goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -ClaimId <claim_id> -CallbackFile <callback.json>',
   'task.reportedHint': '已回报，等待规划者裁定（settle / prune / graft）',
   'planner.hint': '个节点已回报，等待你的裁定 → settle / prune',
   'fulltree': '查看整棵树',
@@ -228,6 +230,8 @@ const en = {
   'count.pruned': 'pruned',
   'blocked': 'blocked by deps',
   'mine': 'my node',
+  'mine.pending': 'waiting for claim',
+  'mine.upstream': 'waiting for upstream rework',
   'mine.claimed': 'in flight',
   'mine.reported': 'reported · awaiting verdict',
   'mine.done': 'settled done',
@@ -239,7 +243,7 @@ const en = {
   'mine.mockup': 'mockups',
   'docs.open': 'click to open',
   'docs.missing': 'not produced',
-  'task.reportNext': 'when done, report: goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -CallbackFile <callback.json>',
+  'task.reportNext': 'when done, report: goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -ClaimId <claim_id> -CallbackFile <callback.json>',
   'task.reportedHint': 'reported — awaiting Planner verdict (settle / prune / graft)',
   'planner.hint': 'node(s) reported, awaiting your verdict → settle / prune',
   'fulltree': 'show full tree',
@@ -519,6 +523,8 @@ interface GoalTreeBridgeView {
 }
 
 interface GoalTreeRunView {
+  waiting?: string[]
+  direct?: { id: string; role: string; kind: string; status: string; session: string; result: string; artifact: string; delivered?: boolean }[]
   runId: string
   state: string
   goal: string
@@ -2357,7 +2363,7 @@ function workerBadge(node: GoalTreeNodeView, t: (key: GoalTreeKey) => string): {
   if (node.status === 'reported') return { text: t('mine.reported'), data: '2' }
   if (node.status === 'done') return { text: t('mine.done'), data: '3' }
   if (node.status === 'pruned') return { text: t('mine.pruned'), data: '0' }
-  return { text: t('mine.claimed'), data: '1' }
+  return { text: t('mine.pending'), data: '0' }
 }
 
 /** The worker card's header row: identity, posture badge, budget, run goal. */
@@ -2445,7 +2451,9 @@ export function WorkerNodeBar({ run, node, t, openDoc = () => {}, onOpenNode = (
 }) {
   ensureCss()
   const [showTree, setShowTree] = useState(false)
-  const badge = workerBadge(node, t)
+  const badge = run.waiting?.includes(node.id)
+    ? { text: t('mine.upstream'), data: '0' }
+    : workerBadge(node, t)
   const reportNext = t('task.reportNext').replace('{run}', run.runId).replace('{worker}', node.claimedBy ?? '?')
   // slim-safe: an absent docs slot (slim run payload) reads as null → the
   // plain single-line rendering stays the fallback
@@ -2459,12 +2467,12 @@ export function WorkerNodeBar({ run, node, t, openDoc = () => {}, onOpenNode = (
           <WorkerDocsBody docs={docs} node={node} t={t} openDoc={openDoc} />
           {node.status === 'reported' || node.status === 'done' ? (
             <>
-              <div className="rdgt-hint" data-kind="reported">{t('task.reportedHint')}</div>
+              {node.status === 'reported' && <div className="rdgt-hint" data-kind="reported">{t('task.reportedHint')}</div>}
               {node.report != null && <ReportDigestBlock report={node.report} t={t} openDoc={openDoc} />}
             </>
-          ) : (
+          ) : node.status === 'claimed' ? (
             <div className="rdgt-hint" title={reportNext}>{reportNext}</div>
-          )}
+          ) : null}
         </div>
         <button type="button" className="rdgt-more" onClick={() => { setShowTree(v => !v) }}>
           {showTree ? t('fulltree.hide') : t('fulltree')}
@@ -2564,6 +2572,14 @@ export function GoalTreeBar({ run, t, isPlanner = false, onOpenNode = () => {} }
           blockedCount={blockedCount}
           onToggle={() => { setExpanded(v => !v) }}
         />
+        {run.waiting?.length ? <div className="rdgt-hint">等待上游返工 · {run.waiting.join(', ')}</div> : null}
+        {run.direct?.map(job => (
+          <div className="rdgt-hint" key={job.id} title={job.id + ' · ' + job.session}>
+            直交 {job.role} · {job.kind} · {job.status} · {job.id.slice(0, 9)}
+            {['done', 'failed', 'cancelled', 'blocked'].includes(job.status) && (job.delivered ? ' · 已回调' : ' · 待回调')}
+            {expanded && <div>{job.result} {job.artifact}</div>}
+          </div>
+        ))}
         {verdictDue && (
           <div className="rdgt-body">
             <div className="rdgt-hint" data-kind="planner">◆ {counts.reported} {t('planner.hint')}</div>

@@ -98,6 +98,7 @@ function Resolve-RepoRoot {
     return $start
 }
 $repoRoot = Resolve-RepoRoot
+. "$PSScriptRoot/lib/execution.ps1"
 
 # --- single-point session-reuse shared library (single-point-session-reuse) ---
 # lib/session-reuse.ps1: anchor sidecar CRUD / liveness probe mirror / reentry
@@ -341,30 +342,10 @@ function Resolve-ArchivePath {
         if (Test-Path -LiteralPath $candidate -PathType Container) {
             return (Resolve-Path -LiteralPath $candidate).Path
         }
-        if ($ArchiveArg -match "\.\.\.$" -or $ArchiveArg -like "*<*>*") {
-            $WarningPreference = "Continue"
-            Write-Warning "Archive path '$ArchiveArg' contains placeholder, falling back to auto-discovery."
-        }
-        else {
-            $WarningPreference = "Continue"
-            Write-Warning "Archive directory not found: '$ArchiveArg', falling back to auto-discovery."
-        }
+        Write-ErrorResult "ARCHIVE_NOT_FOUND" "Archive directory not found: $ArchiveArg" 2
     }
-
-    $archiveRoot = Join-Path $repoRoot ".rdd/changes/archive"
-    if (-not (Test-Path -LiteralPath $archiveRoot -PathType Container)) {
-        Write-ErrorResult "ARCHIVE_ROOT_NOT_FOUND" "Archive root not found: .rdd/changes/archive" 2
-    }
-
-    $latest = Get-ChildItem -LiteralPath $archiveRoot -Directory |
-        Sort-Object Name -Descending |
-        Select-Object -First 1
-
-    if ($null -eq $latest) {
-        Write-ErrorResult "NO_ARCHIVES" "No archive directories found under .rdd/changes/archive" 2
-    }
-
-    return $latest.FullName
+    $choices = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot ".rdd/changes/archive") -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    Write-ErrorResult "ARCHIVE_REQUIRED" "Specify -Archive explicitly. Candidates: $($choices -join ', ')" 2
 }
 
 function Get-RelativePath {
@@ -2076,7 +2057,10 @@ function Invoke-Claim {
 
     $entries = @(Convert-CurrentWorkerToArray $task.currentWorker)
     $claim = Set-TaskClaimEntry -Task $task -Entries $entries -RoleKey $Role -ClaimedAt ((Get-Date).ToString("s")) -AllowPreempt ([bool]$Force)
-    if ($claim.claimed) { Write-TaskJson -ArchivePath $ArchivePath -Data $data }
+    if ($claim.claimed) {
+        Write-TaskJson -ArchivePath $ArchivePath -Data $data
+        if (!(Test-RddChild)) { Set-RddFlowSession $repoRoot $ArchivePath $TaskId $Role $env:DSH_SESSION_ID }
+    }
 
     # Reflect post-operation claim state on the task entry (mechanical passthrough).
     $finalWorker = @(Convert-CurrentWorkerToArray $claim.entries)
@@ -2216,16 +2200,16 @@ function Invoke-Init {
     # session that launched this PM, so the recorded root is the PLANNER (the
     # sidebar collapse centre — PM and later workers hang under it side by side).
     # 非 dsh 会话（无 DSH_SESSION_ID）静默；已登记根不覆盖（R10）；任何失败只警告。
-    # JSON 信封保持不变；登记叙述走 stderr（rdd-flow 的 stdout 只承载机器可解析
-    # JSON，叙事混入会破坏 `| ConvertFrom-Json` 调用方）。
+    $lineage = @{ registered = $false; state = 'unavailable' }
     if ($script:LineageLibLoaded) {
-        $null = Register-LineageRootFromEnv -ArchiveName $archiveName -RepoRoot $repoRoot
+        $lineage = Register-LineageRootFromEnv -ArchiveName $archiveName -RepoRoot $repoRoot
     }
 
     return @{
         success = $true
         data    = @{
             initialized = $true
+            lineage     = $lineage
             archive     = $archiveName
             path        = (Get-RelativePath (Get-TaskJsonPath $ArchivePath))
             taskCount   = $cleanTasks.Count
@@ -2234,43 +2218,6 @@ function Invoke-Init {
 }
 
 # --- add-task ---
-
-function Find-ActiveBridgeRunForArchive {
-    # add-task bridge-run gate (planner-midrun-derive): scan .rdd/goal-trees/*/bridge.json
-    # for an ACTIVE (non-concluded) bridge run bound to this archive. Read-only state
-    # probes (bridge.json / manifest.json) — the engine never writes bridge state.
-    # The conclude verdict lives in the run's TOP-LEVEL manifest.json (goal-tree's
-    # Get-ManifestPath: state=concluded + concluded{outcome,concluded_at,...}) — the
-    # gate reads exactly that file: probing state/manifest.json (a path no run ever
-    # has) left the gate shut forever after a conclude, so post-run add-task could
-    # never return to the legacy path (QA defect R2, 2026-10-08 reopen).
-    # Returns @{ run_id; archive } or $null. Path matching is case-insensitive and
-    # tolerant of trailing slashes (bridge.archive stores the same absolute form the
-    # promulgate resolved, so an exact normalized compare suffices).
-    param([string]$ArchivePath, [string]$RepoRoot)
-    $treesDir = Join-Path $RepoRoot ".rdd/goal-trees"
-    if (-not (Test-Path -LiteralPath $treesDir -PathType Container)) { return $null }
-    $resolved = (Resolve-Path -LiteralPath $ArchivePath -ErrorAction SilentlyContinue).Path
-    if (-not $resolved) { $resolved = $ArchivePath }
-    $norm = ([string]$resolved).TrimEnd('\', '/')
-    foreach ($dir in @(Get-ChildItem -LiteralPath $treesDir -Directory -ErrorAction SilentlyContinue)) {
-        $bPath = Join-Path $dir.FullName "bridge.json"
-        if (-not (Test-Path -LiteralPath $bPath -PathType Leaf)) { continue }
-        try { $b = [System.IO.File]::ReadAllText($bPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { continue }
-        $bArch = ([string]$b.archive).TrimEnd('\', '/')
-        if ([string]::IsNullOrWhiteSpace($bArch)) { continue }
-        if (-not [string]::Equals($bArch, $norm, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-        $mPath = Join-Path $dir.FullName "manifest.json"
-        if (Test-Path -LiteralPath $mPath -PathType Leaf) {
-            try {
-                $m = [System.IO.File]::ReadAllText($mPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-                if (([string]$m.state) -eq 'concluded') { continue }
-            } catch { }
-        }
-        return @{ run_id = [string]$b.run_id; archive = $bArch }
-    }
-    return $null
-}
 
 function Test-AddTaskBridgeRunGate {
     # The gate itself: an archive under an ACTIVE bridge run accepts add-task ONLY
@@ -3310,6 +3257,23 @@ if ($Command -eq "version") {
 }
 
 $archivePath = Resolve-ArchivePath $Archive
+if ($TaskId -ge 1 -and $TaskIndex -ge 0) { Write-ErrorResult 'TARGET_CONFLICT' 'Specify TaskId or TaskIndex, never both.' 1 }
+if ($Command -notin @('show','next','handoff','validate','check') -and !($Command -eq 'reentry' -and $RaiseTo -lt 1 -and !$Exempt) -and !(Test-RddChild)) {
+    Enter-RddOperation $repoRoot ('deliver-' + (Split-Path $archivePath -Leaf))
+    $owner = Find-ActiveBridgeRunForArchive $archivePath $repoRoot
+    if ($owner -and $Command -eq 'add-task') { Test-AddTaskBridgeRunGate $archivePath $repoRoot }
+    if ($owner) { Write-ErrorResult 'TREE_OWNS_ARCHIVE' "TREE $($owner.run_id) owns this archive. Use delivery-bridge." 1 }
+    Assert-RddActor $repoRoot '' 'flow' ''
+    if ($env:DSH_SESSION_ID) {
+        $binding = Read-RddState (Get-RddFlowSessionPath $repoRoot $env:DSH_SESSION_ID)
+        if ($binding -and ($binding.archive -ne $archivePath -or [int]$binding.task -ne $TaskId -or
+            (($Command -eq 'claim' -or $PSBoundParameters.ContainsKey('Role')) -and $binding.role -ne $Role) -or
+            ($From -and $binding.role -ne $From))) {
+            Write-ErrorResult 'FLOW_TARGET_MISMATCH' 'Session is bound to another Flow task or role.' 1
+        }
+    }
+    if ($env:DSH_SESSION_ID -and $Command -eq 'claim' -and $Force) { Write-ErrorResult 'FORCE_DENIED' 'Worker cannot force a claim.' 1 }
+}
 
 switch ($Command) {
     "handoff" {
@@ -3396,3 +3360,4 @@ switch ($Command) {
         ConvertTo-PortableJson $result -Depth 6
     }
 }
+Exit-RddOperation

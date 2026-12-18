@@ -50,12 +50,16 @@ import { serveRddApi } from './rdd-api.js'
 import { aggregateGoalTrees, buildNodeDetailView, projectRunView, readClaimSession } from './goaltrees.js'
 import { DEFAULT_STALE_MINUTES, StaleLineageSweeper } from './sweeper.js'
 import { PlannerCallbackWatcher } from './watcher.js'
+import { directWorkspaceMatches, guardDirectWork } from './direct-guard.js'
+import { captureChanges } from './change-capture.js'
 
 export const name = 'rdd-goal-tree'
 export const inject = ['webServer', 'agents']
 
 /** Plugin configuration (declared inline; every field optional). */
 export interface Config {
+  /** Record confirmed file-tool changes for claimed tasks. */
+  captureTaskChanges?: boolean
   /** Absolute repository root override; default resolves per request from the cwd query. */
   repoRoot?: string
   /** Deliver worker-report callbacks to the Planner session's inbox. Default true. */
@@ -242,6 +246,7 @@ async function serveLiveness(
   res: ServerResponse,
   config: Config,
   ctx: Context,
+  watcher: PlannerCallbackWatcher,
 ): Promise<void> {
   const send = (status: number, body: unknown): void => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -273,6 +278,19 @@ async function serveLiveness(
       }
     } catch (error) {
       reason = `registry probe failed: ${error instanceof Error ? error.message : String(error)}`
+    }
+    const direct = url.searchParams.get('direct')
+    if (direct) {
+      const store = ctx.get('sessions') as { get: (id: string) => {header: {cwd?: string}} | undefined } | undefined
+      const cwd = store?.get(sessionIdParam)?.header.cwd ?? ctx.agents.get(sessionIdParam as SessionId)?.session.header.cwd
+      const workspace = directWorkspaceMatches(cwd, direct)
+      const ready = workspace && watcher.running
+      if (ready && cwd) watcher.learn(resolve(cwd, '../../../../..'))
+      // Older engines test only direct_guard, so keep their combined check fail-closed.
+      send(200, url.searchParams.get('direct_probe') === '2'
+        ? { direct_guard: true, workspace_verified: workspace, callback_ready: watcher.running }
+        : { direct_guard: ready })
+      return
     }
     send(200, { session_id: sessionIdParam, liveness, reason })
     return
@@ -344,7 +362,7 @@ function registerReadRoutes(ctx: Context, config: Config, watcher: PlannerCallba
       path: '/rdd-goal-tree',
       handler: (req: IncomingMessage, res: ServerResponse): Promise<void> | void => {
         const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)
-        if (pathname === LIVENESS_PATH) return serveLiveness(req, res, config, ctx)
+        if (pathname === LIVENESS_PATH) return serveLiveness(req, res, config, ctx, watcher)
         if (pathname === NODE_DETAIL_PATH) return serveNode(req, res, config, root => watcher.learn(root))
         return serve(req, res, config, ctx, root => watcher.learn(root))
       },
@@ -366,13 +384,13 @@ function registerReadRoutes(ctx: Context, config: Config, watcher: PlannerCallba
  * @param ctx - host plugin context.
  * @param config - deployment configuration.
  */
-function registerLivenessProbe(ctx: Context, config: Config): void {
+function registerLivenessProbe(ctx: Context, config: Config, watcher: PlannerCallbackWatcher): void {
   ctx.effect(
     () => ctx.webServer.register({
       kind: 'exact',
       path: LIVENESS_PATH,
       auth: 'anonymous',
-      handler: (req: IncomingMessage, res: ServerResponse): Promise<void> => serveLiveness(req, res, config, ctx),
+      handler: (req: IncomingMessage, res: ServerResponse): Promise<void> => serveLiveness(req, res, config, ctx, watcher),
     }),
     'rdd-goal-tree: anonymous engine liveness probe route',
   )
@@ -498,10 +516,12 @@ function startStaleLineageSweeper(ctx: Context, config: Config, lineage: Lineage
  * @param config - deployment configuration.
  */
 export function apply(ctx: Context, config: Config = {}): void {
+  guardDirectWork(ctx)
+  if (config.captureTaskChanges !== false) captureChanges(ctx, config.repoRoot)
   const watcher = new PlannerCallbackWatcher(ctx, config.notifyPlanner !== false, config.scanIntervalMs ?? 5_000, createUserMessage)
   const stores = createRouteStores(config)
   registerReadRoutes(ctx, config, watcher)
-  registerLivenessProbe(ctx, config)
+  registerLivenessProbe(ctx, config, watcher)
   registerBadgeRoute(ctx, stores)
   registerRddApiRoute(ctx, config, stores)
   registerLineageRoute(ctx, stores)

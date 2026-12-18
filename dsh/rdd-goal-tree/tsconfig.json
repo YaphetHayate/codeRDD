@@ -8,6 +8,7 @@
     "noEmitOnError": true,
     "declaration": true,
     "skipLibCheck": true,
+    "allowJs": true,
     "esModuleInterop": true,
     "isolatedModules": true,
     "types": ["node"],
@@ -18,6 +19,8 @@
       "@deepseek-ai/cordis": ["../../../dsh/deepseek-harness-master/vendor/cordis/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-host-webserver": ["../../../dsh/deepseek-harness-master/packages/host/webserver/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-agent": ["../../../dsh/deepseek-harness-master/packages/core/agent/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-tools": ["../../../dsh/deepseek-harness-master/packages/core/tools/lib/types/index.d.ts"],
+      "@deepseek-ai/dsh-fs": ["../../../dsh/deepseek-harness-master/packages/fs/fs/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-session": ["../../../dsh/deepseek-harness-master/packages/core/session/lib/types/index.d.ts"],
       "@deepseek-ai/dsh-llm": ["../../../dsh/deepseek-harness-master/packages/llm/llm/lib/types/index.d.ts"]
     }

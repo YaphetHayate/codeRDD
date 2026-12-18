@@ -17,12 +17,8 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-# dsh-injected DSH_SESSION_ID would make rdd-flow init print one extra lineage
-# registration line (session-group-root), polluting this suite's init stdout->JSON
-# parse. Clear it for determinism (same fixture convention as test-bridge-acceptance).
-Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
-
-
+# Keep the DSH identity throughout the archive-only workflow.
+$env:DSH_SESSION_ID = 'ledger-fixture'
 $EngineDir = Split-Path -Parent $PSScriptRoot | Join-Path -ChildPath 'scripts'
 $BridgePs1 = Join-Path $EngineDir 'delivery-bridge.ps1'
 $FlowPs1   = Join-Path $EngineDir 'rdd-flow.ps1'
@@ -54,7 +50,7 @@ function Read-LedgerLines { param([string]$ArchiveRel)
 }
 
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
-$null = git init -q $Work 2>$null
+$env:RDD_PROJECT_ROOT = $Work
 $env:DSH_WEB_URL = 'http://127.0.0.1:1'
 Push-Location $Work
 try {
@@ -123,6 +119,61 @@ try {
     Assert-True ($r.json.success -eq $true) 'D6 checkpoint with -RunId ok' ($r.raw)
     $last = @(Read-LedgerLines $arch)[-1] | ConvertFrom-Json
     Assert-True ([string]$last.entry_id -eq 'D6' -and [string]$last.run_id -eq 'deliver-dl-main') 'D6 run context passthrough recorded'
+
+    # ================= D8: 排版决策门两种归档级 kind（archive #2） =================
+    # layout_trigger / layout_decision：归档级、需求绑定（-RequirementId 归一）、
+    # decider=user、role=UX；参数门（-Archive/-RequirementId/-LayoutScope/-Decision）
+    # 与 scope 合法性；合格条目落盘后 G6 可直接识别（见 SG7 的端到端断言）。
+    $before = @(Read-LedgerLines $arch).Count
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-LayoutScope', 'structural', '-RequirementId', 'settings-revamp')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'ARCHIVE_REQUIRED') 'D8 layout_trigger without -Archive -> ARCHIVE_REQUIRED' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-Archive', $arch, '-LayoutScope', 'structural')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'REQUIREMENT_ID_REQUIRED') 'D8 layout_trigger without -RequirementId -> REQUIREMENT_ID_REQUIRED' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-Archive', $arch, '-RequirementId', 'settings-revamp')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'LAYOUT_SCOPE_REQUIRED') 'D8 layout_trigger without -LayoutScope -> LAYOUT_SCOPE_REQUIRED' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-Archive', $arch, '-RequirementId', 'settings-revamp', '-LayoutScope', 'page')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'LAYOUT_SCOPE_REQUIRED') 'D8 layout_trigger bogus -LayoutScope -> LAYOUT_SCOPE_REQUIRED' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_decision', '-Archive', $arch, '-RequirementId', 'settings-revamp', '-LayoutScope', 'component', '-Decision', 'x')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'LAYOUT_SCOPE_INVALID') 'D8 layout_decision -LayoutScope component -> LAYOUT_SCOPE_INVALID (组件级没有排版决策)' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_decision', '-Archive', $arch, '-RequirementId', 'settings-revamp')
+    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'DECISION_REQUIRED') 'D8 layout_decision without -Decision -> DECISION_REQUIRED' ($r.raw)
+    Assert-True (@(Read-LedgerLines $arch).Count -eq $before) 'D8 gate failures leave the ledger untouched (zero lines appended)' ((@(Read-LedgerLines $arch).Count))
+    $preNums = @(@(Read-LedgerLines $arch) | ForEach-Object {
+        $n = 0
+        try { $n = [int](([string](([string]$_ | ConvertFrom-Json).entry_id)) -replace '[^0-9]', '') } catch { $n = 0 }
+        $n
+    })
+    $preMax = [int](@($preNums | Measure-Object -Maximum).Maximum)
+
+    # 合格形态 1：trigger（-Decision 可省，缺省按 scope 生成）+ requirement 路径形态归一
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-Archive', $arch, '-RequirementId', 'requirements/settings-revamp-ux.md', '-LayoutScope', 'structural')
+    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.kind -eq 'layout_trigger') 'D8 layout_trigger decide ok (structural)' ($r.raw)
+    $eT = @(Read-LedgerLines $arch)[-1] | ConvertFrom-Json
+    Assert-True ([int]([string]$eT.entry_id -replace '[^0-9]', '') -eq ($preMax + 1) -and [string]$eT.requirement -eq 'settings-revamp' -and [string]$eT.scope -eq 'structural') "D8 trigger entry: entry_id chain + requirement normalized (path/-ux.md stripped) + scope recorded (preMax=$preMax, id=$($eT.entry_id))" (($eT | ConvertTo-Json -Depth 5 -Compress))
+    Assert-True ([string]$eT.decider -eq 'user' -and [string]$eT.role -eq 'UX' -and [string]$eT.checkpoint -eq '排版决策门触发判定') 'D8 trigger entry: decider=user / role=UX / fixed checkpoint name'
+    Assert-True (-not [string]::IsNullOrWhiteSpace([string]$eT.decision) -and @($eT.options).Count -eq 2) 'D8 trigger entry: decision defaulted from scope + options=[结构级,组件级]' (($eT | ConvertTo-Json -Depth 5 -Compress))
+    Assert-True ($null -eq $eT.run_id) 'D8 layout entries stay archive-scoped (no run binding)'
+
+    # 合格形态 2：decision（四要素 + checkpoint 形状）
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_decision', '-Archive', $arch, '-RequirementId', 'settings-revamp', '-Checkpoint', '设置页整页改版', '-Decision', 'B 单列分步', '-Options', 'A 双列卡片 | B 单列分步', '-Reason', '用户在布局方案对比后选择 B')
+    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.kind -eq 'layout_decision') 'D8 layout_decision decide ok' ($r.raw)
+    $eD = @(Read-LedgerLines $arch)[-1] | ConvertFrom-Json
+    Assert-True ([string]$eD.kind -eq 'layout_decision' -and [string]$eD.scope -eq 'structural' -and [string]$eD.checkpoint -eq '排版决策（设置页整页改版）') 'D8 decision entry: kind/scope/checkpoint recorded' (($eD | ConvertTo-Json -Depth 5 -Compress))
+    Assert-True (@($eD.options).Count -eq 2 -and [string]$eD.options[1] -eq 'B 单列分步' -and [string]$eD.reason -match '对比') 'D8 decision entry: options split + reason recorded'
+    Assert-True ([string]$eD.decider -eq 'user' -and [string]$eD.requirement -eq 'settings-revamp') 'D8 decision entry bound to the requirement with decider=user'
+
+    # 合格形态 3：组件级触发（缺省 decision 含固定短语「无排版结构变化」）
+    $r = Invoke-Bridge @('-Command', 'decide', '-Kind', 'layout_trigger', '-Archive', $arch, '-RequirementId', 'card-tweak', '-LayoutScope', 'component')
+    Assert-True ($r.json.success -eq $true) 'D8 component trigger ok' ($r.raw)
+    $eC = @(Read-LedgerLines $arch)[-1] | ConvertFrom-Json
+    Assert-True ([string]$eC.scope -eq 'component' -and [string]$eC.decision -match '无排版结构变化') 'D8 component trigger: scope=component + exemption phrasing'
+
+    # append-only：三次新写入 entry_id 严格递增
+    $lines = @(Read-LedgerLines $arch)
+    $newIds = @($lines | Select-Object -Skip $before | ForEach-Object { [string](([string]$_ | ConvertFrom-Json).entry_id) })
+    $numIds = @($newIds | ForEach-Object { [int]($_ -replace '[^0-9]', '') })
+    $mono = ($numIds.Count -eq 3 -and $numIds[0] -lt $numIds[1] -and $numIds[1] -lt $numIds[2])
+    Assert-True $mono 'D8 layout entries keep the append-only monotonic entry_id chain' ($newIds -join ',')
 
     # ================= D7: BOM 自检（tips 义务） =================
     $selfAndSiblings = @($BridgePs1, $FlowPs1, (Join-Path $PSScriptRoot 'test-decision-ledger.ps1'), (Join-Path $PSScriptRoot 'test-bridge-derive.ps1'))

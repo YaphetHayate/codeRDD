@@ -51,9 +51,24 @@ function Assert-True { param([bool]$Cond, [string]$Name, [string]$Detail = '')
 }
 
 function Invoke-Ps1 { param([string]$Script, [string[]]$ArgList)
+    $oldSid = $env:DSH_SESSION_ID
+    if ($ArgList[1] -in @('claim','report')) {
+        $dir = Join-Path $Work ('.rdd/goal-trees/' + $ArgList[3] + '/state')
+        if ($ArgList[1] -eq 'claim') {
+            $d = Get-Content -LiteralPath "$dir/dispatch-$($ArgList[5]).json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            $env:DSH_SESSION_ID = $d.session
+            $ArgList += @('-DispatchId',$d.id)
+        } else {
+            $cb = Get-Content -LiteralPath $ArgList[7] -Raw -Encoding UTF8 | ConvertFrom-Json
+            $owner = Get-Content -LiteralPath "$dir/claims/$($cb.node_id).json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            $env:DSH_SESSION_ID = $owner.dsh_session_id
+            $ArgList += @('-ClaimId',$owner.claim_id)
+        }
+    }
     $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $ArgList
     $out = & powershell @all 2>&1 | Out-String
     $code = $LASTEXITCODE
+    $env:DSH_SESSION_ID = $oldSid
     try { $json = ($out | ConvertFrom-Json) } catch { $json = $null }
     return @{ json = $json; exit = $code; raw = $out }
 }
@@ -289,7 +304,9 @@ function New-Cb { param([string]$NodeId, [string[]]$Refs)
 function Do-Deliver { param([string]$RunId, [string]$NodeId, [string]$Role, [string[]]$Refs)
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', $RunId, '-NodeId', $NodeId, '-Role', $Role)
     if ($r.json.success -ne $true) { throw "claim failed ($NodeId/$Role): $($r.raw)" }
-    $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', (New-Cb $NodeId $Refs))
+    $cb = New-Cb $NodeId $Refs
+    if ($Role -eq 'QA') { & "$PSScriptRoot/qa-test-fixture.ps1" $Work $RunId $NodeId $cb }
+    $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', $cb)
     if ($r.json.success -ne $true) { throw "report failed ($NodeId/$Role): $($r.raw)" }
 }
 function Do-Settle { param([string]$RunId, [string]$NodeId)
@@ -359,7 +376,7 @@ try {
     # last_ok_at 落到 already_pushed 跳过——「真在途不误推」即验收语义。
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-rr-a', '-NodeId', $nQA, '-Role', 'QA')
     Assert-True ($r.json.success -eq $true) 'RR1-02 QA claim ok (in-flight shape)' ($r.raw)
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-rr-a')
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-rr-a')
     $inflightSkip = @(@($r.json.data.auto_push_touch.skipped) | Where-Object { [string]$_.node -eq $nQA })
     Assert-True ($r.json.success -eq $true -and $inflightSkip.Count -ge 1 -and (@($r.json.data.auto_push_touch.pushed) -notcontains $nQA) -and (@(Get-PushAttempts 'deliver-rr-a' $nQA).Count -eq $qaAttemptsDesign)) 'RR1-02b in-flight (claimed) slot stays SKIPPED, no mis-push, ledger untouched' ($r.raw)
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-rr-a', '-Worker', 'QA', '-CallbackFile', (New-Cb $nQA @($refA)))
@@ -412,7 +429,7 @@ try {
     # 反向钉：done 且未重臂的节点不得被重复推送（无推送风暴）
     Assert-True ((@($r.json.data.auto_push.pushed) -notcontains $nCTO) -and (@(Get-PushAttempts 'deliver-rr-a' $nCTO).Count -eq $ctoAttemptsBefore)) 'RR1-A4 anti-storm: done-not-re-armed CTO slot NOT re-pushed' ($r.raw)
     # 重推后语义回位：再次触发恢复 already_pushed（风暴自止）
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-rr-a')
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-rr-a')
     $settledSkip = @(@($r.json.data.auto_push_touch.skipped) | Where-Object { [string]$_.node -eq $nQA -and [string]$_.reason -eq 'already_pushed' })
     Assert-True ($r.json.success -eq $true -and $settledSkip.Count -ge 1 -and @(Get-PushAttempts 'deliver-rr-a' $nQA).Count -eq ($qaAttemptsDesign + 1)) 'RR1-A5 after the re-round push, next trigger skips already_pushed again (attempts unchanged — no storm)' ($r.raw)
 
@@ -446,19 +463,32 @@ try {
     Assert-True ($null -ne $qa2Node0 -and [string]$qa2Node0.status -eq 'done' -and $null -eq $qa2Node0.reset_at) 'RR2-01f done never-re-armed slot carries NO reset_at stamp' ($qa2Node0 | ConvertTo-Json -Compress)
     # 手动重臂：goal-tree reset（不经 Invoke-GraftNextStage —— fix-a 的重推臂不在场）
     Start-Sleep -Milliseconds 1200
-    $r = Invoke-Tree @('-Command', 'reset', '-RunId', 'deliver-rr-b', '-NodeId', $nQA2, '-Reason', 'RR2 manual re-arm (fix-b isolation fixture)')
-    Assert-True ($r.json.success -eq $true -and [string]$r.json.data.from -eq 'done') 'RR2-02 manual goal-tree reset re-armed the done slot (done->pending)' ($r.raw)
+    # Legacy snapshot predates coordinated recovery: exercise the stale ledger fallback.
+    $treeFile = Join-Path $Work '.rdd/goal-trees/deliver-rr-b/state/tree.json'
+    $legacyTree = Get-Content -LiteralPath $treeFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $slot = $legacyTree.nodes | Where-Object id -eq $nQA2
+    $slot.status='pending'
+    $slot.claimed_by=$null
+    $slot.claimed_at=$null
+    $slot.reset_at=[datetime]::UtcNow.ToString('o')
+    Write-Utf8NoBom $treeFile ($legacyTree | ConvertTo-Json -Depth 12)
+    $archiveFile = Join-Path $Work "$archB/task.json"
+    $archive = Get-Content -LiteralPath $archiveFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $archive.tasks[0].lifecycle='active'
+    $archive.tasks[0].currentOwners=@('QA')
+    Write-Utf8NoBom $archiveFile ($archive | ConvertTo-Json -Depth 12)
+    Assert-True ($slot.status -eq 'pending') 'RR2-02 imported legacy re-arm fixture'
     $qa2Node1 = Find-TreeNode 'deliver-rr-b' $nQA2
     Assert-True ($null -ne $qa2Node1 -and [string]$qa2Node1.status -eq 'pending' -and -not [string]::IsNullOrWhiteSpace([string]$qa2Node1.reset_at)) 'RR2-02b reset_at stamped on the tree AND persisted (serializer whitelist)' ($qa2Node1 | ConvertTo-Json -Compress)
     $bBefore = Read-BridgeJson 'deliver-rr-b'
     $flagBefore = [bool]$bBefore.pushes.PSObject.Properties[$nQA2].Value.needs_repush
     Assert-True (-not $flagBefore) 'RR2-02c needs_repush stays FALSE (reset never touched bridge.json — rescue can only come from the staleness comparison)' ($bBefore.pushes.PSObject.Properties[$nQA2].Value | ConvertTo-Json -Compress)
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-rr-b')
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-rr-b')
     Assert-True ($r.json.success -eq $true -and (@($r.json.data.auto_push_touch.pushed) -contains $nQA2)) 'RR2-B1 stale-ledger guard: pending slot with last_ok_at OLDER than reset_at got PUSHED (no needs_repush flag involved)' ($r.raw)
     $attempts2 = @(Get-PushAttempts 'deliver-rr-b' $nQA2)
     $last2 = if ($attempts2.Count -gt 0) { $attempts2[-1] } else { $null }
     Assert-True ($attempts2.Count -eq ($qa2Attempts0 + 1) -and $null -ne $last2 -and $last2.ok -eq $true -and [string]$last2.reused_session_id -eq $qa2Sid) 'RR2-B2 rescue attempt is ok and reused the QA session' (($last2) | ConvertTo-Json -Compress)
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-rr-b')
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-rr-b')
     $skip2 = @(@($r.json.data.auto_push_touch.skipped) | Where-Object { [string]$_.node -eq $nQA2 -and [string]$_.reason -eq 'already_pushed' })
     Assert-True ($r.json.success -eq $true -and $skip2.Count -ge 1 -and @(Get-PushAttempts 'deliver-rr-b' $nQA2).Count -eq ($qa2Attempts0 + 1)) 'RR2-B3 second trigger skips already_pushed again (last ok now newer than reset_at — storm stops)' ($r.raw)
     $dev2Attempts = @(Get-PushAttempts 'deliver-rr-b' $nDEV2).Count

@@ -25,6 +25,8 @@ param(
     [string]$RunId,
     [string]$NodeId,
     [string]$Worker,
+    [string]$ClaimId,
+    [string]$DispatchId,
     [string]$Callback,
     [string]$CallbackFile,
     [switch]$Steal,
@@ -79,6 +81,7 @@ function Resolve-RepoRoot {
     return $start
 }
 $repoRoot = Resolve-RepoRoot
+. "$PSScriptRoot/lib/execution.ps1"
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:GoalTreesRoot = Join-Path $repoRoot ".rdd/goal-trees"
@@ -969,6 +972,7 @@ function Invoke-Next {
         if ([string]$n.type -eq 'goal') { continue }   # goal root: conclude anchor, not claimable work (goal-tree-goal-root)
         if (@('sub', 'accept') -contains [string]$n.type) { continue }  # WBS containers: structure, not claimable work (goal-tree-wake-model §3.1)
         if ($n.status -eq "pending") {
+            if (Test-RddWaiting $RunDir $n.id) { continue }
             $entry = [ordered]@{ id = $n.id; parent = $n.parent; title = $n.title; task = $n.task; type = $n.type; role = $n.role; grafted_round = $n.created_round; depends_on = @(ConvertTo-NodeIdList $n.depends_on); ref = $n.ref }
             $blockedBy = @(Get-NodeBlockedDeps $tree $n).blocked
             if ($blockedBy.Count -gt 0) {
@@ -1017,6 +1021,10 @@ function Test-ClaimRotatedOut {
     if ($null -eq $mySession) { return }
     $curSegment = 1
     if ($null -ne $Node.segment) { $curSegment = [int]$Node.segment }
+    $old = Read-RddState "$RunDir/state/claims/$($Node.id).json"
+    if ($old.dsh_session_id -ceq $mySession -and $old.segment -and $old.segment -lt $curSegment) {
+        Write-ErrorResult 'ROTATED_OUT' 'Retired session cannot claim the next segment.' 1
+    }
     $rosterPath = Join-Path $RunDir "sessions.json"
     if (-not (Test-Path -LiteralPath $rosterPath -PathType Leaf)) { return }
     try {
@@ -1137,7 +1145,12 @@ function Write-ClaimSidecar {
 
     $claimsDir = Join-Path (Get-StateDir $RunDir) "claims"
     New-Item -ItemType Directory -Path $claimsDir -Force | Out-Null
+    $script:claimToken = [guid]::NewGuid().ToString('N')
     $claimRecord = [ordered]@{
+        claim_id       = $script:claimToken
+        dispatch_id    = $DispatchId
+        segment        = [int]$Node.segment
+        attempt        = [int]$Node.wake_total
         format_version = 1
         run_id         = $RunId
         node_id        = [string]$Node.id
@@ -1166,7 +1179,12 @@ function New-ClaimResponseData {
         stolen  = $Stole
         node    = (Convert-NodeToPublicView $Node)
         dep_note = $(if ($PruneNote) { $PruneNote } else { $null })
+        mode = 'TREE'
+        claim_id = $script:claimToken
+        allowed_actions = @('status','report')
+        report_options = @{request='extras.request';blocked='extras.blocked'}
         callback_contract = @{
+            claim_id = $script:claimToken
             verdict     = "done | failed | inconclusive (structural failures keep the node claimed — no transition)"
             confidence  = "number in [0,1] (out-of-range is clamped with a note)"
             summary     = "non-empty text: what was delivered"
@@ -1174,7 +1192,7 @@ function New-ClaimResponseData {
             next_suggestion = "string, required (may be empty)"
             extras      = "optional domain fields, passed through unvalidated"
         }
-        report_next = "goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -CallbackFile <path-to-callback.json>"
+        report_next = "goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -ClaimId $script:claimToken -CallbackFile <path-to-callback.json>"
         lock    = $LockInfo
     }
 }
@@ -1202,6 +1220,20 @@ function Invoke-Claim {
         $node = Find-Node $tree $NodeId
         if ($null -eq $node) { Write-ErrorResult "NODE_NOT_FOUND" "Node not found: $NodeId" 2 }
 
+        Assert-RddOpen $RunDir $NodeId
+        $d = Read-RddState "$RunDir/state/dispatch-$NodeId.json"
+        if ($d -and $d.state -in @('reserved','unknown','sent')) {
+            if ($d.state -ne 'sent'  -or $d.role -ne $Worker -or ($d.session -and $env:DSH_SESSION_ID -cne $d.session) -or
+                $DispatchId -cne $d.id) {
+                Write-ErrorResult 'DISPATCH_MISMATCH' 'No verified dispatch for this session and attempt.' 1
+            }
+        } elseif ($DispatchId) { Write-ErrorResult 'DISPATCH_EXPIRED' 'Dispatch no longer current.' 1 }
+        if ($Steal -and (Test-RddChild) -and $node.claimed_by -ne 'planner-reclaim' -and $Worker -ne 'planner-reclaim') {
+            Write-ErrorResult 'NOT_PARKED' 'Only a parked claim may be retaken.' 1
+        }
+        if ($node.role -and $Worker -in @('PM','CTO','UX','QA','DEV','EVAL','PSE','AUDITOR') -and $node.role -ne $Worker) {
+            Write-ErrorResult 'ROLE_MISMATCH' 'Worker role does not match the slot.' 1
+        }
         Test-ClaimRotatedOut -RunDir $RunDir -Node $node
         Assert-ClaimNodeLayer -Node $node
         Add-ClaimDutyBackfill -Manifest $manifest -Node $node
@@ -1218,6 +1250,7 @@ function Invoke-Claim {
 
         Write-TreeFile $RunDir $tree
         Write-ClaimSidecar -RunDir $RunDir -Node $node -OnBehalf $onBehalf -Stole $stole
+        Close-RddDispatch $RunDir $NodeId 'claimed'
 
         return @{
             success = $true
@@ -1291,6 +1324,22 @@ function Invoke-Report {
         $node = $null
         if ($cbNodeId) { $node = Find-Node $tree $cbNodeId }
 
+        if ($NodeId -and $NodeId -ne $cbNodeId) { Write-ErrorResult 'TARGET_CONFLICT' 'Callback node differs from NodeId.' 1 }
+        if ($node) {
+            Assert-RddOpen $RunDir $cbNodeId
+            $binding = Read-RddState "$RunDir/state/claims/$cbNodeId.json"
+            $token = if ($ClaimId) { $ClaimId } else { [string]$cb.claim_id }
+            if (!$binding -or [string]$binding.dsh_session_id -cne [string]$env:DSH_SESSION_ID -or $binding.on_behalf_of) {
+                Write-ErrorResult 'CLAIM_SESSION_MISMATCH' 'Reply from the owning session only.' 1
+            }
+            if (($token -or $binding.dispatch_id -or $binding.attempt -gt 1 -or $binding.stolen -or $binding.requires_token) -and (!$token -or $token -cne $binding.claim_id)) {
+                Write-ErrorResult 'STALE_CLAIM' 'Use the claim_id issued for this attempt.' 1
+            }
+            if ($binding.worker -ne $Worker) { Write-ErrorResult 'CLAIM_OWNER_MISMATCH' 'Worker label does not match the current claim.' 1 }
+            if ($binding.claim_id -and $binding.entry_id -and $node.status -in @('reported','done')) {
+                return @{success=$true;data=@{accepted=$true;duplicate=$true;entry_id=$binding.entry_id}}
+            }
+        }
         # --- structural validation ---
         $problems = @(Test-CallbackStructure $cb)
         if ($problems.Count -gt 0 -or $null -eq $node) {
@@ -1368,6 +1417,12 @@ function Invoke-Report {
             $notes += "verdict done downgraded to inconclusive: no in-range citation survived range check"
         }
 
+        # Keep the worker claimed on missing evidence so it can retry in place.
+        if ($verdict -eq 'done' -and $node.role -eq 'qa') {
+            $issue = Get-RddQaEvidenceProblem $repoRoot $RunDir $cbNodeId $binding.claim_id $cb.extras.verification
+            if ($issue) { Write-ErrorResult 'QA_TEST_EVIDENCE_REQUIRED' $issue 1 }
+        }
+
         # --- R1' coverage manifest fill (task-dispatch-guide): notes only, never rejects ---
         $notes += @(Update-NodeManifestFill $RunDir ([string]$cb.node_id) $cb $now @($manifest.ref_roots))
 
@@ -1395,6 +1450,8 @@ function Invoke-Report {
             round       = $openRound
             node_id     = [string]$cb.node_id
             role        = if ($node.role) { [string]$node.role } else { $null }
+            auto_advance = [bool](Read-RddState "$RunDir/bridge.json").auto_advance
+            claim_id    = $binding.claim_id
             worker      = $Worker
             reported_at = $now
             wake        = if ($null -ne $node.wake_count) { [int]$node.wake_count } else { 0 }
@@ -1422,6 +1479,8 @@ function Invoke-Report {
         $node.last_confidence = $confidence
         $node.ledger_refs = @($node.ledger_refs) + $entryId
         Write-TreeFile $RunDir $tree
+        $binding | Add-Member NoteProperty entry_id $entryId -Force
+        Save-RddState "$RunDir/state/claims/$cbNodeId.json" $binding
 
         return @{
             success = $true
@@ -1462,6 +1521,8 @@ function Invoke-LeafStatus {
                 state    = $manifest.state
                 round    = $openRound
                 node     = (Convert-NodeToPublicView $node)
+                waiting_upstream = Read-RddState "$RunDir/state/wait-$NodeId.json"
+                frozen = ((Read-RddState "$RunDir/state/recover.json").nodes -contains $NodeId)
                 dependencies = [ordered]@{
                     detail     = $depDetail
                     blocked_by = @($blockedBy)
@@ -1501,12 +1562,39 @@ function Invoke-LeafStatus {
 
 $runDir = Resolve-RunDir $RunId
 
+if ($RunId -match '[\\/]|^\.\.?$' -or ($NodeId -and $NodeId -notmatch '^n[0-9]+$')) { Write-ErrorResult 'INVALID_TARGET' 'Invalid run or node identifier.' 1 }
+try {
+if ($Command -in @('claim','report')) {
+    Enter-RddOperation $repoRoot $RunId
+    Assert-RddActor $repoRoot $RunId 'worker' $NodeId
+    if ($Command -eq 'claim' -and !(Test-RddChild)) {
+        if (Test-Path -LiteralPath "$runDir/bridge.json") { Write-ErrorResult 'BRIDGE_CLAIM_REQUIRED' 'Use delivery-bridge claim for this run.' 1 }
+        if ($Steal) { Assert-RddActor $repoRoot $RunId 'planner' $NodeId }
+    }
+}
 switch ($Command) {
     "next"    { $result = Invoke-Next $runDir }
     "claim"   { $result = Invoke-Claim $runDir }
-    "report"  { $result = Invoke-Report $runDir }
+    "report"  {
+        $result = Invoke-Report $runDir
+        if ($result.data.accepted -and !$result.data.duplicate -and (Read-RddState "$runDir/bridge.json").auto_advance) {
+            $env:RDD_CHILD_PERMIT = 'rdd-child-' + [guid]::NewGuid().ToString('N')
+            $permit = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$env:RDD_CHILD_PERMIT)
+            $advance = @{notice='attention';route='planner'}
+            try {
+                $raw = & "$PSScriptRoot/delivery-bridge.cmd" -Command tick -RunId $RunId -NodeId $result.data.node.id
+                $reply = ($raw -join " ") | ConvertFrom-Json
+                if ($reply.success) { $advance=$reply.data }
+                else { $advance['error']=$reply.error }
+            } catch { $advance['error']=$_.Exception.Message }
+            finally { $permit.Dispose(); $env:RDD_CHILD_PERMIT=$null }
+            Save-RddState "$runDir/state/advance-$($result.data.entry_id).json" $advance
+            $result.data['advance']=$advance
+        }
+    }
     "status"  { $result = Invoke-LeafStatus $runDir }
 }
 
+} finally { Exit-RddOperation }
 ConvertTo-PortableJson $result -Depth 14
 exit 0

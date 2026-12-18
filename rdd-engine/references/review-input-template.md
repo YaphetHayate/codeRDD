@@ -21,6 +21,8 @@
 
 ### 2.2 提示词骨架（逐字携带，禁改写）
 
+> 若 blocking 项涉及相反结论、需要统一业务口径，在对应 findings 或 summary.cross_design 项标记 requires_decision=true，说明双方依据。由 Planner 核实并补齐 decision_ref 后提交，评审建议只用于定位问题。
+>
 > 你是独立上下文评审子代理。直读上述清单中的文档（不经任何转述），按方法论素材对每条子需求做四维审视：**与根目标一致性 / 独立性粒度 / 依赖标注真实度 / 验收标准可测性**。逐条产出三级处置结论（`pass` / `tree_adjudicated` / `reject_return`），落 ReviewFile（schema 见方法论素材）；`reviewer` 填 `REVIEWER_SUBAGENT` 对应值，`production` 段填 `{ mode: "REVIEW_MODE_SUBAGENT", template: "TEMPLATE_REF" }`。不评技术选型对错 / 不修改需求（只报不改）/ 不写测试。结论必须逐条可溯源到被审文档原文位置。
 
 ## 3. 设计五查汇聚（阶段边界 DesignReviewFile）

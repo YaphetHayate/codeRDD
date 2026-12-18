@@ -27,7 +27,7 @@
 #               Optional -NoPush: suppress auto-push entirely (test / incident
 #               isolation — no role sessions started, ever). The isolation is a
 #               PERSISTED run-level attribute (bridge.json no_push=true) that
-#               every later auto-dispatch trigger (status touch / reclaim /
+#               every later auto-dispatch trigger (tick / reclaim /
 #               settle / rollback) consumes and stays inert on; the promulgate
 #               response reports it as trigger='promulgate (-NoPush)'. Manual
 #               dispatch (explicit human action) remains the designated override.
@@ -180,7 +180,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "resume", "conclude", "lease", "register-session", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget", "signoff")]
+    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "tick", "add-design", "recover", "resume", "conclude", "lease", "register-session", "decisions", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget", "signoff")]
     [string]$Command = "status",
 
     [string]$RunId,
@@ -236,6 +236,7 @@ param(
                                    # 步产出的约定文档;DESIGN 并行链头 ≥2 时必填
                                    # (CONVENTIONS_MISSING,零残留),DESIGN 链头 node.task
                                    # 注入「架构约定:<path>」
+    [switch]$AutoAdvance,
     [switch]$AutoMode,            # pure-auto-mode opt-in (planner-auto-mode): snapshot
                                    # the risk-grading table into bridge.json auto_mode;
                                    # default off = byte-identical legacy behavior
@@ -286,6 +287,7 @@ param(
 
     # dispatch / claim / reclaim / settle / decide / escalate
     [string]$NodeId,
+    [int]$TaskId,                 # explicit completed task for acceptance rollback
     [string]$Role,                # stage role (CTO/UX/DEV/QA) for claim; inferred from node for others
     [string]$Session,             # Planner lease holder label
 
@@ -294,10 +296,15 @@ param(
     [string]$Stage,
 
     # decide / escalate (planner-auto-mode checkpoint payload + unified ledger)
-    [ValidateSet("auto", "resolution", "overturn", "checkpoint")]
+    [ValidateSet("auto", "resolution", "overturn", "checkpoint", "layout_trigger", "layout_decision")]
     [string]$Kind,                # decide entry kind (escalate always writes
                                    # kind=escalation; checkpoint = the archive-
-                                   # scoped checkpoint ledger form, see -Archive)
+                                   # scoped checkpoint ledger form, see -Archive;
+                                   # layout_trigger / layout_decision = the
+                                   # archive-scoped layout-decision-gate entries
+                                   # (requirement-bound, decider=user, role=UX)
+    [string]$File,                # UTF-8 JSON body for decide / escalate / acceptance rollback
+    [string]$Topic,               # stable decision topic within a requirement
     [string]$Checkpoint,          # checkpoint name (e.g. "技术选型" / "命名")
     [string]$Decision,            # the verdict text (for escalate: the question awaiting the user)
     [string]$Inputs,              # decision inputs (what was considered)
@@ -310,6 +317,14 @@ param(
     [string]$Options,             # decide -Kind checkpoint: candidate options,
                                    # '|' separated -> options[] (four-element
                                    # ledger schema)
+    [string]$RequirementId,       # decide -Kind layout_trigger|layout_decision:
+                                   # requirement binding key (= the -ux.md
+                                   # attachment's file name minus '-ux.md');
+                                   # suffixed '.md' / '-ux' forms are normalized
+    [string]$LayoutScope,         # decide -Kind layout_trigger: structural |
+                                   # component (the trigger verdict); for
+                                   # layout_decision only 'structural' is legal
+                                   # (defaulted when omitted)
 
     # derive (planner-midrun-derive): mid-run scope-gap derivation channel
     # (-Action propose|confirm|withdraw selects the sub-action)
@@ -375,6 +390,11 @@ param(
     [string]$FailureRef,
 
     # rollback (planner-stage-rollback / phase-model explicit target)
+    [string]$DispatchId,
+    [string]$ClaimId,
+    [string]$DesignPath,
+    [string]$PreviewVersion,
+    [switch]$Stopped,
     [string]$Reason,              # rollback audit trail (required): lands in the
                                    # prune reason AND the rebuilt node's redo context
     [string]$To,                  # rollback target role set ("CTO+UX") — required with -Phase
@@ -433,14 +453,19 @@ delivery-bridge.cmd — 交付桥接 CLI（大需求：PM 归档任务集的整�
 用法: delivery-bridge.cmd -Command <命令> -RunId <id> [选项]     （-Usage / -Help 打印本说明）
 
 命令速览（完整签名、四查门禁与裁定触点见 references/planner-guide.md §二 与 planner-scenarios.md）:
-  promulgate   -TaskJson <归档task.json> -PlanFile <f> [-ReviewFile -ConventionsFile -ReviewMode] [-Shape wake|legacy]   （颁布，此后推送全自动）
+  promulgate   -TaskJson <归档task.json> -PlanFile <f> [-ReviewFile -ConventionsFile -ReviewMode] [-Shape wake|legacy] [-AutoAdvance]   （颁布，此后推送全自动）
                （-Shape 缺省 wake；goal-tree start 缺省 legacy——同一树形状开关，两入口默认值不同）
   dispatch     手动补推（常规推送全自动；dispatch-log 落账）
   claim        worker 侧动作（worker 会话第一动作，免租约）——规划者会话代跑被硬拒（PLANNER_CANNOT_CLAIM）
   settle       -NodeId <n>                                              （四查门禁：不合格→reclaim/rollback）
   reclaim      （同阶段打回：存活 claim 会话 in-place 优先；存活不可证实且已过 60min 需 -UserVerdict 用户裁决）
-               · rollback（跨阶段回退，恒新会话）
-  status / resume
+  rollback     -NodeId <n> [-TaskId <验收涉及的任务>] -To CTO+UX -Phase DESIGN -Reason <原因>
+               多任务验收返工用 -NodeId <验收节点> -File <targets.json>，验收补报用 reclaim
+  status       只读，可重复刷新
+  tick         推进调度并对账
+  resume       接管后读取未决事项
+  recover      -NodeId <n> -Reason <原因> [-PreviewVersion <版本> [-Stopped]]
+  add-design   -NodeId <n> -ClaimId <本次认领> -DesignPath <归档相对路径>
   signoff      -Action prepare|sign|status [-UserVerdict <用户原话> -Nonce <8位短码>]
                （结案签字硬门：conclude 不可由规划者独自触发——prepare 取摘要+短码呈用户，
                  用户给原话后 sign 落签；签字绑定验收报告/任务/阶段/节点内容，变了即失效）
@@ -492,6 +517,10 @@ function Resolve-RepoRoot {
     return $start
 }
 $repoRoot = Resolve-RepoRoot
+. "$PSScriptRoot/lib/execution.ps1"
+. "$PSScriptRoot/lib/requirement-decisions.ps1"
+. "$PSScriptRoot/lib/recovery.ps1"
+. "$PSScriptRoot/lib/acceptance-rework.ps1"
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:GoalTreesRoot = Join-Path $repoRoot ".rdd/goal-trees"
@@ -615,7 +644,11 @@ function Invoke-EngineCli {
     $output = $null
     $exitCode = 0
     try {
-        $output = & $Script @ArgList 2>$null
+        $oldPermit = $env:RDD_CHILD_PERMIT
+        $env:RDD_CHILD_PERMIT = "rdd-child-" + [guid]::NewGuid().ToString("N")
+        $permit = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$env:RDD_CHILD_PERMIT)
+        try { $output = & $Script @ArgList 2>$null }
+        finally { $permit.Dispose(); $env:RDD_CHILD_PERMIT = $oldPermit }
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -696,6 +729,9 @@ function Require-Bridge {
     $b = Read-Bridge $RunDir
     if ($null -eq $b) {
         Write-ErrorResult "NOT_A_BRIDGE_RUN" "No bridge.json under run $RunId — this run was not promulgated by delivery-bridge" 2
+    }
+    if ($b.acceptance_rework -and $Command -notin @('status','resume','lease','budget','tick','decisions')) {
+        Assert-ReworkOpen $b.acceptance_rework
     }
     return $b
 }
@@ -1013,7 +1049,11 @@ function Add-DecisionEntry {
     try {
         $entries = @(Read-DecisionEntries $LedgerPath)
         if ($null -ne $ValidateCallback) { & $ValidateCallback $entries $ValidateContext }
-        $Entry['entry_id'] = "D$($entries.Count + 1)"
+        $lastNumber = $entries.Count
+        foreach ($prior in $entries) {
+            if ($prior.entry_id -match '^D([0-9]{1,9})$') { $lastNumber = [math]::Max($lastNumber,[int]$Matches[1]) }
+        }
+        $Entry['entry_id'] = "D$($lastNumber + 1)"
         $line = ConvertTo-Json $Entry -Depth 8 -Compress
         [System.IO.File]::AppendAllText($LedgerPath, $line + "`n", $script:Utf8NoBom)
         $all = @([System.IO.File]::ReadAllLines($LedgerPath) | Where-Object { $_.Trim() -ne "" })
@@ -1353,7 +1393,7 @@ function Set-NodeTaskStage {
 # === Auto-push machinery (goal-tree-goal-root: dependency-driven dispatch) ===
 #
 # Dispatch stopped being a per-node manual planner command: every trigger point
-# (promulgate tail / settle tail / reclaim tail / status touch) recomputes the
+# (promulgate tail / settle tail / reclaim tail / tick) recomputes the
 # unlocked set and pushes EVERY node that is unlocked ∧ non-terminal ∧ free of an
 # active claim ∧ not yet successfully pushed since its last reclaim. Accounting
 # lives inside bridge.json v2 (pushes ledger, per-node .bak+read-back persistence)
@@ -1578,7 +1618,7 @@ function Set-NodePushRecord {
     # ReusedSessionId (inplace-redo-session-reuse): non-empty marks a
     # re-delivery into an EXISTING session — the attempt carries it so status
     # push rows show the destination (reuse visibility).
-    param([string]$RunDir, $Bridge, [string]$NodeId, [bool]$Ok, [string]$Error, [string]$RetryClass, [string]$ReusedSessionId = $null)
+    param([string]$RunDir, $Bridge, [string]$NodeId, [bool]$Ok, [string]$Error, [string]$RetryClass, [string]$ReusedSessionId = $null, $DecisionRefs = $null)
     if (-not (Test-PropPresent $Bridge 'pushes') -or $null -eq $Bridge.pushes) { $Bridge['pushes'] = @{} }
     if (-not $Bridge.pushes.Contains($NodeId)) { $Bridge.pushes[$NodeId] = @{ last_ok_at = $null; needs_repush = $false; attempts = @() } }
     $st = $Bridge.pushes[$NodeId]
@@ -1590,6 +1630,7 @@ function Set-NodePushRecord {
         $st['needs_repush'] = $true
     }
     $attempt = @{ at = Get-UtcNowIso; ok = $Ok }
+    if ($Ok -and $DecisionRefs) { $attempt['decision_refs'] = @($DecisionRefs) }
     if (-not [string]::IsNullOrWhiteSpace($Error)) { $attempt['error'] = $Error }
     if (-not [string]::IsNullOrWhiteSpace($RetryClass)) { $attempt['retry_class'] = $RetryClass }
     if (-not [string]::IsNullOrWhiteSpace($ReusedSessionId)) { $attempt['reused_session_id'] = $ReusedSessionId }
@@ -1869,6 +1910,13 @@ function Test-PushCandidate {
     # Per-node push gate (state filter + unlock + push-ledger rules). Returns
     # $null = push it, or the skip record consumed by the caller's ledger.
     param([string]$NodeId, $Node, [string]$Status, [bool]$Parked, $StatusOf, $DependsOf, $Bridge, [string]$RunDir = "", $BlockedNext = $null)
+    if ($RunDir) {
+        if (Test-RddWaiting $RunDir $NodeId) { return @{node=$NodeId;reason='waiting_upstream'} }
+        if ((Read-RddState "$RunDir/state/recover.json").nodes -contains $NodeId) { return @{node=$NodeId;reason='recovery_pending'} }
+        $d = Read-RddState "$RunDir/state/dispatch-$NodeId.json"
+        if ($d.state -eq 'sent') { return @{node=$NodeId;reason='already_pushed'} }
+        if ($d.state -in @('reserved','unknown')) { return @{node=$NodeId;reason="dispatch_$($d.state)"} }
+    }
     if ($Status -in @("done", "pruned", "reported", "missing") -or ($Status -eq "claimed" -and -not $Parked)) {
         return @{ node = $NodeId; reason = $Status }
     }
@@ -2033,7 +2081,8 @@ function Invoke-StartRolePush {
         if ($reused) { $retryClass = "pointer" }
         else { $retryClass = Get-PushFailureClass $r.text }
     }
-    $newBridge = Set-NodePushRecord $RunDir $Bridge $nodeId $ok $errText $retryClass $(if ($reused) { $ExistingSessionId } else { $null })
+    $sent = Read-StartRoleResultLine -Text $r.text
+    $newBridge = Set-NodePushRecord $RunDir $Bridge $nodeId $ok $errText $retryClass $(if ($reused) { $ExistingSessionId } else { $null }) -DecisionRefs $sent.decision_refs
     if ($ok) {
         # roster write-back (planner-session-roster): advisory, silent skip —
         # a reuse success re-upserts the SAME session row (node/updated_at
@@ -2042,7 +2091,7 @@ function Invoke-StartRolePush {
         if (-not $Cand.tree_level) { $taskNum = [int]$Cand.task_id }
         $null = Register-PushedSession -RunDir $RunDir -RunIdText ([string]$Bridge.run_id) -Stage $Cand.stage -TaskIdNum $taskNum -NodeId $nodeId -StartRoleText $r.text
     }
-    return @{ ok = $ok; error = $errText; retry_class = $retryClass; bridge = $newBridge; session_id = $ExistingSessionId; reused = $reused }
+    return @{ delivery = $r; ok = $ok; error = $errText; retry_class = $retryClass; bridge = $newBridge; session_id = $ExistingSessionId; reused = $reused }
 }
 
 function Invoke-NodePush {
@@ -2074,7 +2123,10 @@ function Invoke-NodePush {
     }
     $existingId = $null
     if ($null -ne $reuseSession) { $existingId = [string]$reuseSession.session_id }
+    $reservation = New-RddDispatch $RunDir $nodeId $Cand.stage $existingId
+    if (!$reservation) { return @{ok=$false;error='DISPATCH_EXISTS';retry_class='verify';bridge=$Bridge} }
     $push = Invoke-StartRolePush -Cand $Cand -RunDir $RunDir -Bridge $Bridge -TaskText $taskText -ExistingSessionId $existingId -Appendix $Appendix
+    Complete-RddDispatch $RunDir $reservation $push.delivery
     $push['reused_session'] = $reuseSession
     return $push
 }
@@ -2091,11 +2143,13 @@ function Invoke-AutoDispatch {
     # Returns { trigger; considered; pushed; skipped; failed; bridge } — failures
     # are data, never exceptions (callers embed them in their own output).
     param([string]$RunDir, $Bridge, [string]$Trigger, [bool]$AllowReuse = $true)
+    Update-AcceptanceRework $RunDir $Bridge
     # acceptance-chain trigger (overall-delivery): every auto-dispatch trigger
-    # (promulgate/settle/reclaim/rollback/status touch) funnels through here, so
+    # (promulgate/settle/reclaim/rollback/tick) funnels through here, so
     # the timing expression ("all sub-requirement nodes settled") self-heals any
     # crash window on the next touch. Grafting is tree state, not a push — it
     # runs even under the no_push isolation gate below.
+    $chainBlocked = Test-ChainAwaitingStages $Bridge
     $chain = Update-AcceptanceChain $RunDir $Bridge
     $Bridge = $chain.bridge
     $grafted = @($chain.grafted)
@@ -2108,6 +2162,16 @@ function Invoke-AutoDispatch {
     # R1 final chain, advances acceptance_point status, writes plan-log events.
     $planMoves = Update-StageAcceptancePoints $RunDir $Bridge
     $Bridge = $planMoves.bridge
+    # Passing a stage can release queued targets in the next one on this same trigger.
+    if ($chainBlocked -and !(Test-ChainAwaitingStages $Bridge)) {
+        $chain=Update-AcceptanceChain $RunDir $Bridge
+        $Bridge=$chain.bridge
+        $grafted+=@($chain.grafted)
+        if ($chain.error) { $chainErrors+=$chain.error }
+    }
+    if ($Bridge.acceptance_rework -and $Bridge.acceptance_rework.targets.state -contains 'queued') {
+        Update-AcceptanceRework $RunDir $Bridge
+    }
     $grafted += @($planMoves.grafted)
     if (-not [string]::IsNullOrWhiteSpace([string]$planMoves.error)) { $chainErrors += [string]$planMoves.error }
     # stage design-review state machine (auditor-design-stage-review): same
@@ -2242,8 +2306,8 @@ function Get-LeaseState {
 }
 
 function Get-SessionLabel {
+    if ($env:DSH_SESSION_ID) { return "dsh-$env:DSH_SESSION_ID" }
     if (-not [string]::IsNullOrWhiteSpace($Session)) { return $Session }
-    if (-not [string]::IsNullOrWhiteSpace($env:DSH_SESSION_ID)) { return "dsh-$env:DSH_SESSION_ID" }
     return "planner-pid$PID"
 }
 
@@ -2277,11 +2341,12 @@ function Invoke-LeaseRelease {
 function Enter-PlannerLease {
     # gate for Planner-orchestration mutations (claim by a dispatched worker is exempt)
     param([string]$RunDir)
+    if ($script:automatic) { return @{holder='engine'} }
     return Invoke-LeaseAcquire $RunDir
 }
 
 function Try-PlannerLeaseForTouch {
-    # non-failing lease acquire for the status touch-up push (goal-tree-goal-root):
+    # non-failing lease acquire for the tick-up push (goal-tree-goal-root):
     # when another live planner holds the lease, THEIR orchestration owns pushing —
     # return $null and status reports the skip instead of failing. Returns
     # @{ held_before = $bool } when acquired (caller releases unless it was ours).
@@ -2976,6 +3041,7 @@ function Update-AcceptanceChain {
     $status = [string]$a['status']
     if (@("planned", "grafted") -notcontains $status) { return $out }
     if ($status -eq "planned") {
+        if ($Bridge.acceptance_rework -or (Test-ChainAwaitingStages $Bridge)) { return $out }
         $t = Test-AllMappedNodesTerminal ([string]$Bridge.run_id) $Bridge
         if (-not $t.ok) {
             if (@($t.missing).Count -gt 0) {
@@ -3080,6 +3146,10 @@ function Get-AcceptanceGateVerdict {
     param($Bridge, [string]$ArchivePath)
     $a = Get-AcceptanceSection $Bridge
     if ($null -eq $a -or ([string]$a['status']) -eq "none") { return @{ ok = $true } }
+    # A report still on disk from an earlier attempt cannot close a new chain.
+    if (!$a.accept_node -or (Read-TreeFullNode (Get-BridgeRunDir $Bridge.run_id) $a.accept_node).status -ne 'done') {
+        return @{ok=$false;code='ACCEPTANCE_PENDING';message='Settle the current integration and acceptance nodes before concluding.'}
+    }
     $conclusion = $null
     if ((Test-PropPresent $a 'conclusion') -and $a['conclusion']) { $conclusion = [string]$a['conclusion'] }
     if ($null -eq $conclusion) { $conclusion = Read-AcceptanceConclusion $ArchivePath }
@@ -3087,7 +3157,7 @@ function Get-AcceptanceGateVerdict {
         return @{ ok = $false; code = "ACCEPTANCE_PENDING"; message = "The whole-requirement acceptance conclusion is not decidable yet (acceptance status='$([string]$a['status'])'). Make sure every sub-requirement settled and both tree-level nodes ([集成/联调] -> [整体验收]) settled, then write one line '总结论：通过' or '总结论：不通过' into $($script:AcceptanceReportRel) §3 and re-run conclude." }
     }
     if ($conclusion -ne "通过") {
-        return @{ ok = $false; code = "ACCEPTANCE_NOT_PASSED"; message = "Whole-requirement acceptance verdict is '$conclusion' — conclude achieved is refused. Failure points live in $($script:AcceptanceReportRel) §2 (the coverage mapping locates the responsible task chains); repair those task chains and re-run (the complete rework loop is out of this requirement's scope — overall-delivery boundary) before concluding." }
+        return @{ ok = $false; code = "ACCEPTANCE_NOT_PASSED"; message = "Whole-requirement acceptance verdict is '$conclusion'. Review $($script:AcceptanceReportRel) §2, then rollback -NodeId $($a.accept_node) -File <targets.json> for the affected tasks." }
     }
     return @{ ok = $true; conclusion = $conclusion }
 }
@@ -3526,6 +3596,9 @@ function Test-StageTasksTerminal {
     # deliver (deprecated / in-tree merged / rejected-back) are exempt —
     # they must never wedge the gate or the acceptance trigger.
     param($Stage, $Bridge, $FlowTasks)
+    foreach ($t in $Bridge.acceptance_rework.targets) {
+        if ($t.stage -eq $Stage.id -and $t.state -ne 'done') { return $false }
+    }
     foreach ($tid in @($Stage['task_ids'])) {
         if (-not $Bridge.tasks.Contains("$tid")) { continue }
         $task = Find-ArchiveTask $FlowTasks ([int]$tid)
@@ -3641,6 +3714,7 @@ function Update-StageAcceptancePoints {
         $out.bridge = $r.bridge
         if ($null -ne $r.grafted) { $out.grafted += ,$r.grafted }
         if (-not [string]::IsNullOrWhiteSpace([string]$r.error) -and [string]::IsNullOrWhiteSpace([string]$out.error)) { $out.error = [string]$r.error }
+        if ($st.acceptance_point.status -ne 'passed') { break }
     }
     return $out
 }
@@ -4117,7 +4191,7 @@ function Get-DesignReviewVerdict {
     foreach ($d in @(Convert-ToSafeArray $ReviewData['docs'])) {
         foreach ($f in @(Convert-ToSafeArray $d['findings'])) {
             if (([string]$f['severity']) -eq 'blocking') {
-                $entry = @{ doc = [string]$d['doc']; dimension = [string]$f['dimension']; item = [string]$f['item']; suggestion = [string]$f['suggestion'] }
+                $entry = @{ doc = [string]$d['doc']; dimension = [string]$f['dimension']; item = [string]$f['item']; suggestion = [string]$f['suggestion']; requires_decision = $f['requires_decision']; decision_ref = $f['decision_ref'] }
                 if ($WakeShape -and $script:DebtBlockingDimensions -notcontains ([string]$f['dimension'])) { $deferred += $entry }
                 else { $blocking += $entry; $verdict = "fail" }
             }
@@ -4129,7 +4203,7 @@ function Get-DesignReviewVerdict {
             if (([string]$f['severity']) -eq 'blocking') {
                 foreach ($doc in @(Convert-ToSafeArray $f['involved_docs'])) {
                     # cross_design 本身是四判据之一：wake 与 legacy 都计 fail
-                    $blocking += @{ doc = [string]$doc; dimension = "cross_design"; item = [string]$f['item']; suggestion = [string]$f['suggestion'] }
+                    $blocking += @{ doc = [string]$doc; dimension = "cross_design"; item = [string]$f['item']; suggestion = [string]$f['suggestion']; requires_decision = $f['requires_decision']; decision_ref = $f['decision_ref'] }
                     $verdict = "fail"
                 }
             }
@@ -4275,7 +4349,9 @@ function Test-DesignReviewFile {
     if ($expected.Count -eq 0) { return @("design_review check: stage $stageId has no on-disk design products — its review node should not exist (replan recovered it)") }
     $rv = Read-DesignReviewFile ([string]$bridge.archive) $stageId
     if (-not $rv.ok) { return @("design_review check: $($rv.error)") }
-    return @(Test-DesignReviewFileCore $rv.data $stageId $expected)
+    $problems = @(Test-DesignReviewFileCore $rv.data $stageId $expected)
+    if (!$problems.Count) { $null = Get-DesignReviewTaskBlockers $rv $dd -ValidateFor $bridge -WakeShape:$(Test-WakeShapeBridge $bridge) }
+    return $problems
 }
 
 function Get-DesignReviewDimCounts {
@@ -4523,7 +4599,7 @@ function Get-DebtSummary {
 function Get-DesignReviewTaskBlockers {
     # blocking -> 受影响任务映射（Invoke-DesignReviewFailWave 子过程）：tid -> @(
     # blocking)；文件不可读时全部有产物任务按审查失败整体回退（空 blocking 列表）。
-    param($ReviewRead, $StageDocs, [switch]$WakeShape)
+    param($ReviewRead, $StageDocs, [switch]$WakeShape, $ValidateFor)
     $taskBlockers = @{}
     if ($ReviewRead.ok) {
         $dv = Get-DesignReviewVerdict $ReviewRead.data -WakeShape:$WakeShape
@@ -4539,8 +4615,15 @@ function Get-DesignReviewTaskBlockers {
                     foreach ($tid in @($StageDocs.doc_tasks[$rel])) { $mapped += [int]$tid }
                 }
             }
+            $needsDecision = $b.requires_decision -or $null -ne $b.decision_ref
+            if ($ValidateFor -and $needsDecision -and (!$mapped.Count -or !$b.decision_ref)) {
+                Write-ErrorResult 'DECISION_REQUIRED' "Register the final shared ruling before rework, then set decision_ref for $docKey." 1
+            }
             foreach ($tid in @($mapped)) {
                 $t = [int]$tid
+                if ($ValidateFor -and $needsDecision) {
+                    $null = Get-RddReworkDecision $ValidateFor $t $b.decision_ref
+                }
                 if (-not $taskBlockers.Contains($t)) { $taskBlockers[$t] = @() }
                 $taskBlockers[$t] += ,$b
             }
@@ -4612,6 +4695,10 @@ function Invoke-DesignReviewFailTask {
     if ($roles.Count -eq 0) { $roles = @('CTO') }
     $problems = @()
     foreach ($b in @($TaskBlockers)) {
+        if ($b.decision_ref) {
+            $problems += "[$($b.dimension)] $($b.doc) 依据裁定 $($b.decision_ref) 返工，结论以当前认领或派发所附的最新版本为准。问题定位：$($b.item)"
+            continue
+        }
         $problems += "[$([string]$b['dimension'])] $([string]$b['doc'])：$([string]$b['item'])（建议：$([string]$b['suggestion'])）"
     }
     if ($problems.Count -eq 0) {
@@ -4623,7 +4710,7 @@ function Invoke-DesignReviewFailTask {
     $toJoined = $roles -join '+'
     $r3 = Invoke-RddFlow @("-Command", "set-route", "-TaskId", "$tid", "-To", $toJoined, "-Phase", "DESIGN", "-Archive", $Bridge.archive, "-QualityScanFile", $scanFile)
     if ($r3.exit -ne 0 -or $null -eq $r3.json -or -not $r3.json.success) {
-        $warnings += "fail-wave set-route failed for task #$tid — recorded as pending_sync (status touch retries, then the wave re-enters): $($r3.text)"
+        $warnings += "fail-wave set-route failed for task #$tid — recorded as pending_sync (tick retries, then the wave re-enters): $($r3.text)"
         $Bridge = Add-PendingSync $RunDir $Bridge ([string]$Stage['design_review']['node']) "set-route" "IMPL" $toJoined ($r3.text) -PhaseArg "DESIGN" -ScanEvidence $scanFile
         return @{ bridge = $Bridge; rolled = $null; deferred = $tid; warnings = @($warnings) }
     }
@@ -4957,6 +5044,7 @@ function Invoke-DesignReviewSubmitGate {
     if ($problems.Count -gt 0) {
         Write-ErrorResult "SETTLE_EVIDENCE_REJECTED" "Unqualified delivery — nothing transitioned. Problems: $($problems -join '; ')（修复 DesignReviewFile 后重报）" 1
     }
+    $null = Get-DesignReviewTaskBlockers $rv $dd -ValidateFor $Bridge -WakeShape:$(Test-WakeShapeBridge $Bridge)
     return @{ bridge = $Bridge; stage = $Stage; stage_id = $stageId; mode = $ModeText; review = $rv.data; expected = $expected }
 }
 
@@ -5117,7 +5205,7 @@ function Test-PlanEventSeen {
 }
 
 function Write-PlanPatrolDeviations {
-    # rolling reconciliation patrol (status touch): delay over the shared 60min
+    # rolling reconciliation patrol (tick): delay over the shared 60min
     # threshold + mid-run scope shrink (delivered task deprecated) — compared
     # against the plan entries, deduped per observation signature.
     param([string]$RunDir, $Bridge, $TreeData, $FlowTasks)
@@ -5483,6 +5571,7 @@ function Invoke-BridgeReplan {
     if ([string]::IsNullOrWhiteSpace($PlanFile)) { Write-ErrorResult "PLAN_MISSING" "replan requires -PlanFile <revised staged plan>" 1 }
     if ([string]::IsNullOrWhiteSpace($Reason)) { Write-ErrorResult "MISSING_REASON" "replan requires -Reason <deviation being answered>" 1 }
     $oldSec = Get-PlanSection $bridge
+    if ($bridge.acceptance_rework) { Write-ErrorResult 'REWORK_PENDING' 'Finish the accepted rollback targets before revising the plan.' 1 }
     $tree = Get-TreeStatusView $RunId
     if ($null -eq $oldSec -or ([string]$tree.state) -eq 'concluded') {
         Write-ErrorResult "REPLAN_NOT_ACTIVE" "run $RunId has no active plan to revise (legacy run or already concluded) — replan only rolls a promulgated staged plan forward" 1
@@ -5812,7 +5901,7 @@ function Invoke-WakeReopenSlot {
     if ($st -notin @('done', 'claimed', 'reported')) {
         return @{ ok = $true; node = $NodeId; mode = "live($st)" }
     }
-    if ($st -eq 'reported' -and $full.claimed_by) {
+    if ($st -eq 'reported' -and $full.claimed_by -and $TriggerText -ne 'wake-rollback') {
         $args_ = @("-Command", "redo", "-RunId", $RunId, "-NodeId", $NodeId, "-Worker", ([string]$full.claimed_by), "-FailureRef", $FailureRef, "-Trigger", $TriggerText)
         if (-not [string]::IsNullOrWhiteSpace($DutyText)) { $args_ += @("-Duty", $DutyText) }
         $r = Invoke-GoalTree $args_
@@ -6125,7 +6214,7 @@ function New-PromulgateResult {
             })
             lease        = @{ holder = (Get-LeaseState $RunDir).holder }
             auto_push    = @{ trigger = $Push.trigger; pushed = @($Push.pushed); blocked = @($Push.skipped | Where-Object { $_.reason -eq 'blocked_by_deps' } | ForEach-Object { $_.node }); failed = @($Push.failed) }
-            next_step    = "initial pushes are automatic (pushed: [$(@($Push.pushed) -join ', ')]; dep-blocked nodes push when their dependencies settle). Workers start with: delivery-bridge.cmd -Command claim -RunId $RunId -NodeId <id> -Role <stage>."
+            next_step    = "initial pushes are automatic (pushed: [$(@($Push.pushed) -join ', ')]; dep-blocked nodes push when their dependencies settle). Workers follow the claim instruction in their own dispatch including -DispatchId."
         }
     }
 }
@@ -6138,6 +6227,8 @@ function Resolve-PromulgatePaths {
     $tj = $TaskJsonPath
     if (-not [System.IO.Path]::IsPathRooted($tj)) { $tj = Join-Path $repoRoot $tj }
     if (-not (Test-Path -LiteralPath $tj -PathType Leaf)) { Write-ErrorResult "TASK_JSON_NOT_FOUND" "task.json not found: $tj" 2 }
+    if ((Split-Path $tj -Leaf) -ne 'task.json') { Write-ErrorResult 'TASK_JSON_NOT_FOUND' 'Expected task.json.' 1 }
+    $tj = (Resolve-Path -LiteralPath $tj).Path
     $archivePath = Split-Path -Parent $tj
     $archiveName = Split-Path $archivePath -Leaf
     $runId = "deliver-$archiveName"
@@ -6327,6 +6418,9 @@ function Invoke-Promulgate {
 
     $flow = Read-ArchiveTasks $archivePath
     $tasks = $flow.tasks
+    foreach ($item in $tasks) {
+        if (@($item.currentWorker | Where-Object { $_ }).Count) { Write-ErrorResult 'FLOW_BUSY' 'Release current Flow claims before switching to TREE.' 1 }
+    }
     if ($tasks.Count -eq 0) { Write-ErrorResult "EMPTY_ARCHIVE" "No tasks in task.json: $($paths.task_json)" 2 }
     $allIds = @($tasks | ForEach-Object { [int]$_.id })
     $archiveRel = ".rdd/changes/archive/$archiveName"
@@ -6364,6 +6458,7 @@ function Invoke-Promulgate {
     $null = Invoke-GoalRootStart $runId $goal $archiveRel $budget.width $budget.max_nodes
 
     $bridge = New-BridgeSkeleton $runId $archivePath $archiveRel $goal $CreatedBy $acceptance $planSec
+    if ($AutoAdvance) { $bridge['auto_advance']=$true }
     # 架构约定落点(report/architecture-conventions.md + bridge.conventions 段)——
     # 须在链头 graft 前写入,DESIGN 链头 node.task 才能注入「架构约定:<path>」。
     if ($null -ne $conventionsInput) { $bridge = Set-ConventionsSection $runDir $runId $bridge $conventionsInput }
@@ -6465,7 +6560,8 @@ function Register-DispatchPush {
         if ($null -ne $ReusedId) { $pushClass = "pointer" }
         else { $pushClass = Get-PushFailureClass $Result.text }
     }
-    $bridge = Set-NodePushRecord $RunDir $Bridge $NodeId $okPush $(if ($okPush) { $null } else { $Result.text }) $pushClass $ReusedId
+    $sent = Read-StartRoleResultLine -Text $Result.text
+    $bridge = Set-NodePushRecord $RunDir $Bridge $NodeId $okPush $(if ($okPush) { $null } else { $Result.text }) $pushClass $ReusedId -DecisionRefs $sent.decision_refs
     if ($okPush) {
         # roster write-back (planner-session-roster): advisory, silent skip
         $null = Register-PushedSession -RunDir $RunDir -RunIdText $RunId -Stage $Mapping.stage -TaskIdNum $Mapping.task_id -NodeId $NodeId -StartRoleText $Result.text
@@ -6478,16 +6574,16 @@ function Invoke-Dispatch {
     $bridge = Require-Bridge $runDir
     if ([string]::IsNullOrWhiteSpace($NodeId)) { Write-ErrorResult "MISSING_NODE_ID" "-NodeId is required" 1 }
 
-    $null = Enter-PlannerLease $runDir
+    if (!$DryRun) { $null = Enter-PlannerLease $runDir }
 
     $mapping = Get-NodeTaskStage $bridge $NodeId
     if ($null -eq $mapping) { Write-ErrorResult "NODE_NOT_MAPPED" "Node $NodeId is not in this run's bridge mapping" 2 }
 
     # read-only state preview (tree side)
     $treeData = Get-TreeStatusView $RunId
-    $node = Get-NodeFromTree $treeData $NodeId
+    $node = Get-NodeViewState $treeData $NodeId
     $nodeStatus = if ($node) { [string]$node.status } else { "missing" }
-    if ($nodeStatus -in @("done", "pruned", "missing")) {
+    if ($nodeStatus -ne 'pending' -and !($nodeStatus -eq 'claimed' -and $node.claimed_by -eq 'planner-reclaim')) {
         Write-ErrorResult "NODE_NOT_DISPATCHABLE" "Node $NodeId is '$nodeStatus'; dispatch targets open work only." 1
     }
     # 三道门守卫（guard 函数见本节顶部；门序保持：阶段闸门 -> 冲突门 -> 任务目标锚定）
@@ -6509,12 +6605,26 @@ function Invoke-Dispatch {
             $startArgs += @("-ExistingSessionId", $reusedId)
         }
     }
+    $leaf = Test-ClaimTreeState $bridge $NodeId $runDir
+    $quota = Get-WakeQuotaState $runDir $NodeId
+    if ($quota -and ($quota.total -ge $quota.total_max -or ($quota.seg_max -gt 0 -and $quota.wake_count -ge $quota.seg_max))) {
+        Write-ErrorResult 'WAKE_GATE' 'Use tick for segment rotation or obtain budget approval.' 1
+    }
+    $previous = Get-NodePushState $bridge $NodeId
+    if ($previous.last_ok_at -and !$previous.needs_repush -and !(Test-Path "$runDir/state/dispatch-$NodeId.json")) {
+        Write-ErrorResult 'DISPATCH_EXISTS' 'Verify legacy delivery before redispatch.' 1
+    }
+    if (!$DryRun) {
+        $reservation = New-RddDispatch $runDir $NodeId $mapping.stage $reusedId
+        if (!$reservation) { Write-ErrorResult 'DISPATCH_EXISTS' 'Verify pending dispatch first.' 1 }
+    }
     $r = Invoke-StartRole ($startArgs + $(if ($DryRun) { @("-DryRun") } else { @() }))
     # a real (non-dry-run) dispatch IS a push: record it in the ledger — the
     # manual path is the designated resolution for pointer-class failures, and
     # an unrecorded success would leave needs_repush stuck forever (status
     # would keep advertising manual work that is already done).
     if (-not $DryRun) {
+        Complete-RddDispatch $runDir $reservation $r
         $bridge = Register-DispatchPush -RunDir $runDir -Bridge $bridge -NodeId $NodeId -Mapping $mapping -Result $r -ReusedId $reusedId
     }
     if (-not $DryRun -and $r.exit -ne 0) {
@@ -6531,7 +6641,7 @@ function Invoke-Dispatch {
             dry_run    = [bool]$DryRun
             reused_session_id = $reusedId
             start_role = @{ exit = $r.exit; output = $r.text }
-            next_step  = "the dispatched session's first action: delivery-bridge.cmd -Command claim -RunId $RunId -NodeId $NodeId -Role $($mapping.stage)"
+            next_step  = "the dispatched session's first action: delivery-bridge.cmd -Command claim -RunId $RunId -NodeId $NodeId -Role $($mapping.stage) -DispatchId <dispatch>"
         }
     }
 }
@@ -6575,6 +6685,7 @@ function Resolve-ClaimTarget {
     if ($null -ne $mapping) {
         $stage = if ([string]::IsNullOrWhiteSpace($RoleText)) { $mapping.stage } else { $RoleText }
         if ($script:RoleOrder -notcontains $stage) { Write-ErrorResult "ROLE_INVALID" "-Role must be one of PM/CTO/UX/DEV/QA" 1 }
+        if ($stage -ne $mapping.stage) { Write-ErrorResult 'ROLE_MISMATCH' "Node belongs to $($mapping.stage)." 1 }
         return @{ stage = $stage; task_id = [int]$mapping.task_id; tree_level = $false; acceptance = $null }
     }
     $info = Get-TreeLevelInfo $Bridge $RunDirText $NodeId
@@ -6610,7 +6721,7 @@ function Test-ClaimTreeState {
             }
         }
         $who = if ($node.claimed_by) { " (claimed_by=$($node.claimed_by) at $($node.claimed_at))" } else { "" }
-        Write-ErrorResult "NODE_NOT_CLAIMABLE" "Node $NodeIdText is '$($node.status)'$who. Claimable nodes right now: [$($claimable -join ', ')]. Pick one of those (delivery-bridge claim -RunId $RunId -NodeId <id> -Role <stage>)." 1
+        Write-ErrorResult "NODE_NOT_CLAIMABLE" "Node $NodeIdText is '$($node.status)'$who. Claimable nodes right now: [$($claimable -join ', ')]. Stop and verify the current dispatch." 1
     }
     $blockedBy = @()
     if ($leafStatus.json.data.dependencies -and $leafStatus.json.data.dependencies.blocked_by) {
@@ -6682,6 +6793,7 @@ function Invoke-ClaimWrites {
     # -OnBehalfOf 透传给 leaf：代跑不写会话绑定（planner-claim-guard）。
     param([string]$NodeIdText, [int]$TaskIdNum, [string]$Stage, [bool]$Parked, [bool]$FlowForce, [bool]$TreeLevel, $Bridge, [string]$OnBehalfOf)
     $treeArgs = @("-Command", "claim", "-RunId", $RunId, "-NodeId", $NodeIdText, "-Worker", $Stage)
+    if ($DispatchId) { $treeArgs += @("-DispatchId",$DispatchId) }
     if ($Parked) { $treeArgs += "-Steal" }
     if (-not [string]::IsNullOrWhiteSpace($OnBehalfOf)) { $treeArgs += @("-OnBehalfOf", $OnBehalfOf) }
     $r1 = Invoke-GoalTreeLeaf $treeArgs
@@ -6693,11 +6805,13 @@ function Invoke-ClaimWrites {
     if ($FlowForce) { $flowArgs += "-Force" }
     $r2 = Invoke-RddFlow $flowArgs
     if ($r2.exit -ne 0 -or $null -eq $r2.json -or -not $r2.json.success) {
-        Write-ErrorResult "BRIDGE_CLAIM_HALF_FAILED" "Tree side claimed, rdd-flow claim errored: $($r2.text). Disposition: run 'delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId $NodeIdText' to recycle the claim, or retry after fixing the flow-side error." 1
+        $null = Invoke-GoalTree @('-Command','reset','-RunId',$RunId,'-NodeId',$NodeIdText,'-Reason','compensate failed archive claim')
+        Write-ErrorResult "BRIDGE_CLAIM_HALF_FAILED" "Archive claim failed, rdd-flow claim errored: $($r2.text). Disposition: run 'delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId $NodeIdText' to recycle the claim, or retry after fixing the flow-side error." 1
     }
     if ($r2.json.data.claimed -ne $true) {
         $conf = $r2.json.data.conflict
-        Write-ErrorResult "BRIDGE_CLAIM_HALF_FAILED" "Tree side claimed but rdd-flow reports an existing $Stage claim on TaskId $TaskIdNum (at $($conf.claimedAt)). Disposition: run 'delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId $NodeIdText' to recycle this half-claim." 1
+        $null = Invoke-GoalTree @('-Command','reset','-RunId',$RunId,'-NodeId',$NodeIdText,'-Reason','compensate archive conflict')
+        Write-ErrorResult "BRIDGE_CLAIM_HALF_FAILED" "Archive claim conflict:  rdd-flow reports an existing $Stage claim on TaskId $TaskIdNum (at $($conf.claimedAt)). Disposition: run 'delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId $NodeIdText' to recycle this half-claim." 1
     }
     return @{ tree = $r1.json.data; flow = $r2.json.data }
 }
@@ -6791,10 +6905,14 @@ function New-ClaimResult {
         node_id     = $NodeIdText
         task_id     = $(if ($Target.tree_level) { $null } else { $Target.task_id })
         stage       = $Stage
+        mode        = 'TREE'
+        claim_id    = $Writes.tree.claim_id
+        report_options = @{request='extras.request';reject='extras.reject_to';blocked='extras.blocked'}
+        allowed_actions = @('status','report') + $(if ($Stage -in @('CTO','UX')) { @('add-design') } else { @() })
         tree_claim  = @{ node = $Writes.tree.node; report_next = $Writes.tree.report_next; dep_note = $Writes.tree.dep_note; callback_contract = $Writes.tree.callback_contract }
         flow_claim  = $(if ($null -ne $Writes.flow) { @{ claimed = $Writes.flow.claimed; currentWorker = $Writes.flow.currentWorker } } else { $null })
         task        = $(if ($null -ne $Writes.flow) { $Writes.flow.task } else { $null })
-        report_hint = "goal-tree bridge run: on completion report back to the Planner instead of start-role-ing a downstream role — goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Stage -CallbackFile <cb.json>. Artifact locations ride the callback: citations = change list (real paths; settle checks every ref exists), full_report = main deliverable doc pointer (design doc / implementation notes; expected in bridge runs), extras.verification = verification result (settle requires citations + verification non-empty). DEV quality gate (dev-quality-prescan-gate): when the change set touches PowerShell (.ps1), extras.quality_scan = the code-metrics credential (full form: tool/base/files/thresholds/threshold_source/violation_count/exit_code, violation_count must be 0 and every cited .ps1 inside files; skip form: skip+reason only when no PowerShell file changed) — the settle handoff gate mechanically rejects a DEV delivery without it"
+        report_hint = "goal-tree bridge run: on completion report back to the Planner instead of start-role-ing a downstream role — goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Stage -ClaimId $($Writes.tree.claim_id) -CallbackFile <cb.json>. Artifact locations ride the callback: citations = change list (real paths; settle checks every ref exists), full_report = main deliverable doc pointer (design doc / implementation notes; expected in bridge runs), extras.verification = verification result (settle requires citations + verification non-empty). DEV quality gate (dev-quality-prescan-gate): when the change set touches PowerShell (.ps1), extras.quality_scan = the code-metrics credential (full form: tool/base/files/thresholds/threshold_source/violation_count/exit_code, violation_count must be 0 and every cited .ps1 inside files; skip form: skip+reason only when no PowerShell file changed) — the settle handoff gate mechanically rejects a DEV delivery without it"
         auto_mode   = $(if ($null -ne (Get-AutoModeSection $Bridge)) {
             # authorization passthrough (planner-auto-mode): the claim is the
             # worker's mandatory first action, so it is the natural injection
@@ -6806,8 +6924,15 @@ function New-ClaimResult {
             }
         } else { $null })
     }
-    if ($Target.tree_level) { Add-ClaimTreeLevelContext $data $Target $Bridge }
+    if ($Target.tree_level) {
+        Add-ClaimTreeLevelContext $data $Target $Bridge
+        if ($Bridge.acceptance_retry.source -eq $NodeIdText) { $data['rework']=$Bridge.acceptance_retry }
+    }
     else {
+        $context = Get-ReworkContext $Bridge $Target.task_id
+        if ($context) { $data['rework']=$context }
+        $data['decisions'] = @(Get-RddTaskDecisions $Bridge.archive $Bridge.tasks["$($Target.task_id)"].requirement)
+        $data['allowed_actions'] += @('decisions')
         $data['start_context'] = "requirement: $($Bridge.archive_rel)/$($Bridge.tasks["$($Target.task_id)"].requirement) — full pointers in task.summary fields above; DEV note: PowerShell changes require extras.quality_scan (code-metrics credential) at report time — see rdd-dev/references/execution-rules.md"
     }
     return @{ success = $true; data = $data }
@@ -6895,7 +7020,7 @@ function Invoke-ReclaimRejectedDelivery {
             fallback     = $(if ($live.liveness -eq "alive") { "no_reuse" } else { $live.liveness })
             liveness     = $live
             auto_push    = @{ trigger = $push.trigger; pushed = @($push.pushed); failed = @($push.failed) }
-            next_step    = "failed delivery pruned (ledger keeps the audit); replacement node $newNodeId grafted" + $(if (@($push.pushed) -contains $newNodeId) { " and auto-pushed" } else { " — re-push via status touch or dispatch -NodeId $newNodeId" })
+            next_step    = "failed delivery pruned (ledger keeps the audit); replacement node $newNodeId grafted" + $(if (@($push.pushed) -contains $newNodeId) { " and auto-pushed" } else { " — re-push via tick or dispatch -NodeId $newNodeId" })
         }
     }
 }
@@ -6933,7 +7058,7 @@ function Invoke-RedoPointerPush {
     param([string]$RunDir, $Bridge, [string]$NodeIdText, [int]$TaskId, [string]$Stage, [string]$Worker, [string]$SessionId, [string]$FailureRefText, [switch]$TreeLevel)
     $qsHint = ""
     if ($Stage -eq "DEV") { $qsHint = "；DEV 交付另需 extras.quality_scan 质量扫描凭据（violation_count=0）" }
-    $appendix = "重做指令：节点 $NodeIdText 的交付未通过 settle 四查（rejected delivery）。失败清单：$FailureRefText。请在原会话内修复上述问题后重新出报：goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -CallbackFile <回调JSON>（citations=改动清单、extras.verification=验证结果$qsHint）。本节点已退回 claimed（原会话 in-place 重做，ledger 已留 redo 留痕）。"
+    $appendix = "重做指令：节点 $NodeIdText 的交付未通过 settle 四查（rejected delivery）。失败清单：$FailureRefText。请在原会话内修复上述问题后重新出报：goal-tree-leaf.cmd -Command report -RunId $RunId -Worker $Worker -ClaimId <本次重做的claim_id> -CallbackFile <回调JSON>（citations=改动清单、extras.verification=验证结果$qsHint）。本节点已退回 claimed（原会话 in-place 重做，ledger 已留 redo 留痕）。"
     $cand = @{ node = $NodeIdText; stage = $Stage; task_id = $TaskId; tree_level = ([bool]$TreeLevel) }
     $push = Invoke-StartRolePush -Cand $cand -RunDir $RunDir -Bridge $Bridge -TaskText (Get-NodeTaskText -RunId $RunId -NodeId $NodeIdText) -ExistingSessionId $SessionId -Appendix $appendix
     if (-not $push.ok) {
@@ -6974,17 +7099,17 @@ function Invoke-ReclaimInPlace {
     # whole lifetime; next_step names the manual delivery path
     $noPush = ((Test-PropPresent $Bridge 'no_push') -and $Bridge['no_push'] -eq $true)
     $push = $null
+    $rr = Invoke-GoalTree @("-Command", "redo", "-RunId", $RunId, "-NodeId", $NodeIdText, "-Worker", $worker, "-FailureRef", $failureRef, "-Trigger", "reclaim")
+    if ($rr.exit -ne 0 -or -not $rr.json.success) {
+        Write-ErrorResult "RECLAIM_REDO_FAILED" "goal-tree redo migration failed for node $NodeIdText (no pointer delivered into session $sessionId — the session's next report may bounce once; retry reclaim, redo is idempotent): $($rr.text)" 1
+    }
+    # plan recovery tail (long-task-planning): a redo is still a reclaim
+    # deviation — the audit trail keeps counting rework rounds
     if (-not $noPush) {
         $push = Invoke-RedoPointerPush -RunDir $RunDir -Bridge $Bridge -NodeIdText $NodeIdText -TaskId $TaskId -Stage $Stage -Worker $worker -SessionId $sessionId -FailureRef $failureRef -TreeLevel:$TreeLevel
         $Bridge = $push.bridge
     }
     # --- migration (prompt-first: the LAST write) ---
-    $rr = Invoke-GoalTree @("-Command", "redo", "-RunId", $RunId, "-NodeId", $NodeIdText, "-Worker", $worker, "-FailureRef", $failureRef, "-Trigger", "reclaim")
-    if ($rr.exit -ne 0 -or -not $rr.json.success) {
-        Write-ErrorResult "RECLAIM_REDO_FAILED" "goal-tree redo migration failed for node $NodeIdText (pointer may already be delivered into session $sessionId — the session's next report may bounce once; retry reclaim, redo is idempotent): $($rr.text)" 1
-    }
-    # plan recovery tail (long-task-planning): a redo is still a reclaim
-    # deviation — the audit trail keeps counting rework rounds
     Write-PlanRecoveryTail $RunDir $Bridge 'reclaim' $NodeIdText $TaskId "rejected delivery returned in place to the original session (redo; failure list recorded)"
     $nextStep = ""
     if ($noPush) {
@@ -7086,7 +7211,7 @@ function Invoke-ReclaimDeadClaim {
             steal_count = $r1.json.data.node.steal_count
             liveness   = $live
             auto_push  = @{ trigger = $push.trigger; pushed = @($push.pushed); failed = @($push.failed) }
-            next_step  = $(if (@($push.pushed) -contains $NodeIdText) { "fresh session auto-pushed for the parked node; its first action re-claims with -Role $Stage" } else { "node is parked as '$worker' — re-push it via status touch or dispatch -NodeId $NodeIdText (its first action re-claims with -Role $Stage)" })
+            next_step  = $(if (@($push.pushed) -contains $NodeIdText) { "fresh session auto-pushed for the parked node; its first action re-claims with -Role $Stage" } else { "node is parked as '$worker' — re-push it via tick or dispatch -NodeId $NodeIdText (its first action re-claims with -Role $Stage)" })
         }
     }
 }
@@ -7131,7 +7256,7 @@ function Invoke-ReclaimDesignReviewNode {
             mode       = "dead-claim (tree-level design review node)"
             steal_count = $r1.json.data.node.steal_count
             auto_push  = @{ trigger = $push.trigger; pushed = @($push.pushed); failed = @($push.failed) }
-            next_step  = $(if (@($push.pushed) -contains $NodeId) { "fresh AUDITOR session auto-pushed for the parked review node" } else { "review node parked as '$worker' — re-push via status touch or dispatch -NodeId $NodeId" })
+            next_step  = $(if (@($push.pushed) -contains $NodeId) { "fresh AUDITOR session auto-pushed for the parked review node" } else { "review node parked as '$worker' — re-push via tick or dispatch -NodeId $NodeId" })
         }
     }
 }
@@ -7147,6 +7272,9 @@ function Invoke-BridgeReclaim {
     $null = Enter-PlannerLease $runDir
 
     $mapping = Get-NodeTaskStage $bridge $NodeId
+    $source = Get-ReworkSource $bridge $NodeId
+    if ($source) { return Invoke-AcceptanceReclaim $runDir $bridge $source }
+    if ($RefEntry) { $null = Get-RddReworkDecision $bridge $mapping.task_id $RefEntry }
     if ($null -eq $mapping) {
         # tree-level design-review node (auditor-design-stage-review; 边界与异常:
         # 审查节点自身失败走既有 reclaim dead-claim 通道)——分支体见
@@ -7314,7 +7442,7 @@ function Resolve-RollbackReportedPlan {
         Write-ErrorResult "ROLLBACK_REQUIRES_UNQUALIFIED" "Node $NodeId is reported with QUALIFIED evidence — settle it instead (settle -RunId $RunId -NodeId $NodeId); rollback only rolls back unqualified deliveries." 1
     }
     if (([string]$Task.lifecycle) -ne "active") {
-        Write-ErrorResult "TASK_NOT_ACTIVE" "TaskId $($Task.id) lifecycle is '$($Task.lifecycle)'; rollback only covers ACTIVE bridged tasks — post-completion rework stays on the plain rdd-flow reopen semantics (out of scope)." 1
+        Write-ErrorResult "TASK_NOT_ACTIVE" "TaskId $($Task.id) lifecycle is '$($Task.lifecycle)'. For failed acceptance use rollback -NodeId <acceptance> -TaskId $($Task.id). For a mistaken completion preview recover." 1
     }
     return @{ problems = $problems }
 }
@@ -7358,6 +7486,7 @@ function Invoke-RollbackPrune {
     # RESET (pending, wake preserved) instead of pruned — the slot stays for the
     # route's return; the ledger carries the rollback signature.
     if (Test-WakeShapeBridge $Bridge) {
+        Save-RddState "$RunDir/state/wait-$NodeId.json" @{stage=$Ctx.stage;upstream=$Ctx.target_roles;reason=$auditReason}
         $ro = Invoke-WakeReopenSlot $RunId $NodeId $auditReason "rollback evidence problems: $(@($Ctx.problems) -join '; ')" "wake-rollback" $null
         if (-not $ro.ok) {
             Write-ErrorResult "ROLLBACK_PRUNE_FAILED" "wake reset of the failed delivery failed (nothing rolled back): $($ro.warning)" 1
@@ -7459,7 +7588,7 @@ function Invoke-RollbackFlowSide {
     # task back atomically (owners + phase whitelist rewrite + Sync-TaskClaims
     # drops the failed stage's worker residue); then the auto re-push reaches
     # the never-pushed rebuilt nodes. A set-route half-failure lands in
-    # pending_sync (set-route op + phase) which every status touch retries;
+    # pending_sync (set-route op + phase) which every tick retries;
     # the push is deferred until the repair succeeds (a worker pushed while
     # owners are stale would hit ROLE_NOT_OWNER on its very first claim).
     # Also warns when the task still carries LIVE nodes outside the rebuilt
@@ -7476,7 +7605,7 @@ function Invoke-RollbackFlowSide {
     $r3 = Invoke-RddFlow @("-Command", "set-route", "-TaskId", "$($Ctx.task_id)", "-To", $toJoined, "-Phase", [string]$Ctx.target_phase, "-Archive", $Bridge.archive, "-QualityScanFile", $scanFile)
     $routeFailed = ($r3.exit -ne 0 -or $null -eq $r3.json -or -not $r3.json.success)
     if ($routeFailed) {
-        $warnings += "flow set-route failed after prune/graft — recorded as pending_sync (every status touch retries the repair, then the catch-up push fires): $($r3.text)"
+        $warnings += "flow set-route failed after prune/graft — recorded as pending_sync (every tick retries the repair, then the catch-up push fires): $($r3.text)"
         $Bridge = Add-PendingSync $RunDir $Bridge $NodeId "set-route" $Ctx.stage $toJoined ($r3.text) -PhaseArg ([string]$Ctx.target_phase) -ScanEvidence $scanFile
     }
     else {
@@ -7539,16 +7668,16 @@ function New-RollbackNextStep {
     param($Flow, [string]$RebuiltNode, [string]$TargetJoined, [int]$DependentCount)
     $nextStep = ""
     if ($Flow.route_failed) {
-        $nextStep = "set-route recorded as pending_sync — run status -RunId $RunId (the touch retries the repair, then the catch-up push picks up node $RebuiltNode)"
+        $nextStep = "set-route recorded as pending_sync — run tick -RunId $RunId (the touch retries the repair, then the catch-up push picks up node $RebuiltNode)"
     }
     elseif (@($Flow.push.failed).Count -gt 0) {
-        $nextStep = "repair failed pushes: session-create class auto-retries via status; pointer class → dispatch -NodeId <id> manually"
+        $nextStep = "repair failed pushes: session-create class auto-retries via tick; pointer class → dispatch -NodeId <id> manually"
     }
     elseif (@($Flow.push.pushed) -contains $RebuiltNode) {
         $nextStep = "rebuilt [$TargetJoined] node $RebuiltNode auto-pushed — its worker session re-claims with -Role <role> and redoes the work against the redo context in node.task"
     }
     else {
-        $nextStep = "rebuilt node $RebuiltNode awaits push — status touch or dispatch -NodeId $RebuiltNode"
+        $nextStep = "rebuilt node $RebuiltNode awaits push — tick or dispatch -NodeId $RebuiltNode"
     }
     if ($DependentCount -gt 0) { $nextStep += "; dependents_warning lists $DependentCount direct dependent(s) to verify" }
     return $nextStep
@@ -7558,10 +7687,14 @@ function Invoke-BridgeRollback {
     $runDir = Get-BridgeRunDir $RunId
     $bridge = Require-Bridge $runDir
     if ([string]::IsNullOrWhiteSpace($NodeId)) { Write-ErrorResult "MISSING_NODE_ID" "-NodeId is required" 1 }
+    $source = Get-ReworkSource $bridge $NodeId
+    if ($source) { return Invoke-AcceptanceRollback $runDir $bridge $source }
+    if ($File -or $TaskId) { Write-ErrorResult 'REWORK_SOURCE_INVALID' 'Use the current failed acceptance node for targeted rollback.' 1 }
     if ([string]::IsNullOrWhiteSpace($Reason)) { Write-ErrorResult "MISSING_REASON" "-Reason is required (rollback audit trail)" 1 }
 
     $lease = Enter-PlannerLease $runDir
     $ctx = Get-RollbackContext $runDir $bridge
+    if ($RefEntry) { $null = Get-RddReworkDecision $bridge $ctx.task_id $RefEntry }
     if (-not $ctx.resume) { Invoke-RollbackPrune $runDir $ctx $lease.holder }
 
     $rebuild = Invoke-RollbackRebuild $runDir $bridge $ctx
@@ -7916,6 +8049,13 @@ function Test-RoleUxDeliverableGate {
     if ($attach.count -eq 0) { return $problems }
     $index = Test-UxGateFinalIndex -Archive ([string]$ctx.bridge.archive)
     $problems += @($index.problems)
+    # G6 排版决策门（#2）：挂在 G1「有附件」分支之后、G2 之后——附件声明面 +
+    # 归档账本双面核验；判据失败不阻断其余检查（G1/G2/G5 照常回报，一次给全清单）。
+    $layout = Test-UxGateLayoutDecision -Bridge $ctx.bridge -Task $ctx.task
+    $problems += @($layout.problems)
+    # 非拒收警示（LAYOUT_GATE_UNBOUND 等）只留在门返回结构里，由直调方（测试/诊断）
+    # 读取：settle 的拒收通道只承载问题串，不因警示多打字。
+    $script:UxGateLayoutWarnings = @($layout.warnings)
     if ($null -ne $index.index) {
         $problems += @(Test-UxDeliverableRuleGateSidecars -ArchiveRoot ([string]$ctx.bridge.archive) -FinalIndex $index.index)
     }
@@ -7962,6 +8102,266 @@ function Test-UxGateAttachmentSections {
         }
     }
     return @{ problems = $problems; count = $count }
+}
+
+# === G6: layout-decision gate (整页/结构级排版决策门 #2) ===
+# 需求：整页/结构级改动必须取得用户显式排版决策（多方案选一或单方案确认）后才可
+# 产出 final.html / final-index.json / 设计附件；决策留痕在归档级 decisions.jsonl，
+# 交付完备门 settle 时读「附件声明 + 账本条目」双面核验，缺任一即拒（方案 A）。
+# 全部为格式级、零 LLM；空产物静默通过语义不变（无 -ux.md 附件不执行）。
+# 触发范围（排版决策门；与 #1「布局优先」信号集单一口径，不得收窄或另立分类）：新增页面 / 整页改版 / 页面骨架或区块划分变化 / 跨区块重排（含响应式断点级排布变化）；纯组件内部样式/间距/尺寸微调豁免（组件级声明固定短语「无排版结构变化」）；判定证据见归档 decisions.jsonl。
+
+function Get-UxGateLayoutRequirementId {
+    # 附件文件名 -> 需求标识（去 '-ux.md'）：settings-revamp-ux.md -> settings-revamp
+    param([string]$Path)
+    $name = [string]$Path
+    $name = ($name -replace '\\', '/')
+    if ([string]::IsNullOrWhiteSpace($name)) { return '' }
+    $name = ($name -split '/')[-1]
+    if ($name -match '(?i)^(.*)-ux\.md$') { return $Matches[1] }
+    if ($name -match '(?i)^(.*)\.md$') { return $Matches[1] }
+    return $name
+}
+
+function Get-UxGateLayoutDeclaration {
+    # 附件声明面：正文恰一条 bullet「- 触发判定：结构级（...）」/「- 触发判定：组件级（...）」。
+    # 返回 { section; count; scope; label; line; exemption; declarations }。
+    param([string]$Text)
+    $res = @{ section = $false; count = 0; scope = ''; label = ''; line = ''; exemption = $false; declarations = @() }
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $res }
+    $res.section = ($Text -match '(?m)^\s*##\s*触发判定')
+    $decls = @()
+    foreach ($m in [regex]::Matches($Text, '(?m)^\s*[-*]\s*触发判定\s*[：:]\s*(结构级|组件级)[^\r\n]*')) {
+        $label = [string]$m.Groups[1].Value
+        $line = $m.Value.Trim()
+        $decls += @{
+            scope     = $(if ($label -eq '结构级') { 'structural' } else { 'component' })
+            label     = $label
+            line      = $line
+            exemption = ($line -match '无排版结构变化')
+        }
+    }
+    $res.declarations = @($decls)
+    $res.count = @($decls).Count
+    if ($res.count -ge 1) {
+        $res.scope = [string]$decls[0].scope
+        $res.label = [string]$decls[0].label
+        $res.line = [string]$decls[0].line
+        $res.exemption = [bool]$decls[0].exemption
+    }
+    return $res
+}
+
+function Get-UxGateLatestLayoutItem {
+    # 最新有效条目：at 最大者（同 at 时按 entry_id 序号最大），否则追加序在后者胜
+    param($Items)
+    $best = $null
+    foreach ($i in @($Items)) {
+        if ($null -eq $i) { continue }
+        if ($null -eq $best) { $best = $i; continue }
+        if ([datetimeoffset]$i.at -gt [datetimeoffset]$best.at) { $best = $i; continue }
+        if ([datetimeoffset]$i.at -eq [datetimeoffset]$best.at) {
+            $a = 0
+            $b = 0
+            try { $a = [int]([string]$i.id -replace '[^0-9]', '') } catch { $a = 0 }
+            try { $b = [int]([string]$best.id -replace '[^0-9]', '') } catch { $b = 0 }
+            if ($a -ge $b) { $best = $i }
+        }
+    }
+    return $best
+}
+
+function Get-UxGateLayoutEntryItem {
+    # 单条账本条目分类（形状容忍的识别口径）：返回
+    #   $null                         不可识别 / 代理决策（decider≠user）/ 其它需求 / scope 不可解析
+    #   @{ side; item; warning }      side = 'trigger' | 'decision'
+    param($Entry, [hashtable]$Refs, [string]$Requirement)
+    $id = [string](Get-GateField $Entry 'entry_id')
+    if (-not [string]::IsNullOrWhiteSpace($id) -and $Refs.ContainsKey($id)) { return $null }   # 已被 overturn 推翻
+    $kind = ([string](Get-GateField $Entry 'kind')).Trim().ToLowerInvariant()
+    $class = ([string](Get-GateField $Entry 'decision_class')).Trim().ToLowerInvariant()
+    $dflag = Get-GateField $Entry 'layout_decision'
+    $tflag = Get-GateField $Entry 'layout_trigger'
+    $isTrigger = ($kind -eq 'layout_trigger') -or ($class -eq 'layout-trigger') -or ($tflag -eq $true) -or ([string]$tflag -eq 'true')
+    $isDecision = ($kind -eq 'layout_decision') -or ($class -eq 'layout-decision') -or ($dflag -eq $true) -or ([string]$dflag -eq 'true')
+    if (-not ($isTrigger -or $isDecision)) { return $null }   # 普通 checkpoint（含 PM D1 覆盖范围）不计
+    if (([string](Get-GateField $Entry 'decider')).Trim().ToLowerInvariant() -ne 'user') { return $null }   # UX / auto/... 代理决策不计
+    $warning = $null
+    $entryReq = (Convert-LayoutRequirementId ([string](Get-GateField $Entry 'requirement'))).ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($entryReq)) {
+        $warning = "LAYOUT_GATE_UNBOUND: decisions.jsonl 条目 $id 缺 requirement 字段——按「本归档同任务」计入（新条目请带 -RequirementId <需求标识>）"
+    }
+    elseif ($Requirement -and $entryReq -ne $Requirement) { return $null }   # 同归档多需求并存时隔离
+    $scope = ([string](Get-GateField $Entry 'scope')).Trim().ToLowerInvariant()
+    if ($isTrigger -and $scope -ne 'structural' -and $scope -ne 'component') { return $null }
+    if ($isDecision -and $scope -ne 'structural') { return $null }
+    $atText = [string](Get-GateField $Entry 'at')
+    $atVal = [datetimeoffset]::MinValue
+    try {
+        if (-not [string]::IsNullOrWhiteSpace($atText)) { $atVal = [datetimeoffset]::Parse($atText, [System.Globalization.CultureInfo]::InvariantCulture) }
+    } catch { $atVal = [datetimeoffset]::MinValue }
+    $item = @{ id = $id; at = $atVal; at_text = $atText; scope = $scope; decision = [string](Get-GateField $Entry 'decision') }
+    return @{ side = $(if ($isTrigger) { 'trigger' } else { 'decision' }); item = $item; warning = $warning }
+}
+
+function Get-UxGateLayoutLedger {
+    # 账本读侧（只读；门不加锁、不写账本）：识别排版决策门的两种显式 machine 标记
+    # （kind=layout_trigger / layout_decision，或 decision_class='layout-decision' /
+    # layout_decision=true 的既有夹具形态），要求 decider=user，排除被任一
+    # kind=overturn 经 ref_entry 指向的条目；普通 kind=checkpoint（含 PM 的 D1
+    # 「排版决策门的覆盖范围」）一律不计。
+    # requirement 缺失/为空 -> 按「本归档同任务」计入 + 记 LAYOUT_GATE_UNBOUND 警示
+    # （不拒收：历史条目与夹具缺该字段不得被误判为「无决策」）。
+    # scope 缺失/不可解析的条目按「不计入该侧」处理（不阻断其它合规条目）。
+    param([string]$Archive, [string]$RequirementId)
+    $ledger = Get-ArchiveDecisionsPath $Archive
+    $entries = @(Read-DecisionEntries $ledger)
+    $refs = Get-ReferencedEntryIds $entries
+    $req = (Convert-LayoutRequirementId $RequirementId).ToLowerInvariant()
+    $warnings = @()
+    $triggers = @()
+    $decisions = @()
+    foreach ($e in $entries) {
+        $hit = Get-UxGateLayoutEntryItem -Entry $e -Refs $refs -Requirement $req
+        if ($null -eq $hit) { continue }
+        if (-not [string]::IsNullOrWhiteSpace([string]$hit.warning)) { $warnings += [string]$hit.warning }
+        if ($hit.side -eq 'trigger') { $triggers += $hit.item } else { $decisions += $hit.item }
+    }
+    return @{
+        exists          = (Test-Path -LiteralPath $ledger -PathType Leaf)
+        ledger          = $ledger
+        triggers        = @($triggers)
+        decisions       = @($decisions)
+        latest_trigger  = (Get-UxGateLatestLayoutItem -Items $triggers)
+        latest_decision = (Get-UxGateLatestLayoutItem -Items $decisions)
+        warnings        = @($warnings)
+    }
+}
+
+function Test-UxGateLayoutTiming {
+    # L4：定稿产物 mtime 早于最新有效 layout_decision.at 超过 60 秒容差 -> 拒。
+    # 覆盖边界：① final-index.json 的每条 mockups[].file；② 归档内
+    # design/mockups/final.html（在盘即纳入，防「产物已出但索引漏登」）。
+    # 不纳入附件本身（附件在决策后补写、允许收尾后修订，mtime 不可靠）。
+    # 索引缺失/不可解析时静默（该情形由 G2 拒收，不重复计）。
+    param([string]$Archive, $Decision, [string]$AttachRel)
+    $problems = @()
+    if ($null -eq $Decision) { return @() }
+    $decisionAt = [datetimeoffset]$Decision.at
+    if ($decisionAt -eq [datetimeoffset]::MinValue) { return @() }
+    $rels = @()
+    $fi = $null
+    $fiPath = Join-Path (Join-Path $Archive 'design/mockups') 'final-index.json'
+    if (Test-Path -LiteralPath $fiPath -PathType Leaf) {
+        try { $fi = [System.IO.File]::ReadAllText($fiPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { $fi = $null }
+    }
+    # 索引缺失/不可解析 -> L4 静默（该情形由 G2 拒收，不重复计）
+    if ($null -eq $fi) { return @() }
+    foreach ($m in @(Convert-ToSafeArray (Get-GateField $fi 'mockups'))) {
+        $f = [string](Get-GateField $m 'file')
+        if (-not [string]::IsNullOrWhiteSpace($f)) { $rels += ($f -replace '\\', '/') }
+    }
+    $finalAbs = Join-Path (Join-Path $Archive 'design/mockups') 'final.html'
+    if (Test-Path -LiteralPath $finalAbs -PathType Leaf) { $rels += 'design/mockups/final.html' }
+    $seen = @{}
+    foreach ($r in @($rels)) {
+        $key = ([string]$r).ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($key) -or $seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $abs = Join-Path $Archive ([string]$r -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) { continue }
+        $mt = $null
+        try { $mt = (Get-Item -LiteralPath $abs).LastWriteTimeUtc } catch { continue }
+        $deltaSec = ($mt - $decisionAt.UtcDateTime).TotalSeconds
+        if ($deltaSec -lt -60) {
+            $problems += "layout_gate: $AttachRel 的定稿产物 $r（mtime $($mt.ToString('yyyy-MM-ddTHH:mm:ssZ'))）早于用户排版决策 $($Decision.id)（$($Decision.at_text)）超过 60 秒——门序要求「决策之后才生成定稿产物」：另存定稿产物后重报（容差内视为抖动）"
+        }
+    }
+    return @($problems)
+}
+
+function Get-UxGateLayoutAttachmentProblems {
+    # 单个 -ux.md 附件的 L0–L4 判据（问题串统一前缀 layout_gate:）。有效 scope 的
+    # 唯一权威 = 附件声明；账本只做矛盾校验（L1）与证据判定（L0②/L2/L4）。
+    # 返回 @{ problems; warnings }——warnings 不拒收（LAYOUT_GATE_UNBOUND 等）。
+    param([string]$Archive, [string]$Rel, [string]$Content)
+    $problems = @()
+    $warnings = @()
+    $req = Get-UxGateLayoutRequirementId $Rel
+    $decl = Get-UxGateLayoutDeclaration -Text $Content
+    $led = Get-UxGateLayoutLedger -Archive $Archive -RequirementId $req
+    $warnings += @($led.warnings)
+    $prefix = "layout_gate: $Rel"
+    # ---- L0① 声明面缺失（账本纵有 layout_trigger 也不放行） ----
+    if ($decl.count -eq 0) {
+        $problems += "$prefix 缺「触发判定」声明行——附件补「## 触发判定（排版决策门）」段 + 恰一条「- 触发判定：结构级（…）」或「- 触发判定：组件级（无排版结构变化）」（模板见 rdd-ux/references/spec-template.md §触发判定）；声明面是用户可见的解读产物，账本条目不能替代它"
+        return @{ problems = @($problems); warnings = @($warnings) }
+    }
+    if ($decl.count -gt 1) {
+        $problems += "$prefix 出现 $($decl.count) 条「触发判定」声明——全文只允许一条（多声明即拒，避免两处各说各话），合并为单条后重报"
+        return @{ problems = @($problems); warnings = @($warnings) }
+    }
+    $scope = [string]$decl.scope
+    # ---- L0② 账本缺该需求的可识别 layout_trigger ----
+    if ($null -eq $led.latest_trigger) {
+        $scopeArg = $(if ($scope -eq 'component') { 'component' } else { 'structural' })
+        $decArg = $(if ($scope -eq 'component') { '组件级：无排版结构变化' } else { '结构级：<新增页面/整页改版/页面骨架或区块划分变化/跨区块重排>' })
+        $problems += "$prefix 有触发判定声明，但归档 decisions.jsonl 缺该需求（$req）的可识别 layout_trigger 条目（排版决策门触发判定）——判定须经用户确认后当轮入账：delivery-bridge.cmd -Command decide -Kind layout_trigger -Archive <归档> -File <判定.json>（requirementId=$req，layoutScope=$scopeArg，decision=$decArg）"
+    }
+    else {
+        # ---- L1 声明 / 账本矛盾 ----
+        $tScope = [string]$led.latest_trigger.scope
+        if ($tScope -ne $scope) {
+            $problems += "$prefix 声明 scope=$scope 与账本最新 layout_trigger（$($led.latest_trigger.id)，scope=$tScope）不一致——不得事后自行降级/改判：按用户确认的判定修正附件声明，或补一条新的 layout_trigger（最新条目即现行有效；推翻旧条目用 decide -Kind overturn -RefEntry $($led.latest_trigger.id)）"
+        }
+    }
+    if ($scope -eq 'structural') {
+        # ---- L2 结构级缺用户排版决策 / L4 定稿产物早于决策 ----
+        if ($null -eq $led.latest_decision) {
+            $problems += "$prefix 是结构级改动，但账本缺该需求（$req）的可识别 layout_decision（decider=user）——出布局方案（多方案选一或单方案确认）取得用户显式决策后当轮入账：delivery-bridge.cmd -Command decide -Kind layout_decision -Archive <归档> -File <排版决策.json>（requirementId=$req，decision 填用户结论，options 用字符串数组）"
+        }
+        else {
+            $problems += @(Test-UxGateLayoutTiming -Archive $Archive -Decision $led.latest_decision -AttachRel $Rel)
+        }
+    }
+    else {
+        # ---- L3 组件级声明不合规 ----
+        if (-not $decl.exemption) {
+            $problems += "$prefix 声明为组件级但未含固定短语「无排版结构变化」——附件声明改为「- 触发判定：组件级（无排版结构变化）」（纯组件微调的豁免口径）；确有结构变化则按结构级走门"
+        }
+        if ($null -ne $led.latest_trigger -and $null -ne $led.latest_decision) {
+            if ([datetimeoffset]$led.latest_decision.at -gt [datetimeoffset]$led.latest_trigger.at) {
+                $problems += "$prefix 声明为组件级，但账本存在晚于触发判定（$($led.latest_trigger.id)）的排版决策 $($led.latest_decision.id)（$($led.latest_decision.at_text)）——声明与实际不符：按结构级声明并走门，或推翻该决策条目（decide -Kind overturn -RefEntry $($led.latest_decision.id)）"
+            }
+        }
+    }
+    return @{ problems = @($problems); warnings = @($warnings) }
+}
+
+function Test-UxGateLayoutDecision {
+    # G6（settle 时点、格式级、零 LLM）：仅在确有 -ux.md 附件时执行（空产物静默通过
+    # 语义不变）。五条判据拼进同一问题清单（前缀 layout_gate:），不阻断其余检查：
+    #   L0 声明面缺失（两种缺法都拒，声明不可由账本替代）
+    #   L1 声明/账本矛盾（事后自行降级的机械检出点）
+    #   L2 结构级缺用户排版决策（有效 scope 的唯一权威 = 附件声明）
+    #   L3 组件级声明不合规（缺「无排版结构变化」/ 声明组件级却做了排版决策）
+    #   L4 定稿产物早于决策（60 秒容差）
+    # 返回 { problems; warnings }——warnings 不拒收（LAYOUT_GATE_UNBOUND 等）。
+    param($Bridge, $Task)
+    $problems = @()
+    $warnings = @()
+    $arch = [string]$Bridge.archive
+    foreach ($d in @(Convert-ToSafeArray $Task.designDocs)) {
+        $np = Convert-DesignDocRelPath $Bridge ([string]$d.path)
+        if ([string]::IsNullOrWhiteSpace($np.rel) -or -not $np.abs) { continue }
+        if (-not (([string]$np.rel).ToLower().EndsWith('-ux.md'))) { continue }
+        $content = ''
+        try { $content = [System.IO.File]::ReadAllText($np.abs, [System.Text.Encoding]::UTF8) } catch { continue }
+        $r = Get-UxGateLayoutAttachmentProblems -Archive $arch -Rel ([string]$np.rel) -Content $content
+        $problems += @($r.problems)
+        $warnings += @($r.warnings)
+    }
+    return @{ problems = @($problems); warnings = @($warnings) }
 }
 
 function Test-UxGateFinalIndex {
@@ -8068,6 +8468,12 @@ function Test-UxDeliverableRuleGateSidecars {
 
 $script:RoleHandoffValidators["UX"] = ${function:Test-RoleUxDeliverableGate}
 
+function Test-RoleQaEvidence($GatePayload) {
+    if ($GatePayload.stage -ne 'QA' -or $GatePayload.verdict -ne 'done') { return }
+    Get-RddQaEvidenceProblem $repoRoot $GatePayload.dir $GatePayload.node_id $GatePayload.claim_id $GatePayload.verification
+}
+$script:RoleHandoffValidators["QA"] = ${function:Test-RoleQaEvidence}
+
 function Write-QualityScanTempFile {
     # Materialize the accepted callback's quality_scan credential as a temp
     # JSON file for flow-tail set-route calls (dev-quality-prescan-gate): the
@@ -8154,7 +8560,11 @@ function Test-SettleEvidence {
             if ((Test-PropPresent $cb.callback 'extras') -and $null -ne $cb.callback.extras -and (Test-PropPresent $cb.callback.extras 'quality_scan')) {
                 $qs = $cb.callback.extras.quality_scan
             }
-            $problems += @(Invoke-RoleHandoffGate -Roles $gateRoles -GatePayload @{ scenario = 'bridge'; run_id = $RunId; node_id = $NodeId; quality_scan = $qs; citations = $cits })
+            $problems += @(Invoke-RoleHandoffGate -Roles $gateRoles -GatePayload @{
+                scenario = 'bridge'; run_id = $RunId; node_id = $NodeId; quality_scan = $qs; citations = $cits
+                dir = $RunDir; stage = $Node.role; verdict = $Node.last_verdict
+                claim_id = $cb.claim_id; verification = $verif
+            })
         }
     }
     return $problems
@@ -8345,7 +8755,10 @@ function Test-SettleDelivery {
     if ($problems.Count -gt 0) {
         $disp = "Disposition: reclaim the node (delivery-bridge -Command reclaim -RunId $RunId -NodeId $NodeIdText), have the worker fix the delivery, then report again; or re-dispatch."
         if ($TreeLevel) {
-            $disp = "Disposition: tree-level node (no task.json flow) — recycling it is out of this round's scope (overall-delivery boundary); ask the Planner for intervention (the run cannot conclude until a qualified delivery settles)."
+            $disp = "Disposition: tree-level node. Ask the Planner to review its evidence."
+            if (Get-ReworkSource $Bridge $NodeIdText) {
+                $disp = "Disposition: tree-level acceptance. Planner: reclaim -NodeId $NodeIdText for a fresh report, or rollback -NodeId $NodeIdText -File <targets.json> for failed acceptance."
+            }
         }
         Write-ErrorResult "SETTLE_EVIDENCE_REJECTED" "Unqualified delivery — nothing transitioned. $disp Problems: $($problems -join '; ')" 1
     }
@@ -8458,7 +8871,7 @@ function New-SettleResult {
             stakeholder_notes = @($Notes)
             stakeholder_passive = @($Passive)
             warnings        = $Warnings
-            next_step       = $(if (@($Push.failed).Count -gt 0) { "repair failed pushes: session-create class auto-retries via status; pointer class → dispatch -NodeId <id> manually" } elseif ([string]$Tail.taskLifecycle -eq "completed") { "task $($Target.task_id) reached terminal state" } else { "unlocked nodes pushed automatically (see auto_push); failures retry via status touch" })
+            next_step       = $(if (@($Push.failed).Count -gt 0) { "repair failed pushes: session-create class auto-retries via tick; pointer class → dispatch -NodeId <id> manually" } elseif ([string]$Tail.taskLifecycle -eq "completed") { "task $($Target.task_id) reached terminal state" } else { "unlocked nodes pushed automatically (see auto_push); failures retry via tick" })
         }
     }
 }
@@ -8583,6 +8996,10 @@ function Invoke-BridgeSettle {
     }
     elseif ($target.tree_level) {
         $tail = Invoke-SettleTreeOnly $runDir $NodeId
+        if ($bridge.acceptance_retry.source -eq $NodeId) {
+            $bridge.Remove('acceptance_retry')
+            Write-BridgeFile $runDir $bridge
+        }
     }
     else {
         $flowReady = Test-SettleFlowReady -Bridge $bridge -Target $target
@@ -8820,6 +9237,7 @@ function Get-NodeTaskText {
 function Invoke-GraftNextStage {
     param([string]$RunDir, $Bridge, $Task, [string]$ParentNodeId, [string]$NextStage, $RedoContext)
     $taskId = [int]$Task.id
+    if (!$RedoContext) { $RedoContext = Get-ReworkContext $Bridge $taskId }
     # --- wake-model branch (goal-tree-wake-model §4.1): the slot for (task, role)
     #     is UNIQUE and permanent. A mapped slot in ANY state is woken in place
     #     (done/claimed -> reset; reported -> redo) instead of grafted — this is
@@ -8833,9 +9251,14 @@ function Invoke-GraftNextStage {
             $existing = [string]$Bridge.tasks["$taskId"]['stages'][$NextStage]
         }
         if ($null -ne $existing) {
+            $waiting = Test-RddWaiting $RunDir $existing
             $wt = Get-WakeReopenTexts $RedoContext $NextStage
             $ro = Invoke-WakeReopenSlot ([string]$Bridge.run_id) $existing $wt.reason $wt.failure $wt.trigger $wt.duty
             if (-not $ro.ok) { return @{ success = $false; error = "WAKE_REOPEN_FAILED: task #$taskId $NextStage slot $existing — $($ro.warning)" } }
+            if ($waiting) {
+                $Bridge = Set-NodeRepushFlag $RunDir $Bridge $existing
+                [IO.File]::Delete("$RunDir/state/wait-$existing.json")
+            }
             if ($null -ne $RedoContext) { $Bridge = Set-WakeRedoAppendix $RunDir $Bridge $existing (New-WakeRedoAppendix $RedoContext) } # wake-reopen-context-delivery: failure list rides the next pointer
             elseif (-not ([string]$ro.mode).StartsWith('live(')) {
                 # rearm-repush (fix a)：重臂给槽位开启了新一轮工作，但推送台账仍持有
@@ -8915,6 +9338,7 @@ function Get-LiveStageNode {
     # the whitelist overwrite). Pending peers worked by accident: the bare-id
     # string buckets synthesize a status field. Use Get-NodeViewState (the
     # shape-normalized resolver this bug motivated) for every bucket shape.
+    if (Test-RddWaiting (Get-BridgeRunDir $RunId) $existing) { return $null }
     $view = Get-NodeViewState (Get-TreeStatusView $RunId) $existing
     $status = if ($view) { [string]$view.status } else { "missing" }
     if ($status -in @("pending", "claimed", "reported")) { return $existing }
@@ -9166,11 +9590,15 @@ function Get-FlaggedDeliveries {
         if ($rs.exit -ne 0 -or $null -eq $rs.json -or -not $rs.json.success -or $null -eq $rs.json.data.node) { continue }
         $probs = @(Test-SettleEvidence -RunDir $RunDir -Node $rs.json.data.node -NodeId $rid -Bridge $Bridge -PreloadedTasks $FlowTasks)
         if ($probs.Count -gt 0) {
+            $rollback = "delivery-bridge.cmd -Command rollback -RunId $RunId -NodeId $rid"
+            if (Get-ReworkSource $Bridge $rid) {
+                $rollback=if ($rs.json.data.node.last_verdict -eq 'failed') { "$rollback -File <targets.json>" }
+            } else { $rollback+=" -To <roles> -Phase <REQ|DESIGN|IMPL|VERIFY> -Reason <why>" }
             $flagged += @{
                 node        = $rid
                 problems    = $probs
                 same_stage  = "delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId $rid"
-                cross_stage = "delivery-bridge.cmd -Command rollback -RunId $RunId -NodeId $rid -To <roles> -Phase <REQ|DESIGN|IMPL|VERIFY> -Reason <why>"
+                cross_stage = $rollback
             }
         }
     }
@@ -9183,7 +9611,8 @@ function Get-BridgeOverview {
 
     $treeData = Get-TreeStatusView $RunId
     $flow = Read-ArchiveTasks $Bridge.archive
-    $repair = Repair-PendingSync $RunDir $Bridge
+    $repair = if ($Command -eq 'tick' -and !(Test-Path "$RunDir/state/recover.json")) { Repair-PendingSync $RunDir $Bridge }
+    else { @{bridge=$Bridge;repaired=@();remaining=@(Convert-ToSafeArray $Bridge.pending_sync)} }
     $bridge = $repair.bridge
 
     $taskRows = Get-BridgeTaskRows -Bridge $Bridge -FlowTasks $flow.tasks -TreeData $treeData
@@ -9221,7 +9650,7 @@ function Get-BridgeOverview {
 }
 
 function Invoke-StatusTouch {
-    # status touch catch-up push (goal-tree-goal-root trigger point 4) + the
+    # tick catch-up push (goal-tree-goal-root trigger point 4) + the
     # long-task-planning patrol (delay/scope deviation detection): best-effort
     # and lease-aware — another live planner's lease owns pushing and writing.
     param([string]$RunDir, $Bridge, [string]$TreeState)
@@ -9393,11 +9822,11 @@ function New-StatusWarnings {
     if ($View.dead_claims.dead.Count -gt 0) { $warnings += "DEAD claim(s) (probe-confirmed): $(@($View.dead_claims.dead | ForEach-Object { $_.node }) -join ', ') — 已证实死会话，reclaim 回收并重推" }
     if ($View.dead_claims.flow.Count -gt 0) { $warnings += "stale flow claim(s) (no session sidecar — liveness unknown): $(@($View.dead_claims.flow | ForEach-Object { "task#$($_.task_id):$($_.role)" }) -join ', ')" }
     if (@($View.flagged_deliveries).Count -gt 0) {
-        $warnings += "unqualified reported delivery(ies): $(@($View.flagged_deliveries | ForEach-Object { $_.node }) -join ', ') — adjudicate: reclaim -NodeId <id> (redo the same stage) or rollback -NodeId <id> -Reason <why> (send the task one stage back)"
+        $warnings += "unqualified reported delivery(ies): $(@($View.flagged_deliveries | ForEach-Object { $_.node }) -join ', '). See flagged_deliveries for each node's available recovery commands."
     }
     $failedPushes = @($PushRows | Where-Object { $_.retry_class })
     if ($failedPushes.Count -gt 0) {
-        $warnings += "push failures: $(@($failedPushes | ForEach-Object { "$($_.node)($($_.retry_class))" }) -join ', ') — session-create class auto-retries on every status touch; pointer class needs manual dispatch"
+        $warnings += "push failures: $(@($failedPushes | ForEach-Object { "$($_.node)($($_.retry_class))" }) -join ', ') — session-create class auto-retries on every tick; pointer class needs manual dispatch"
     }
     if ($null -ne $AutoModeBlock -and @($AutoModeBlock.open_escalations).Count -gt 0) {
         $warnings += "open escalation(s): $(@($AutoModeBlock.open_escalations | ForEach-Object { "$($_.entry_id)@$($_.node)/$($_.checkpoint)$(if ($_.historical) { ' (historical: node pruned)' })" }) -join ', ') — present them to the user; verdict lands via decide -Kind resolution"
@@ -9455,7 +9884,8 @@ function Invoke-BridgeStatus {
     $view = Get-BridgeOverview $runDir $bridge
     $bridge = $view.bridge
 
-    $touchRes = Invoke-StatusTouch $runDir $bridge ([string]$view.tree.state)
+    $touchRes = if ($Command -eq 'tick' -and !(Test-Path "$runDir/state/recover.json")) { Invoke-StatusTouch $runDir $bridge ([string]$view.tree.state) }
+    else { @{bridge=$bridge;touch=@{note='read only; use tick to advance'}} }
     $bridge = $touchRes.bridge
 
     $pushRows = New-StatusPushRows $bridge
@@ -9498,7 +9928,13 @@ function Invoke-BridgeStatus {
     }
     $nextStep = $null
     if (@($view.flagged_deliveries).Count -gt 0) {
-        $nextStep = "adjudicate unqualified delivery(ies) [$(@($view.flagged_deliveries | ForEach-Object { $_.node }) -join ', ')]: rollback -NodeId <id> -Reason <why> (one stage back) or reclaim -NodeId <id> (same-stage redo)"
+        $nextStep = "Review rejected deliveries [$(@($view.flagged_deliveries | ForEach-Object { $_.node }) -join ', ')]. Reclaim for a fresh report. For failed acceptance use rollback -NodeId <acceptance> -File <targets.json>. For mapped work use rollback -NodeId <id> -To <roles> -Phase <phase> -Reason <why>."
+    }
+    elseif ($acc.conclusion -eq '不通过') {
+        $nextStep = "Review the failed criteria and run rollback -NodeId $($acc.accept_node) -File <targets.json>."
+    }
+    elseif ($bridge.acceptance_rework -and ($bridge.acceptance_rework.state -eq 'prepared' -or $bridge.acceptance_rework.targets.state -contains 'starting')) {
+        $nextStep = "Resume interrupted acceptance rework with tick -RunId $RunId."
     }
     elseif ($view.terminalCount -eq $view.flow_taskCount -and $view.flow_taskCount -gt 0 -and $accOpen) {
         $nextStep = "all tasks terminal BUT 验收链未收口（acceptance=$([string]$acc['status'])：[集成/联调]→[整体验收]）——链随触发点自愈推进；若停驻查 acceptance.last_error / auto_push_touch.note（lease 占用或 graft 失败）。直接 conclude 会撞 ACCEPTANCE_PENDING 硬门，勿用。"
@@ -9507,7 +9943,7 @@ function Invoke-BridgeStatus {
         $nextStep = "all tasks terminal — 结案需用户签字：先 delivery-bridge.cmd -Command signoff -RunId $RunId -Action prepare（取摘要+短码呈用户），用户给原话后 -Action sign -UserVerdict ""<用户原话>"" -Nonce <短码>，再 delivery-bridge.cmd -Command conclude -RunId $RunId -Summary <...>"
     }
     else {
-        $nextStep = "settle reported nodes; pushes are automatic (initial/unlock/reclaim/rollback + status touch); claimable now: [$($view.claimable -join ', ')]"
+        $nextStep = "settle reported nodes; pushes are automatic (initial/unlock/reclaim/rollback + tick); claimable now: [$($view.claimable -join ', ')]"
     }
 
     # conclude-signoff visibility (conclude-signoff): is a user signature in
@@ -9555,6 +9991,12 @@ function Invoke-BridgeStatus {
             sessions       = $sessionRows
             pushes         = $pushRows
             auto_push_touch = $touchRes.touch
+            mode           = 'TREE'
+            auto_advance   = [bool]$bridge.auto_advance
+            waiting        = @($view.tree.waiting | Where-Object { $_ })
+            direct         = @($view.tree.direct | Where-Object { $_ })
+            recovery       = Read-RddState "$runDir/state/recover.json"
+            acceptance_rework = $bridge.acceptance_rework
             auto_mode      = $autoModeBlock
             plan           = $planView
             acceptance     = $accView
@@ -9574,13 +10016,13 @@ function Invoke-BridgeStatus {
 function New-PlanResumeSteps {
     # plan steps for a resuming planner (long-task-planning): acceptance points
     # awaiting their settle + explicitly surfaced stage gates + the replan exit.
-    param($Bridge)
+    param($Bridge,$Rejected)
     $steps = @()
     $p = Get-PlanSection $Bridge
     if ($null -eq $p) { return $steps }
     foreach ($st in @($p['stages'])) {
         $ap = $st['acceptance_point']
-        if (([string]$ap['status']) -eq 'grafted') {
+        if (([string]$ap['status']) -eq 'grafted' -and $ap.node -notin $Rejected) {
             $steps += "Stage $($st['id']) acceptance node $($ap['node']) awaiting settle — run 'delivery-bridge.cmd -Command settle -RunId $RunId -NodeId $($ap['node'])' (阶段集成验收点真实执行); downstream stage gates stay closed until it passes."
         }
         # auditor-design-stage-review: 审查节点待 settle 续跑步骤（无段零增）
@@ -9614,10 +10056,12 @@ function New-ResumeSteps {
     $steps += "Round $($View.tree.round.open) is open since $($View.tree.round.open_started_at) — the bridge keeps one round open for the whole delivery; conclude closes it."
     foreach ($n in @(Convert-ToSafeArray $View.tree.nodes.reported)) {
         $id = if ($n -is [string]) { $n } else { $n.id }
-        $steps += "Reported node awaiting settle: $id — run 'delivery-bridge.cmd -Command settle -RunId $RunId -NodeId $id' (three evidence checks gate the transition)."
+        if ($id -in $View.flagged_deliveries.node) { continue }
+        $steps += "Reported node awaiting settle: $id — run 'delivery-bridge.cmd -Command settle -RunId $RunId -NodeId $id'."
     }
-    if (@($View.flagged_deliveries).Count -gt 0) {
-        $steps += "Unqualified reported delivery(ies) (settle will refuse): $(@($View.flagged_deliveries | ForEach-Object { $_.node }) -join ', ') — 'delivery-bridge.cmd -Command rollback -RunId $RunId -NodeId <id> -To <roles> -Phase <REQ|DESIGN|IMPL|VERIFY> -Reason <why>' (explicit cross-phase rollback target) or 'delivery-bridge.cmd -Command reclaim -RunId $RunId -NodeId <id>' (redo the same stage)."
+    foreach ($bad in $View.flagged_deliveries) {
+        $options=@($bad.same_stage,$bad.cross_stage | Where-Object { $_ })
+        $steps += "Rejected delivery $($bad.node). Review evidence and choose: $($options -join ' or ')"
     }
     if ($View.claimable.Count -gt 0) {
         $steps += "Dispatch sessions for claimable nodes: [$($View.claimable -join ', ')] — 'delivery-bridge.cmd -Command dispatch -RunId $RunId -NodeId <id>'."
@@ -9629,9 +10073,15 @@ function New-ResumeSteps {
         $steps += "Stale claims (unprovable, NOT confirmed dead): $(@($View.dead_claims.stale | ForEach-Object { $_.node }) -join ', ') — probe the sessions first (send_message / panel), present to the user when unsure; reclaim/prune needs -UserVerdict after the ${DeadClaimMinutes}min threshold. Do NOT prune to bypass."
     }
     if ($View.repair.remaining.Count -gt 0) {
-        $steps += "pending_sync divergence still unresolved (status retries the repair on every call): $(@($View.repair.remaining | ForEach-Object { "$($_.node):$($_.op)" }) -join ', ')."
+        $steps += "pending_sync divergence still unresolved (tick retries the repair on every call): $(@($View.repair.remaining | ForEach-Object { "$($_.node):$($_.op)" }) -join ', ')."
     }
-    if ($View.terminalCount -eq $View.flow_taskCount -and $View.flow_taskCount -gt 0) {
+    if ($View.bridge.acceptance_rework) {
+        $steps += "Acceptance rework in progress. Check status.acceptance_rework and use tick to resume interrupted setup."
+    }
+    elseif ($View.bridge.acceptance.conclusion -eq '不通过') {
+        $steps += "Overall acceptance failed. Use rollback -NodeId $($View.bridge.acceptance.accept_node) -File <targets.json>."
+    }
+    elseif ($View.terminalCount -eq $View.flow_taskCount -and $View.flow_taskCount -gt 0 -and !@($View.flagged_deliveries).Count) {
         $accR = Get-AcceptanceSection $View.bridge
         if ($null -ne $accR -and @('planned', 'grafted') -contains [string]$accR['status'] -and -not ([string]$accR['conclusion'])) {
             $steps += "All tasks terminal — R1 验收链（[集成/联调]→[整体验收]）尚未收口（acceptance=$([string]$accR['status'])）：链随触发点自愈推进，status 可见 acceptance.last_error；勿直接 conclude（ACCEPTANCE_PENDING 硬门）。"
@@ -9689,7 +10139,7 @@ function Invoke-BridgeResume {
     # long-task-planning plan view + plan steps (pending acceptance points and
     # stage gates ARE breakpoints too). plan=$null degrades legacy runs.
     $planView = Get-PlanView $runDir $bridge
-    $steps += @(New-PlanResumeSteps $bridge)
+    $steps += @(New-PlanResumeSteps $bridge $view.flagged_deliveries.node)
     $steps += @(New-DerivationResumeSteps $RunId $bridge)
 
     # 并行协作冲突治理(parallel-coordination):未决冲突也是断点——续跑规划者
@@ -9710,6 +10160,7 @@ function Invoke-BridgeResume {
             state          = $view.tree.state
             breakpoint     = [ordered]@{
                 hanging_round = $view.tree.round.open
+                acceptance_rework = $bridge.acceptance_rework
                 tasks_terminal = "$($view.terminalCount)/$($view.flow_taskCount)"
                 pending_sync  = @($view.repair.remaining | ForEach-Object { "$($_.node):$($_.op)" })
             }
@@ -10152,6 +10603,10 @@ function Invoke-BridgeLease {
     }
     if ($Acquire) {
         $res = Invoke-LeaseAcquire $runDir
+        if ($env:DSH_SESSION_ID) {
+            Save-RddState "$runDir/state/planner.json" @{run_id=$RunId;dsh_session_id=$env:DSH_SESSION_ID;at=Get-UtcNowIso}
+            $null = Register-PlannerBody $runDir $RunId
+        }
         return @{ success = $true; data = @{ run_id = $RunId; action = "acquire"; holder = $res.holder; taken_over_from = $res.taken_over_from; stale_minutes = $LeaseStaleMinutes } }
     }
     $state = Get-LeaseState $runDir
@@ -10452,6 +10907,113 @@ function Get-DecideNextStep {
     return $null
 }
 
+# Routing and identity always come from the CLI and host. Only the body can
+# come from a file. Keep JSON arrays intact, including literal pipes in labels.
+function Import-DecisionBody($Path, $Bound) {
+    if ($Command -notin @('decide','escalate')) { Write-ErrorResult 'DECISION_FILE_COMMAND' '-File requires decide or escalate.' 1 }
+    $fields = @('Checkpoint','Decision')
+    if ($script:archiveDecision -or $script:topicDecision) {
+        $fields += @('Background','Options','Reason')
+        if ($script:topicDecision) { $fields += @('RefEntry','UserVerdict') }
+        if ($Kind -eq 'checkpoint') {
+            if (!$script:topicDecision -or !$RunId) { $fields += 'Role' }
+        } else { $fields += @('RequirementId','LayoutScope') }
+    } else {
+        $fields += @('Inputs','Basis','Risk')
+        if ($Command -eq 'escalate' -or $Kind -eq 'auto') { $fields += 'RuleId' }
+        else { $fields += 'RefEntry' }
+    }
+    $bodyFields = @('Checkpoint','Decision','Background','Options','Reason','Role','RequirementId','LayoutScope','Inputs','Basis','Risk','RuleId','RefEntry','UserVerdict')
+    if ($script:topicDecision) { $bodyFields = @($bodyFields | Where-Object { $_ -ne 'RequirementId' }) }
+    foreach ($key in $bodyFields) {
+        if ($Bound.ContainsKey($key)) { Write-ErrorResult 'DECISION_FILE_CONFLICT' "Do not combine -File with -$key." 1 }
+    }
+    try {
+        $full = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+        $json = [Text.UTF8Encoding]::new($false,$true).GetString([IO.File]::ReadAllBytes($full)).TrimStart([char]0xFEFF)
+        if (!$json.TrimStart().StartsWith('{')) { throw 'Expected an object.' }
+        $body = ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    } catch { Write-ErrorResult 'DECISION_FILE_INVALID' 'Expected a readable UTF-8 JSON object.' 1 }
+    foreach ($prop in $body.PSObject.Properties) {
+        $key = $prop.Name
+        if ($fields -notcontains $key) { Write-ErrorResult 'DECISION_FIELD_INVALID' "Unknown decision field '$key'." 1 }
+        if ($key -eq 'Options') {
+            if ($prop.Value -isnot [array]) { Write-ErrorResult 'DECISION_FIELD_INVALID' 'options must be a string array.' 1 }
+            foreach ($option in $prop.Value) {
+                if ($option -isnot [string] -or !$option.Trim()) { Write-ErrorResult 'DECISION_FIELD_INVALID' 'Each option must be a non-empty string.' 1 }
+            }
+            $script:decisionOptions = $prop.Value
+        } else {
+            if ($prop.Value -isnot [string]) { Write-ErrorResult 'DECISION_FIELD_INVALID' "$key must be a string." 1 }
+            Set-Variable -Name $key -Scope Script -Value $prop.Value
+        }
+    }
+}
+
+function Get-DecisionOptions([string]$Inline) {
+    if ($null -ne $script:decisionOptions) { return $script:decisionOptions }
+    if ($Inline) { $Inline -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
+}
+
+function Resolve-DecisionArchive([string]$Path) {
+    if (!$Path.Trim()) { Write-ErrorResult 'ARCHIVE_REQUIRED' 'Specify the archive directory with -Archive.' 1 }
+    if (![IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $repoRoot $Path }
+    if (!(Test-Path -LiteralPath $Path -PathType Container)) { Write-ErrorResult 'ARCHIVE_NOT_FOUND' "Archive directory not found: $Path" 2 }
+    return [IO.Path]::GetFullPath($Path).TrimEnd('/','\')
+}
+
+# An archive decision is shared evidence, not a TREE command. Bound workers
+# must still match their archive and role. Never grant write access to direct jobs.
+function Assert-ArchiveDecision {
+    $sid = $env:DSH_SESSION_ID
+    if (!$sid) { return }
+    $flow = Read-RddState (Get-RddFlowSessionPath $repoRoot $sid)
+    $bindings = @(Get-RddBindings $repoRoot $sid)
+    if ($bindings.kind -contains 'direct' -or $bindings.kind -contains 'planner' -or ($flow -and $bindings.Count)) {
+        Write-ErrorResult 'MODE_MISMATCH' 'Only a delivery role can record an archive decision.' 1
+    }
+    $actualRole = $null
+    if ($flow) {
+        if ($RunId -or $NodeId -or (Resolve-DecisionArchive $flow.archive) -ne $Archive) {
+            Write-ErrorResult 'FLOW_TARGET_MISMATCH' 'Session is bound to a different Flow target.' 1
+        }
+        $actualRole = $flow.role
+        if ($script:topicDecision) {
+            $task = @((Read-RddState "$Archive/task.json").tasks | Where-Object id -eq $flow.task)[0]
+            Assert-RddRequirementTarget $task.requirement
+        }
+    } elseif ($bindings.Count) {
+        $claimsByNode = @{}
+        foreach ($binding in $bindings) {
+            if (!$binding.node -or ($RunId -and $RunId -ne $binding.run) -or ($NodeId -and $NodeId -ne $binding.node)) { continue }
+            $dir = Get-BridgeRunDir $binding.run
+            $bridge = Read-RddState "$dir/bridge.json"
+            if (!$bridge.archive -or (Resolve-DecisionArchive $bridge.archive) -ne $Archive) { continue }
+            $claim = Read-RddState "$dir/state/claims/$($binding.node).json"
+            if ($claim.dsh_session_id -cne $sid -or $claim.node_id -ne $binding.node -or $claim.run_id -ne $binding.run) { continue }
+            $node = Read-TreeFullNode $dir $binding.node
+            if ($node.status -ne 'claimed' -or $node.role -ne $claim.worker -or !$node.claimed_at -or $node.claimed_at -ne $claim.claimed_at) { continue }
+            Assert-RddOpen $dir $binding.node
+            $claimsByNode["$($binding.run)/$($binding.node)"] = @{ role=$claim.worker; run=$binding.run; node=$binding.node; bridge=$bridge }
+        }
+        if ($claimsByNode.Count -ne 1) { Write-ErrorResult 'CLAIM_SESSION_MISMATCH' 'Expected one current claim in this archive.' 1 }
+        $current = @($claimsByNode.Values)[0]
+        $actualRole = $current.role
+        if ($Kind -eq 'checkpoint') { Write-ErrorResult 'PLANNER_REQUIRED' 'Report shared decisions to the Planner.' 1 }
+    } else {
+        # PM intake or a standalone role may record before promulgation.
+        if ($NodeId) { Write-ErrorResult 'CLAIM_SESSION_MISMATCH' 'No node binding for this session.' 1 }
+        if ($script:topicDecision -and ($RunId -or $Role -ne 'PM')) {
+            Write-ErrorResult 'CLAIM_SESSION_MISMATCH' 'Only PM intake without a run may submit an unbound requirement decision.' 1
+        }
+        return
+    }
+    if (!$actualRole -or ($Role -and $Role -ne $actualRole) -or ($Kind -in @('layout_trigger','layout_decision') -and $actualRole -ne 'UX')) {
+        Write-ErrorResult 'ROLE_MISMATCH' 'Decision does not match the bound role.' 1
+    }
+    $script:Role = $actualRole
+}
+
 function Invoke-BridgeCheckpointDecide {
     # decide -Kind checkpoint（统一决策账本·角色检查点留痕，planner-midrun-
     # derive 决策 #3 全量接入）：五交付角色（PM/CTO/UX/DEV/QA）经用户确认的
@@ -10463,10 +11025,7 @@ function Invoke-BridgeCheckpointDecide {
     $arch = $Archive
     if (-not [System.IO.Path]::IsPathRooted($arch)) { $arch = Join-Path $repoRoot $arch }
     if (-not (Test-Path -LiteralPath $arch -PathType Container)) { Write-ErrorResult "ARCHIVE_NOT_FOUND" "archive directory not found: $Archive (resolved: $arch)" 2 }
-    $opts = @()
-    if (-not [string]::IsNullOrWhiteSpace($Options)) {
-        $opts = @(($Options -split '\|') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
-    }
+    $opts = @(Get-DecisionOptions $Options)
     $payload = New-LedgerEntryPayload -KindText 'checkpoint' -RunIdText $RunId -BackgroundText $Background -OptionsArr $opts -DecisionText $Decision -ReasonText $Reason -DeciderText 'user'
     $payload['checkpoint'] = $Checkpoint
     $payload['role'] = $(if (-not [string]::IsNullOrWhiteSpace($Role)) { $Role } else { $null })
@@ -10480,6 +11039,95 @@ function Invoke-BridgeCheckpointDecide {
             entry      = $entry
             ledger     = "decisions.jsonl（归档级统一决策账本）"
             next_step  = "checkpoint '$Checkpoint' ledgered as $($entry.entry_id) — the confirmation record is on file; continue the flow."
+        }
+    }
+}
+
+function Convert-LayoutRequirementId {
+    # 需求标识归一（排版决策门的绑定键）：附件文件名去掉 '-ux.md' 后缀
+    # （settings-revamp-ux.md -> settings-revamp）；CLI 侧容忍用户传
+    # 'requirements/settings-revamp.md' / 'settings-revamp-ux' 等形态——取末段、
+    # 去 '.md'、去 '-ux'。门内对账两侧走同一归一，大小写不敏感比较。
+    param([string]$Text)
+    $t = ([string]$Text).Trim() -replace '\\', '/'
+    if ([string]::IsNullOrWhiteSpace($t)) { return '' }
+    $seg = ($t -split '/')[-1]
+    $seg = ($seg -replace '(?i)\.md$', '')
+    $seg = ($seg -replace '(?i)-ux$', '')
+    return $seg.Trim()
+}
+
+function Resolve-UxLayoutDecideFields {
+    # layout_trigger / layout_decision 的字段解析 + 合法性校验（scope / checkpoint /
+    # options / decision 缺省）。非法值直接以错误码退出（与 decide 参数门同一形态）。
+    param([string]$Kind, [string]$Requirement, [string]$LayoutScope, [string]$Checkpoint, [string]$Options, [string]$Decision)
+    $scope = ([string]$LayoutScope).Trim().ToLowerInvariant()
+    $opts = @(Get-DecisionOptions $Options)
+    if ($Kind -eq 'layout_trigger') {
+        if ($scope -ne 'structural' -and $scope -ne 'component') {
+            Write-ErrorResult "LAYOUT_SCOPE_REQUIRED" "-Kind layout_trigger requires -LayoutScope structural|component（触发判定本身就是 scope，不得缺省）" 1
+        }
+        $decisionText = $Decision
+        if ([string]::IsNullOrWhiteSpace($decisionText)) {
+            $decisionText = $(if ($scope -eq 'structural') { '结构级：整页/结构级改动，先出布局方案并经用户显式排版决策' } else { '组件级：无排版结构变化' })
+        }
+        if ($opts.Count -eq 0) { $opts = @('结构级', '组件级') }
+        return @{ scope = $scope; checkpoint = '排版决策门触发判定'; options = $opts; decision = $decisionText }
+    }
+    if ([string]::IsNullOrWhiteSpace($scope)) { $scope = 'structural' }
+    if ($scope -ne 'structural') { Write-ErrorResult "LAYOUT_SCOPE_INVALID" "-Kind layout_decision 的 -LayoutScope 只能为 structural（组件级没有排版决策；组件微调走豁免声明）" 1 }
+    $cp = $(if (-not [string]::IsNullOrWhiteSpace($Checkpoint)) { "排版决策（$Checkpoint）" } else { "排版决策（$Requirement）" })
+    return @{ scope = $scope; checkpoint = $cp; options = $opts; decision = $Decision }
+}
+
+function Get-UxLayoutDecideNextStep {
+    # decide 成功后的下一步指引（门序：trigger 之后出布局方案、decision 之后才可定稿）
+    param([string]$Kind, [string]$Scope, [string]$Requirement, [string]$EntryId)
+    if ($Kind -eq 'layout_trigger') {
+        if ($Scope -eq 'structural') {
+            return "layout trigger for '$Requirement' (structural) ledgered as $EntryId — present the layout plan(s) and take the user's explicit layout decision; ledger it with -Kind layout_decision BEFORE generating final.html / final-index.json / the attachment."
+        }
+        return "layout trigger for '$Requirement' (component) ledgered as $EntryId — the attachment declares 「组件级（无排版结构变化）」; no layout decision is needed."
+    }
+    return "layout decision for '$Requirement' ledgered as $EntryId — only now may final.html / final-index.json / the attachment be generated (gate order); later visual iterations must not change the block structure (re-gate instead)."
+}
+
+function Invoke-BridgeLayoutDecide {
+    # decide -Kind layout_trigger / layout_decision（排版决策门 #2）：归档级条目，
+    # 复用 Add-DecisionEntry 单一追加链（entry_id 锁内分配）。两种 kind 都是
+    # 「用户对排版判定/方案的显式决策」——decider=user、role=UX，与 PM 的策略
+    # 检查点（kind=checkpoint）天然可区分。
+    #   layout_trigger  —— 需求解读时的触发判定（结构级/组件级），确认当轮入账；
+    #   layout_decision —— 用户的排版方案决策（多方案选一或单方案确认），决策
+    #                      当轮立即入账；定稿产物此后才生成。
+    # 需求绑定用 -RequirementId（= 附件文件名去 -ux.md），不用任务号（任务号会
+    # 随 add-task/derive 漂移；且脚本内 20 处函数局部 $taskId 同名有作用域风险）。
+    if ([string]::IsNullOrWhiteSpace($Archive)) { Write-ErrorResult "ARCHIVE_REQUIRED" "-Kind $Kind requires -Archive <归档路径> (layout entries are archive-scoped, no run binding)" 1 }
+    if ([string]::IsNullOrWhiteSpace($Decision) -and $Kind -eq 'layout_decision') { Write-ErrorResult "DECISION_REQUIRED" "-Kind layout_decision requires -Decision (the user's layout verdict: the chosen option or the single-plan confirmation)" 1 }
+    $requirement = Convert-LayoutRequirementId $RequirementId
+    if ([string]::IsNullOrWhiteSpace($requirement)) { Write-ErrorResult "REQUIREMENT_ID_REQUIRED" "-Kind $Kind requires -RequirementId <需求标识>（= 附件文件名去掉 -ux.md，如 settings-revamp）" 1 }
+    $arch = $Archive
+    if (-not [System.IO.Path]::IsPathRooted($arch)) { $arch = Join-Path $repoRoot $arch }
+    if (-not (Test-Path -LiteralPath $arch -PathType Container)) { Write-ErrorResult "ARCHIVE_NOT_FOUND" "archive directory not found: $Archive (resolved: $arch)" 2 }
+    $fields = Resolve-UxLayoutDecideFields -Kind $Kind -Requirement $requirement -LayoutScope $LayoutScope -Checkpoint $Checkpoint -Options $Options -Decision $Decision
+    $payload = New-LedgerEntryPayload -KindText $Kind -RunIdText $RunId -BackgroundText $Background -OptionsArr $fields.options -DecisionText $fields.decision -ReasonText $Reason -DeciderText 'user'
+    $payload['requirement'] = $requirement
+    $payload['scope'] = $fields.scope
+    $payload['checkpoint'] = $fields.checkpoint
+    $payload['role'] = 'UX'
+    $entry = Add-DecisionEntry -LedgerPath (Get-ArchiveDecisionsPath $arch) -LockDir $arch -Entry $payload
+    $nextStep = Get-UxLayoutDecideNextStep -Kind $Kind -Scope $fields.scope -Requirement $requirement -EntryId $entry.entry_id
+    return @{
+        success = $true
+        data    = @{
+            archive     = $arch
+            kind        = $Kind
+            requirement = $requirement
+            scope       = $fields.scope
+            checkpoint  = $fields.checkpoint
+            entry       = $entry
+            ledger      = "decisions.jsonl（归档级统一决策账本）"
+            next_step   = $nextStep
         }
     }
 }
@@ -10498,8 +11146,9 @@ function Invoke-BridgeDecide {
     #                     four-element schema + decider=user
     # Composition (each piece ≤40 lines, ONE append chain): gate context ->
     # kind context -> Add-DecisionEntry (ref validation in-lock) -> view.
-    if ([string]::IsNullOrWhiteSpace($Kind)) { Write-ErrorResult "DECISION_KIND_REQUIRED" "-Kind is required (auto / resolution / overturn / checkpoint)" 1 }
+    if ([string]::IsNullOrWhiteSpace($Kind)) { Write-ErrorResult "DECISION_KIND_REQUIRED" "-Kind is required (auto / resolution / overturn / checkpoint / layout_trigger / layout_decision)" 1 }
     if ($Kind -eq 'checkpoint') { return Invoke-BridgeCheckpointDecide }
+    if ($Kind -eq 'layout_trigger' -or $Kind -eq 'layout_decision') { return Invoke-BridgeLayoutDecide }
     $g = Get-DecisionGateContext $Kind
     $k = Get-DecisionKindContext $g
     $payload = New-DecisionEntryPayload -KindText $Kind -TaskIdNum $g.mapping.task_id -Stage $g.mapping.stage -RiskFallback $null -Decider $k.decider -RuleIdOut $k.rule_id -RefEntryOut $k.ref_entry
@@ -11353,7 +12002,7 @@ function Steal-DerivationDeadClaim {
             reclaimed = $true; mode = 'dead-claim (tree-level derivation PM node)'
             steal_count = $r1.json.data.node.steal_count
             auto_push = @{ trigger = $push.trigger; pushed = @($push.pushed); failed = @($push.failed) }
-            next_step = $(if (@($push.pushed) -contains $NodeId) { "fresh PM session auto-pushed for the parked derivation node" } else { "derivation node parked as '$worker' — re-push via status touch or dispatch -NodeId $NodeId" })
+            next_step = $(if (@($push.pushed) -contains $NodeId) { "fresh PM session auto-pushed for the parked derivation node" } else { "derivation node parked as '$worker' — re-push via tick or dispatch -NodeId $NodeId" })
         }
     }
 }
@@ -12274,6 +12923,13 @@ function Resolve-BridgeConflictCmd {
         Write-ErrorResult "CONFLICT_ALREADY_RESOLVED" "conflict '$ConflictId' was already resolved (ruling at $($entry['ruling']['at'])) — a changed verdict reopens as a NEW conflict entry (registry is append-only)" 1
     }
     $ruling = $Ruling
+    if ($RefEntry) {
+        if ($Ruling -or $Serialize -or !$entry.tasks) { Write-ErrorResult 'DECISION_TARGET' 'Use one shared reference for a mapped conflict without a separate ruling or serialization.' 1 }
+        foreach ($taskNumber in $entry.tasks) {
+            $choice = Get-RddReworkDecision $Bridge $taskNumber $RefEntry
+        }
+        $ruling = "[$RefEntry] $($choice.decision)"
+    }
     $serialized = @()
     $serMode = ''
     if (-not [string]::IsNullOrWhiteSpace($Serialize)) {
@@ -12340,8 +12996,65 @@ function Invoke-BridgeConflict {
     return Resolve-BridgeConflictCmd -RunDir $runDir -Bridge $bridge
 }
 
+function Invoke-BridgeDesignArtifact {
+    $dir = Get-BridgeRunDir $RunId
+    $bridge = Require-Bridge $dir
+    $map = Get-NodeTaskStage $bridge $NodeId
+    if (!$DesignPath -or [IO.Path]::IsPathRooted($DesignPath) -or $DesignPath -match '(^|[\\/])\.\.([\\/]|$)') {
+        Write-ErrorResult 'DESIGN_PATH' 'Use an archive-relative design path.' 1
+    }
+    $node = Read-TreeFullNode $dir $NodeId
+    $claim = Read-RddState "$dir/state/claims/$NodeId.json"
+    if (!$DesignPath -or !$ClaimId -or $claim.claim_id -cne $ClaimId -or [string]$claim.dsh_session_id -cne [string]$env:DSH_SESSION_ID -or
+        $node.status -ne 'claimed' -or $map.stage -notin @('CTO','UX') -or $claim.worker -ne $map.stage) {
+        Write-ErrorResult 'CLAIM_REQUIRED' 'A live design claim and -DesignPath are required.' 1
+    }
+    $r = Invoke-RddFlow @('-Command','add-design','-TaskId',"$($map.task_id)",'-Archive',$bridge.archive,'-Role',$map.stage,'-Path',$DesignPath)
+    if (!$r.json.success) { Write-ErrorResult 'DESIGN_FAILED' $r.text 1 }
+    return $r.json
+}
+
 # === Dispatch ===
 
+$script:topicDecision = $Command -eq 'decide' -and $Kind -eq 'checkpoint' -and ($Topic -or $RequirementId)
+$script:archiveDecision = $Command -eq 'decide' -and $Kind -in @('checkpoint','layout_trigger','layout_decision') -and !($script:topicDecision -and $RunId)
+$script:decisionOptions = $null
+if ($PSBoundParameters.ContainsKey('File') -and $Command -ne 'rollback') { Import-DecisionBody $File $PSBoundParameters }
+if ($PSBoundParameters.ContainsKey('TaskId') -and $Command -ne 'rollback') { Write-ErrorResult 'REWORK_TARGET_INVALID' '-TaskId requires acceptance rollback.' 1 }
+if ($script:archiveDecision) { $Archive = Resolve-DecisionArchive $Archive }
+if ($RunId -match '[\\/]|^\.\.?$' -or ($NodeId -and $NodeId -notmatch '^n[0-9]+$')) { Write-ErrorResult 'INVALID_TARGET' 'Invalid run or node identifier.' 1 }
+if ($script:topicDecision -or $Command -eq 'decisions') { Initialize-RddDecisionTarget }
+try {
+if ($Command -notin @('status','decisions') -and !($Command -eq 'lease' -and !$Acquire -and !$Release)) {
+    $lockId = $RunId
+    if ($script:archiveDecision) { $lockId = 'deliver-' + (Split-Path $Archive -Leaf) }
+    if ($Command -eq 'promulgate' -and $TaskJson) {
+        $archiveDir = Split-Path $TaskJson -Parent
+        if (!$archiveDir) { $archiveDir = $repoRoot }
+        $lockId = 'deliver-' + (Split-Path $archiveDir -Leaf)
+        if ($RunId -and $RunId -ne $lockId) { Write-ErrorResult 'TARGET_CONFLICT' 'RunId does not match TaskJson.' 1 }
+    }
+    Enter-RddOperation $repoRoot $lockId
+    if ($Command -eq 'tick' -and !(Test-RddChild)) {
+        $lease = Get-LeaseState (Get-BridgeRunDir $RunId)
+        if ($lease.exists -and !$lease.stale -and $lease.holder -ne (Get-SessionLabel)) { Write-ErrorResult 'LEASE_HELD' 'Another planner owns this run.' 1 }
+    }
+    if ($script:archiveDecision) {
+        Assert-ArchiveDecision
+        if ($Kind -eq 'checkpoint' -and (Find-ActiveBridgeRunForArchive $Archive $repoRoot)) {
+            Write-ErrorResult 'PLANNER_REQUIRED' 'A TREE owns this archive. Its Planner records shared decisions with -RunId, -RequirementId and -Topic.' 1
+        }
+    } else {
+        $actor = if ($Command -in @('claim','add-design','escalate') -or ($Command -eq 'decide' -and $Kind -eq 'auto')) { 'worker' } else { 'planner' }
+        Assert-RddActor $repoRoot $lockId $actor $NodeId
+        if ($script:topicDecision -and $NodeId) { Write-ErrorResult 'DECISION_TARGET' 'Use the Planner run and requirement only.' 1 }
+        if ($actor -eq 'worker' -and $Command -in @('decide','escalate') -and $env:DSH_SESSION_ID) {
+            $owner = Read-RddState "$(Get-BridgeRunDir $RunId)/state/claims/$NodeId.json"
+            if ($owner.dsh_session_id -cne $env:DSH_SESSION_ID) { Write-ErrorResult 'CLAIM_SESSION_MISMATCH' 'Bound worker only.' 1 }
+        }
+        if ($RunId -and $NodeId -and $Command -notin @('recover')) { Assert-RddOpen (Get-BridgeRunDir $RunId) $NodeId }
+    }
+}
 switch ($Command) {
     "promulgate"       { $result = Invoke-Promulgate }
     "dispatch"         { $result = Invoke-Dispatch }
@@ -12349,13 +13062,20 @@ switch ($Command) {
     "reclaim"          { $result = Invoke-BridgeReclaim }
     "rollback"         { $result = Invoke-BridgeRollback }
     "settle"           { $result = Invoke-BridgeSettle }
+    "tick"             {
+        if (Test-RddChild) { . "$PSScriptRoot/lib/advance.ps1"; $result = Invoke-RddAdvance }
+        else { $result = Invoke-BridgeStatus }
+    }
+    "add-design"       { $result = Invoke-BridgeDesignArtifact }
+    "recover"          { $result = Invoke-RddRecovery (Get-BridgeRunDir $RunId) }
     "status"           { $result = Invoke-BridgeStatus }
     "resume"           { $result = Invoke-BridgeResume }
     "conclude"         { $result = Invoke-BridgeConclude }
     "signoff"          { $result = Invoke-BridgeSignoff }
     "lease"            { $result = Invoke-BridgeLease }
     "register-session" { $result = Invoke-BridgeRegisterSession }
-    "decide"           { $result = Invoke-BridgeDecide }
+    "decisions"        { $result = Get-RddRequirementDecisions }
+    "decide"           { $result = if ($script:topicDecision) { Write-RddRequirementDecision } else { Invoke-BridgeDecide } }
     "escalate"         { $result = Invoke-BridgeEscalate }
     "replan"           { $result = Invoke-BridgeReplan }
     "conflict"         { $result = Invoke-BridgeConflict }
@@ -12364,5 +13084,6 @@ switch ($Command) {
     "budget"           { $result = Invoke-BridgeBudget }
 }
 
+} finally { Exit-RddOperation }
 ConvertTo-PortableJson $result -Depth 14
 exit 0

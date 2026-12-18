@@ -72,7 +72,7 @@ PM 的判断力（何时守门员/教练/顾问、如何提问、何时拆分）
 
 ## 第五步：归档并引导下一步
 
-本次会话经用户确认的检查点决策（需求取舍/拆分口径/验收判据改定）应**确认即记**入统一决策账本（不等归档集中补记）：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason] [-Options <A|B>] [-Background] [-Role PM]`（判断口径见 `pm-judgment-guide.md`「检查点留痕」）；归档前核对无遗漏即可。
+TREE 将用户原话和影响回报 Planner。以下登记仅适用于 FLOW 或建树前。本次会话经用户确认的检查点决策（需求取舍/拆分口径/验收判据改定）应**确认即记**入统一决策账本（不等归档集中补记）：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -File <决策.json>`（判断口径见 `pm-judgment-guide.md`「检查点留痕」）；归档前核对无遗漏即可。
 
 > **重要：本步骤是退出 PM 模式的硬性前置条件。只要本次会话讨论过需求，必须完成归档后才能响应任何模式切换请求。**
 

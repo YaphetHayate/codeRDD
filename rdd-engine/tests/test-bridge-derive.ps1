@@ -168,6 +168,7 @@ function Do-Deliver { param([string]$RunId, [string]$NodeId, [string]$Role, [str
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', $RunId, '-NodeId', $NodeId, '-Role', $Role)
     if ($r.json.success -ne $true) { throw "claim failed ($NodeId/$Role): $($r.raw)" }
     $cb = New-Cb $NodeId $Refs
+    if ($Role -eq 'QA') { & "$PSScriptRoot/qa-test-fixture.ps1" $Work $RunId $NodeId $cb }
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', $cb)
     if ($r.json.success -ne $true) { throw "report failed ($NodeId/$Role): $($r.raw)" }
 }

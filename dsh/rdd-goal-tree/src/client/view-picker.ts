@@ -22,6 +22,7 @@
 
 /** Minimal structural shape the picker needs from a wire node. */
 export interface PickableNodeView {
+  status?: string
   claimSessionId: string | null
 }
 
@@ -50,9 +51,12 @@ export function pickGoalTreeView<R extends PickableRunView>(
   runs: readonly R[],
   sessionId: string | null | undefined,
 ): GoalTreeViewSelection<R> {
-  for (const run of runs) {
-    const mine = run.nodes.find(node => node.claimSessionId !== null && node.claimSessionId === sessionId)
-    if (mine !== undefined) return { view: 'worker', run, node: mine }
+  for (const status of ['claimed', 'reported', 'pending', undefined]) {
+    for (const run of runs) {
+      const mine = run.nodes.find(node => node.claimSessionId !== null && node.claimSessionId === sessionId &&
+        (status === undefined || node.status === status))
+      if (mine !== undefined) return { view: 'worker', run, node: mine }
+    }
   }
   const planned = runs.find(run => run.plannerSessionId !== null && run.plannerSessionId === sessionId)
   if (planned !== undefined) return { view: 'planner', run: planned }

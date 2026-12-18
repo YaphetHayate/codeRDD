@@ -16,7 +16,7 @@
 #   G14 bridge: skip contradicts .ps1 citations (R5)   -> SETTLE_EVIDENCE_REJECTED
 #   G15 bridge: coverage gap — cited .ps1 outside files (R6) -> SETTLE_EVIDENCE_REJECTED
 #   G16 bridge: full-form clean credential covers .ps1 -> settle ok (4th check + flow tail gate)
-#   G17 bridge: QA node needs no quality_scan          -> settle ok (registry no-op)
+#   G17 bridge: QA node needs a test receipt but no quality_scan
 #   G18 bridge: reclaim rejected-delivery still open after a G11 rejection (recovery channel intact)
 #   G19 bridge: rollback of an unqualified DEV delivery -> disposal skip passes the chain gate
 #   G20 conformance: the two synced gate blocks are verbatim-identical (source level)
@@ -316,7 +316,7 @@ try {
     $t = (Get-Content -LiteralPath (Join-Path $archF 'task.json') -Raw -Encoding UTF8 | ConvertFrom-Json).tasks[0]
     Assert-True (@($t.currentOwners) -join '+' -eq 'QA' -and [string]$t.phase -eq 'VERIFY') 'G16 bridge: task routed to QA@VERIFY' ((@($t.currentOwners) -join '+') + '@' + $t.phase)
 
-    # G17: QA node needs no quality_scan (registry no-op) + G19 rollback disposal skip
+    # G17: QA node needs no quality_scan + G19 rollback disposal skip
     $archD = Join-Path $Work ".rdd/changes/archive/hg-qa"
     New-Item -ItemType Directory -Path (Join-Path $archD 'requirements') -Force | Out-Null
     Write-Utf8NoBom (Join-Path $archD 'requirements/t1.md') "# hg qa`n`nqa fixture`n"
@@ -345,7 +345,7 @@ try {
     $t = (Get-Content -LiteralPath (Join-Path $archD 'task.json') -Raw -Encoding UTF8 | ConvertFrom-Json).tasks[0]
     Assert-True (@($t.currentOwners) -join '+' -eq 'CTO' -and [string]$t.phase -eq 'DESIGN') 'G19 bridge: task routed back CTO@DESIGN' ((@($t.currentOwners) -join '+') + '@' + $t.phase)
 
-    # G17: QA settle without any quality_scan (registry no-op for non-DEV roles)
+    # G17: QA settle with a test receipt and no quality_scan
     #      rides the hg-full run — G16's settle grafted its live QA node
     $b = Read-BridgeJson 'deliver-hg-full'
     $qaNode = [string]$b.tasks.'1'.stages.QA
@@ -359,9 +359,10 @@ try {
     }
     $cbQaFile = Join-Path $env:TEMP ("hg-qa-$qaNode.json")
     Write-Utf8NoBom $cbQaFile ($cbQa | ConvertTo-Json -Depth 5)
+    & "$PSScriptRoot/qa-test-fixture.ps1" $Work 'deliver-hg-full' $qaNode $cbQaFile
     $null = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-hg-full', '-Worker', 'QA', '-CallbackFile', $cbQaFile)
     $r = Invoke-Bridge @('-Command', 'settle', '-RunId', 'deliver-hg-full', '-NodeId', $qaNode)
-    Assert-True ($r.json.success -eq $true) 'G17 bridge: QA delivery without quality_scan settles ok (no-op)' ($r.raw)
+    Assert-True ($r.json.success -eq $true) 'G17 bridge: QA delivery with a test receipt and no quality_scan settles ok' ($r.raw)
 
     # ================= conformance (G20/G21) =================
     # G20: the synced gate blocks are verbatim-identical in both CLIs

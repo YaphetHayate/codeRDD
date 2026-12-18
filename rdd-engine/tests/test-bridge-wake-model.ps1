@@ -27,9 +27,32 @@ function Invoke-Ps1 { param([string]$Script, [string[]]$ArgList)
     try { $json = ($out | ConvertFrom-Json) } catch { $json = $null }
     return @{ json = $json; exit = $code; raw = $out }
 }
-function Invoke-Bridge { param([string[]]$A) Invoke-Ps1 $BridgePs1 $A }
+function Invoke-Bridge {
+    param([string[]]$A)
+    $response = Invoke-Ps1 $BridgePs1 $A
+    if ($response.json.data.claim_id) {
+        $script:tokens[$response.json.data.node_id] = $response.json.data.claim_id
+    }
+    return $response
+}
+$tokens = @{}
+function Reset-TestSlot {
+    param([string]$Id,[string]$Why)
+    $opts = @('-Command','recover','-RunId','deliver-wk-rot','-NodeId',$Id,'-Reason',$Why)
+    $preview = Invoke-Bridge $opts
+    if (!$preview.json.success) { return $preview }
+    return Invoke-Bridge ($opts + @('-PreviewVersion',$preview.json.data.version))
+}
 function Invoke-Flow   { param([string[]]$A) Invoke-Ps1 $FlowPs1 $A }
-function Invoke-Leaf   { param([string[]]$A) Invoke-Ps1 $LeafPs1 $A }
+function Invoke-Leaf {
+    param([string[]]$A)
+    if ($A -contains '-CallbackFile') {
+        $file = $A[[array]::IndexOf($A,'-CallbackFile')+1]
+        $id = (Get-Content -LiteralPath $file -Encoding UTF8 -Raw | ConvertFrom-Json).node_id
+        if ($tokens[$id]) { $A += @('-ClaimId',$tokens[$id]) }
+    }
+    return Invoke-Ps1 $LeafPs1 $A
+}
 function Invoke-Tree   { param([string[]]$A) Invoke-Ps1 $TreePs1 $A }
 function Write-Utf8NoBom { param([string]$Path, [string]$Text)
     [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false)))
@@ -433,15 +456,15 @@ try {
         Assert-True ($r.json.success -eq $true) "WK9c.$i claim (wake $i/3) ok" ($r.raw)
         $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-rot', '-Worker', 'CTO', '-CallbackFile', (New-Cb $ctoRot @('.rdd/changes/archive/wk-rot/requirements/t1.md')))
         Assert-True ($r.json.success -eq $true) "WK9c.$i report ok" ($r.raw)
-        $r = Invoke-Tree @('-Command', 'reset', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Reason', 'wk9 segment burn fixture')
+        $r = Reset-TestSlot $ctoRot 'wk9 segment burn fixture'
         Assert-True ($r.json.success -eq $true) "WK9c.$i reset ok" ($r.raw)
     }
     $t9 = Find-TreeNode 'deliver-wk-rot' $ctoRot
     Assert-True ($null -ne $t9 -and [string]$t9.status -eq 'pending' -and [int]$t9.wake_count -eq 3) 'WK9d CTO pending 3/3 (segment burned)' ($t9 | ConvertTo-Json -Compress)
 
     # 触发 auto-dispatch：push 门识别 rotate 标记 → 段+1、计数清零、ledger/plan-log 留痕
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-wk-rot')
-    Assert-True ($r.json.success -eq $true) 'WK9e status trigger ok (auto-dispatch runs)' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-wk-rot')
+    Assert-True ($r.json.success -eq $true) 'WK9e tick trigger ok (auto-dispatch runs)' ($r.raw)
     $t9 = Find-TreeNode 'deliver-wk-rot' $ctoRot
     Assert-True ($null -ne $t9 -and [string]$t9.status -eq 'pending' -and [int]$t9.segment -eq 2 -and [int]$t9.wake_count -eq 0 -and [int]$t9.wake_total -eq 3) 'WK9f slot ROTATED: segment=2, wake_count=0, wake_total preserved (3)' ($t9 | ConvertTo-Json -Compress)
     $ledRot = @(); foreach ($ln in (Get-Content (Join-Path $Work '.rdd/goal-trees/deliver-wk-rot/state/ledger.jsonl') -Encoding UTF8)) { if ($ln.Trim()) { try { $ledRot += ($ln | ConvertFrom-Json) } catch {} } }
@@ -463,14 +486,14 @@ try {
     for ($j = 1; $j -le 2; $j++) {
         $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-rot', '-Worker', 'CTO', '-CallbackFile', (New-Cb $ctoRot @('.rdd/changes/archive/wk-rot/requirements/t1.md')))
         Assert-True ($r.json.success -eq $true) "WK9k report j=$j ok" ($r.raw)
-        $r = Invoke-Tree @('-Command', 'reset', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Reason', 'wk9 s2 burn fixture')
+        $r = Reset-TestSlot $ctoRot 'wk9 s2 burn fixture'
         Assert-True ($r.json.success -eq $true) "WK9k reset j=$j ok" ($r.raw)
         $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Role', 'CTO')
         Assert-True ($r.json.success -eq $true) "WK9k claim j=$j ok (s2 wake $($j + 1)/3)" ($r.raw)
     }
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-rot', '-Worker', 'CTO', '-CallbackFile', (New-Cb $ctoRot @('.rdd/changes/archive/wk-rot/requirements/t1.md')))
     Assert-True ($r.json.success -eq $true) 'WK9k final report ok' ($r.raw)
-    $r = Invoke-Tree @('-Command', 'reset', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Reason', 'wk9 s2 burn fixture final')
+    $r = Reset-TestSlot $ctoRot 'wk9 s2 burn fixture final'
     Assert-True ($r.json.success -eq $true) 'WK9k final reset ok (s2 3/3, total 6/6)' ($r.raw)
     $t9 = Find-TreeNode 'deliver-wk-rot' $ctoRot
     Assert-True ($null -ne $t9 -and [int]$t9.segment -eq 2 -and [int]$t9.wake_count -eq 3 -and [int]$t9.wake_total -eq 6) 'WK9l s2 burned 3/3 with wake_total 6/6' ($t9 | ConvertTo-Json -Compress)
@@ -478,8 +501,8 @@ try {
     Assert-True ($r.json.success -eq $false -and ($r.raw -match 'WAKE_TOTAL_EXCEEDED')) 'WK9m claim refused at total 6/6 (WAKE_TOTAL_EXCEEDED — adjudication point)' ($r.raw)
     $r = Invoke-Tree @('-Command', 'rotate', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Reason', 'wk9 rotate at total cap')
     Assert-True ($r.json.success -eq $false -and ($r.raw -match 'WAKE_TOTAL_EXCEEDED')) 'WK9n rotate refused at total cap too' ($r.raw)
-    $r = Invoke-Bridge @('-Command', 'status', '-RunId', 'deliver-wk-rot')
-    Assert-True ($r.json.success -eq $true) 'WK9o status trigger at total cap ok' ($r.raw)
+    $r = Invoke-Bridge @('-Command', 'tick', '-RunId', 'deliver-wk-rot')
+    Assert-True ($r.json.success -eq $true) 'WK9o tick trigger at total cap ok' ($r.raw)
     $t9 = Find-TreeNode 'deliver-wk-rot' $ctoRot
     Assert-True ($null -ne $t9 -and [int]$t9.segment -eq 2 -and [int]$t9.wake_count -eq 3) 'WK9p dispatch at total cap does NOT rotate (skip + adjudication)' ($t9 | ConvertTo-Json -Compress)
 
@@ -494,7 +517,7 @@ try {
     $rosterRot = Join-Path $Work '.rdd/goal-trees/deliver-wk-rot/sessions.json'
     $rosterRotJson = '{"format_version":1,"sessions":[{"session_id":"wk9-sess-s1","role":"CTO","node":"' + $ctoRot + '","segment":1,"source":"bridge-dispatch","created_at":"2026-10-24T00:00:00Z","updated_at":"2026-10-24T00:00:00Z"}]}'
     Write-Utf8NoBom $rosterRot $rosterRotJson
-    $r = Invoke-Leaf @('-Command', 'claim', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Worker', 'CTO')
+    $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Role', 'CTO')
     Assert-True ($r.json.success -eq $false -and ($r.raw -match 'ROTATED_OUT')) 'WK9s stale s1 session refused re-entry (ROTATED_OUT)' ($r.raw)
     Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-wk-rot', '-NodeId', $ctoRot, '-Role', 'CTO')
@@ -577,7 +600,9 @@ try {
         Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
 
         # CTO settle: consumers(CTO)={DEV} — UX/QA are parallel peers -> passive, no note
+        $env:DSH_SESSION_ID = 'wk-sn-cto'
         $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-sn', '-Worker', 'CTO', '-CallbackFile', (New-Cb $ctoSN @('.rdd/changes/archive/wk-sn/design/d1.md')))
+        Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
         Assert-True ($r.json.success -eq $true) 'WK-SN2a CTO report ok' ($r.raw)
         $r = Invoke-Bridge @('-Command', 'settle', '-RunId', 'deliver-wk-sn', '-NodeId', $ctoSN)
         Assert-True ($r.json.success -eq $true) 'WK-SN2b CTO settle ok' ($r.raw)
@@ -586,16 +611,25 @@ try {
         Assert-True ($passiveSN -match [regex]::Escape($uxSN) -and $passiveSN -match [regex]::Escape($qaSN)) 'WK-SN2d UX and QA both landed in stakeholder_passive (status-visible, no push)' ($passiveSN)
 
         # UX settle (v2 deliverable gate passing shape): consumers(UX)={DEV} — QA still passive
+        # #2 排版决策门：附件触发判定声明 + 归档账本双面（trigger + user decision），
+        # 条目先落盘、定稿产物后写（L4「决策之后才生成定稿产物」满足）。
         $uxDocSN = Join-Path $Work '.rdd/changes/archive/wk-sn/design/f-ux.md'
         Write-Utf8NoBom $uxDocSN (@(
             '# 设计附件 — WSN', '',
+            '## 触发判定（排版决策门）', '', '- 触发判定：结构级（整页改版）', '',
             '## 需求覆盖映射', '',
             '| 需求 ID | 范围 | 定稿稿 |', '|---|---|---|', '| R1 | 全部 | final.html |', '',
             '## 1. 定稿产物索引与基底声明', '',
             '**基底声明**：真实截图（基底库自库命中）', '',
             '## 7. 设计决策记录', '',
-            '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+            '| 决策 | 选择 |', '|---|---|', '| 排版方案 | 两栏 |'
         ) -join "`n")
+        $pastAtSN = (Get-Date).ToUniversalTime().AddHours(-2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+        $layoutLinesSN = @(
+            ([ordered]@{ entry_id = 'D90'; at = $pastAtSN; kind = 'layout_trigger'; decider = 'user'; role = 'UX'; requirement = 'f'; scope = 'structural'; checkpoint = '排版决策门触发判定'; decision = '结构级：整页改版' }),
+            ([ordered]@{ entry_id = 'D91'; at = $pastAtSN; kind = 'layout_decision'; decider = 'user'; role = 'UX'; requirement = 'f'; scope = 'structural'; checkpoint = '排版决策（f）'; decision = 'B 单列分步'; options = @('A 双列卡片', 'B 单列分步') })
+        ) | ForEach-Object { $_ | ConvertTo-Json -Depth 6 -Compress }
+        Write-Utf8NoBom (Join-Path $Work '.rdd/changes/archive/wk-sn/decisions.jsonl') ((@($layoutLinesSN) -join "`n") + "`n")
         $mockupsSN = Join-Path $Work '.rdd/changes/archive/wk-sn/design/mockups'
         New-Item -ItemType Directory -Path $mockupsSN -Force | Out-Null
         Write-Utf8NoBom (Join-Path $mockupsSN 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
@@ -603,7 +637,9 @@ try {
             @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' }
         ) }
         Write-Utf8NoBom (Join-Path $mockupsSN 'final-index.json') ($fiSN | ConvertTo-Json -Depth 5)
+        $env:DSH_SESSION_ID = 'wk-sn-ux'
         $r = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-wk-sn', '-Worker', 'UX', '-CallbackFile', (New-Cb $uxSN @('.rdd/changes/archive/wk-sn/design/f-ux.md')))
+        Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue
         Assert-True ($r.json.success -eq $true) 'WK-SN3a UX report ok' ($r.raw)
         $r = Invoke-Bridge @('-Command', 'settle', '-RunId', 'deliver-wk-sn', '-NodeId', $uxSN)
         Assert-True ($r.json.success -eq $true) 'WK-SN3b UX settle ok (ux-deliverable-gate passing shape)' ($r.raw)

@@ -107,7 +107,7 @@ role: cto
 | - | - | - | - | - | - | - |
 ```
 
-3. 本条经用户确认的修复方向决策入统一决策账本留痕：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -Checkpoint <名> -Decision <结论> [-Reason] [-Role CTO]`（同 `feature-design.md` 第三步）
+3. TREE 将用户原话和影响回报 Planner。以下登记仅适用于 FLOW。本条经用户确认的修复方向决策入统一决策账本留痕：`delivery-bridge.cmd -Command decide -Kind checkpoint -Archive <归档> -File <决策.json>`（同 `feature-design.md` 第三步）
 4. 调用 rdd-flow add-design 追加设计文档路径，然后 `set-route -To "DEV" -Phase IMPL` 推进路由（同任务还有其他设计阶段角色时先阶段内收窄，语义见 `feature-design.md` 第三步）
 5. 按 `rdd-engine/references/transition-guide.md` 的**上游协议 4 步硬流程**执行角色交接（路由已更新 → 运行 next → 推荐角色请求确认 → 生成 packet 按模式分支）。
 

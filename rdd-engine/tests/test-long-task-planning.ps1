@@ -29,6 +29,7 @@
 # Runs the production interpreters (Windows PowerShell 5.1) against a throwaway git repo.
 # Exit code 0 = all green.
 
+param([ValidateSet('batch','recovery')][string]$ReworkCase)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -194,6 +195,7 @@ function Do-Deliver { param([string]$RunId, [string]$NodeId, [string]$Role, [str
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', $RunId, '-NodeId', $NodeId, '-Role', $Role)
     if ($r.json.success -ne $true) { throw "claim failed ($NodeId/$Role): $($r.raw)" }
     $cb = New-Cb $NodeId $Ref $Qualified
+    if ($Role -eq 'QA') { & "$PSScriptRoot/qa-test-fixture.ps1" $Work $RunId $NodeId $cb }
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', $cb)
     if ($r.json.success -ne $true) { throw "report failed ($NodeId/$Role): $($r.raw)" }
     return $r
@@ -212,9 +214,20 @@ function Write-AcceptanceReport { param([string]$ArchiveRel, [string]$Verdict = 
 }
 
 New-Item -ItemType Directory -Path $Work -Force | Out-Null
+if ($ReworkCase) {
+    $originalTemp=$env:TEMP
+    $env:RDD_PROJECT_ROOT=$Work
+    $env:RDD_RUNTIME=''
+    $env:DSH_WEB_URL=''
+    $env:TEMP=$Work
+}
 $null = git init -q $Work 2>$null
 Push-Location $Work
 try {
+    if ($ReworkCase) {
+        & "$PSScriptRoot/acceptance-rework-cases.ps1"
+        return
+    }
     # ================= L1: PLAN_MISSING + zero residue =================
     $arch1 = New-Archive 'lp-l1' '[{"title":"L1a","requirement":"requirements/t1.md","currentOwners":["QA"],"designDocs":[]},{"title":"L1b","requirement":"requirements/t2.md","currentOwners":["QA"],"designDocs":[]}]' $Script:DeclaredBlock
     $r = Invoke-Bridge @('-Command', 'promulgate', '-TaskJson', ($arch1 + '/task.json'), '-NoPush')
@@ -303,6 +316,7 @@ try {
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-lp-l6', '-NodeId', $h6b, '-Role', 'QA')
     Assert-True ($r.json.success -eq $true) 'L6 gate open -> S2 task claimable' ($r.raw)
     $cb6b = New-Cb $h6b "$arch6/requirements/t2.md"
+    & "$PSScriptRoot/qa-test-fixture.ps1" $Work 'deliver-lp-l6' $h6b $cb6b
     $null = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-lp-l6', '-Worker', 'QA', '-CallbackFile', $cb6b)
     $r = Do-Settle 'deliver-lp-l6' $h6b
     Assert-True ($r.json.success -eq $true) 'L6 S2 task settle ok' ($r.raw)
@@ -384,11 +398,15 @@ try {
     Assert-True ($r.json.success -eq $true) 'L9 promulgate ok' ($r.raw)
     $b = Read-BridgeJson 'deliver-lp-l9'
     $h9 = [string]$b.tasks.'1'.stages.QA
-    Do-Deliver 'deliver-lp-l9' $h9 'QA' "$arch9/requirements/t1.md" $false     # unqualified: no extras.verification
+    Do-Deliver 'deliver-lp-l9' $h9 'QA' "$arch9/requirements/t1.md"
+    # Loss of the local receipt after report must also fail the settle check.
+    $oldUserRoot = $env:RDD_USER_ROOT
+    $env:RDD_USER_ROOT = Join-Path $Work 'empty-history'
     $r = Do-Settle 'deliver-lp-l9' $h9
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'SETTLE_EVIDENCE_REJECTED') 'L9 unqualified delivery rejected at settle' ($r.raw)
     $r = Invoke-Bridge @('-Command', 'reclaim', '-RunId', 'deliver-lp-l9', '-NodeId', $h9)
     Assert-True ($r.json.success -eq $true -and [string]$r.json.data.mode -eq 'rejected-delivery') 'L9 reclaim recovers the rejected delivery' ($r.raw)
+    $env:RDD_USER_ROOT = $oldUserRoot
     $log9 = Read-PlanLog 'deliver-lp-l9'
     Assert-True (@($log9 | Where-Object { [string]$_.kind -eq 'deviation' -and [string]$_.event -eq 'reclaim' }).Count -ge 1) 'L9 plan-log records the reclaim deviation event'
     # 9b: replan over a stage whose acceptance already passed -> invalidation wave (防闸门虚开)
@@ -619,6 +637,7 @@ try {
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', 'deliver-lp-l14', '-NodeId', $w14b, '-Role', 'QA')
     Assert-True ($r.json.success -eq $true) 'L14 wake 闸门开 → S2 任务可认领' ($r.raw)
     $cb14b = New-Cb $w14b "$arch14/requirements/t2.md"
+    & "$PSScriptRoot/qa-test-fixture.ps1" $Work 'deliver-lp-l14' $w14b $cb14b
     $null = Invoke-Leaf @('-Command', 'report', '-RunId', 'deliver-lp-l14', '-Worker', 'QA', '-CallbackFile', $cb14b)
     $r = Do-Settle 'deliver-lp-l14' $w14b
     Assert-True ($r.json.success -eq $true) 'L14 wake S2 任务 settle ok' ($r.raw)
@@ -629,6 +648,11 @@ try {
 }
 finally {
     Pop-Location
+    if ($ReworkCase -and (Split-Path $Work -Leaf) -match '^long-task-planning-test-[0-9a-f]{8}$' -and
+        (Split-Path $Work -Parent) -eq $originalTemp.TrimEnd('\','/')) {
+        $env:TEMP=$originalTemp
+        Remove-Item -LiteralPath $Work -Force -Recurse
+    }
 }
 
 $failed = @($Results | Where-Object { -not $_.ok })

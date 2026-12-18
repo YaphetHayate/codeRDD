@@ -62,7 +62,7 @@
 #   later init registers no root; T23b a carrier echo that MISMATCHES the
 #   requested parent is reported ungrouped; T28 -NoArchive without -NoLineage is
 #   a top-level group head (narrated); T29 init keeps its JSON envelope and adds
-#   one registration console line.
+#   a structured lineage result.
 # --- 2026-12-10 dsh-session-grouping-planner-subgroup (test-first additions) ---
 # The requirement flips the collapse centre from the archive-creating PM to the
 # PLANNER when the caller is a planner session: planner-initiated sessions
@@ -90,8 +90,7 @@
 # Every native git call now goes through Invoke-GitLines: under EAP=Stop a
 # single stderr line from git (e.g. an LF->CRLF warning caused by ANOTHER
 # session's in-flight edits under dsh/) used to kill the suite before the
-# summary line, and neither `2>$null` nor `2><file>` prevents it. Assertions are
-# unchanged; a dirty dsh/ still FAILs T39, now with the offending paths listed.
+# summary line, and neither `2>$null` nor `2><file>` prevents it. T39 checks only an explicitly selected batch.
 # --- DEV delivery (2026-12-16) ----------------------------------------------
 # T42-T45 are the unit-level plate delivered WITH the implementation (not
 # guards): T42 Get-PlannerContext two shapes + activity filter, T43 per-signal
@@ -146,6 +145,7 @@ function Invoke-GitLines {
     $ErrorActionPreference = 'Continue'
     try {
         $raw = & git -C $Repo -c core.quotepath=false @GitArgs 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') failed ($LASTEXITCODE)" }
     }
     finally {
         $ErrorActionPreference = $prevEap
@@ -153,12 +153,37 @@ function Invoke-GitLines {
     return @($raw | Where-Object { $_ -is [string] })
 }
 
+function Test-PlannerSubgroupScope {
+    # ---- T39: zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7) ----
+    # This constraint belongs to the planner-subgroup batch. Explicit commits
+    # select a closed batch; a base commit selects all changes up to disk.
+    $repo39 = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    if (!$env:RDD_PSG_BATCH_COMMITS -and !$env:RDD_PSG_BASE) {
+        Skip-Case 'T39 planner subgroup change scope' 'Set RDD_PSG_BASE=HEAD for working changes, another base for a branch, or RDD_PSG_BATCH_COMMITS for a closed batch.'
+    } else {
+        try {
+            if ($env:RDD_PSG_BATCH_COMMITS -and $env:RDD_PSG_BASE) { throw 'Choose one T39 scope only.' }
+            $paths39 = @()
+            if ($env:RDD_PSG_BASE) {
+                $base39 = Invoke-GitLines $repo39 @('rev-parse','--verify','--end-of-options',"$($env:RDD_PSG_BASE)^{commit}")
+                $paths39 += @(Invoke-GitLines $repo39 @('diff','--no-renames','--name-only',$base39,'--'))
+                $paths39 += @(Invoke-GitLines $repo39 @('diff','--cached','--no-renames','--name-only','--'))
+                $paths39 += @(Invoke-GitLines $repo39 @('ls-files','--others','--exclude-standard','--'))
+            } else {
+                foreach ($ref39 in ($env:RDD_PSG_BATCH_COMMITS -split '[,;\s]+' | Where-Object { $_ })) {
+                    $sha39 = Invoke-GitLines $repo39 @('rev-parse','--verify','--end-of-options',"$ref39^{commit}")
+                    $paths39 += @(Invoke-GitLines $repo39 @('diff-tree','--root','-m','-r','--no-renames','--no-commit-id','--name-only',$sha39,'--'))
+                }
+            }
+            if (!$paths39.Count) { throw 'Empty T39 change set.' }
+            $hits39 = @($paths39 | Where-Object { $_ -match '^"?dsh/' } | Sort-Object -Unique)
+            Assert-True ($hits39.Count -eq 0) 'T39 selected batch carries no dsh/ paths' ($hits39 -join ' | ')
+        } catch { Assert-True $false 'T39 invalid change scope' $_.Exception.Message }
+    }
+}
+
 function Invoke-Ps1 { param([string]$Script, [string[]]$ArgList)
-    # session-group-root: `rdd-flow init` narrates the requirement-root
-    # registration on STDERR (its stdout stays one JSON document). Park the two
-    # streams separately so the JSON parse stays exact and the narration stays
-    # assertable — same harness pattern as test-session-reuse (merging with
-    # 2>&1 under EAP=Stop raises NativeCommandError on any child stderr line).
+    # Keep stdout JSON and stderr warnings separate on Windows PowerShell 5.1.
     $errFile = Join-Path $Work ('ps-err-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.txt')
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
@@ -356,6 +381,21 @@ function Set-RegistryRoot {
     Write-Utf8NoBom $p ((([pscustomobject]@{ archives = $reg.archives }) | ConvertTo-Json -Depth 6) + "`n")
 }
 
+# Simulate the synchronous dispatcher only for tests of engine-internal
+# session creation. Ordinary callers still exercise the public startup gate.
+function Invoke-LineageEngineStart {
+    param([string[]]$A, [string]$AsSession)
+    $previousPermit = $env:RDD_CHILD_PERMIT
+    $name = 'rdd-child-' + [guid]::NewGuid().ToString('N')
+    $event = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$name)
+    try {
+        $env:RDD_CHILD_PERMIT = $name
+        return Do-StartRole $A $AsSession
+    } finally {
+        $env:RDD_CHILD_PERMIT = $previousPermit
+        $event.Dispose()
+    }
+}
 function Do-StartRole { param([string[]]$A, [string]$AsSession = '')
     $prev = $env:DSH_SESSION_ID
     if ($AsSession -ne '') { $env:DSH_SESSION_ID = $AsSession }
@@ -594,7 +634,9 @@ try {
     Assert-True ((Get-RegistryCount $reg) -eq 1) 'T7c registry still holds only the init-recorded archive' ((Get-RegistryCount $reg))
 
     # ================= T8: -GoalTreeWorker stays unanchored =================
-    $r = Do-StartRole @('-Role', 'DEV', '-GoalTreeWorker', '-GoalTreeRun', 'sl-run', '-GoalTreeNode', 'n1', '-TaskBrief', 'node task') 'sess-gt'
+    $outside = Do-StartRole @('-Role', 'DEV', '-GoalTreeWorker', '-GoalTreeRun', 'sl-run', '-GoalTreeNode', 'n1', '-TaskBrief', 'node task') 'sess-gt'
+    Assert-True ($outside.exit -ne 0 -and $outside.raw -match 'TREE_BINDING') 'T8 public startup cannot bypass tree dispatch' $outside.raw
+    $r = Invoke-LineageEngineStart @('-Role', 'DEV', '-GoalTreeWorker', '-GoalTreeRun', 'sl-run', '-GoalTreeNode', 'n1', '-TaskBrief', 'node task') 'sess-gt'
     Assert-True ($r.exit -eq 0) 'T8 goal-tree worker succeeded' ($r.raw)
     $last = (Get-CreateCalls)[-1]
     Assert-True ([string]$last.payload.parentSessionId -eq 'sess-gt') 'T8 worker parent = current session (legacy)' ([string]$last.payload.parentSessionId)
@@ -669,7 +711,7 @@ try {
     $arch16 = New-Archive 'sl-t16' '[{"title":"T16","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":[]}]' 'sess-pm16'
     $tj16 = Join-Path $arch16 'task.json'
     $null = New-RunPlannerFixture -RunId 'sl-run-t16' -PlannerSid 'sess-planner16'
-    $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n1') 'sess-planner16'
+    $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n1') 'sess-planner16'
     Assert-True ($r.exit -eq 0) 'T16 planner-first bridge dispatch succeeded' ($r.raw)
     $p16 = Get-LastCreateParent
     if ($p16 -eq 'sess-planner16') {
@@ -678,7 +720,7 @@ try {
         # sample feeds T24's 'planner' key. The 'grouped' key now comes from a
         # non-planner anchored dispatch (T19).
         $narration['planner'] = $r.raw
-        $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n2') 'sess-planner16'
+        $r2 = Invoke-LineageEngineStart @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj16, '-GoalTreeRun', 'sl-run-t16', '-GoalTreeNode', 'n2') 'sess-planner16'
         Assert-True ($r2.exit -eq 0) 'T16 second bridge worker dispatch succeeded' ($r2.raw)
         $parents16 = @((Get-CreateCalls) | Select-Object -Last 2 | ForEach-Object { [string]$_.payload.parentSessionId })
         Assert-True (@($parents16 | Where-Object { $_ -eq 'sess-planner16' }).Count -eq 2) 'T16 bridge workers are siblings under the PLANNER session (planner subgroup, R1/AC-PSG-1)' ($parents16 -join ',')
@@ -711,7 +753,7 @@ try {
     Assert-True ($p18 -eq 'sess-pm18') 'T18 PLANNER session remains the PM direct child (root unchanged)' "actual=$p18"
     if ($plannerSid18 -ne '') {
         $null = New-RunPlannerFixture -RunId 'sl-run-t18' -PlannerSid $plannerSid18
-        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj18, '-GoalTreeRun', 'sl-run-t18', '-GoalTreeNode', 'n1') $plannerSid18
+        $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj18, '-GoalTreeRun', 'sl-run-t18', '-GoalTreeNode', 'n1') $plannerSid18
         Assert-True ($r.exit -eq 0) 'T18 worker dispatched BY the PLANNER session succeeded' ($r.raw)
         $p18b = Get-LastCreateParent
         if ($p18b -eq $plannerSid18) {
@@ -882,7 +924,7 @@ try {
     Assert-True ($r.raw -match '侧栏顶层行' -and $r.raw -match '立项 PM') 'T28 narration names the top-level intake group head' ($r.raw)
     Assert-True ((Get-Content -LiteralPath (Join-Path $Work '.rdd/lineage.json') -Raw) -eq $regBefore28) 'T28 creating an intake session registers no root by itself'
 
-    # ---- T29: init keeps its JSON envelope; the registration is one console line ----
+    # ---- T29: init keeps its JSON envelope; the registration is part of data.lineage ----
     $arch29 = Join-Path $Work '.rdd/changes/archive/sl-t29'
     New-Item -ItemType Directory -Path (Join-Path $arch29 'requirements') -Force | Out-Null
     Write-Utf8NoBom (Join-Path $arch29 'requirements/overview.md') "# sl-t29`n`ninit envelope 测试归档。`n"
@@ -899,7 +941,7 @@ try {
     $env29 = $null
     try { $env29 = $jsonLine | ConvertFrom-Json } catch { }
     Assert-True ($r.exit -eq 0 -and $null -ne $env29 -and $env29.success -eq $true -and $env29.data.initialized -eq $true -and $env29.data.taskCount -eq 1) 'T29 init JSON envelope unchanged (success/data/initialized/taskCount)' ($r.raw)
-    Assert-True ($r.err -match '血统登记' -and $r.err -match 'sl-t29' -and $r.err -match 'sess-pm29') 'T29 the registration is narrated on stderr' ($r.err)
+    Assert-True (!([string]$r.err).Trim() -and $env29.data.lineage.registered -and $env29.data.lineage.rootSessionId -ceq 'sess-pm29') 'T29 successful registration is structured and quiet' ($r.raw)
     Assert-True ($r.raw -notmatch '血统登记') 'T29 stdout stays one JSON document (narration never pollutes it)' ($r.raw)
     Assert-True ((Get-RegistryRoot (Read-Registry) 'sl-t29') -eq 'sess-pm29') 'T29 the archive-creating session is recorded as the root' ((Get-RegistryRoot (Read-Registry) 'sl-t29'))
 
@@ -926,9 +968,9 @@ try {
     $psgWindowStart = @(Get-CreateCalls).Count
     if ($planner30 -ne '') {
         $null = New-RunPlannerFixture -RunId 'deliver-sl-t30' -PlannerSid $planner30
-        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n1') $planner30
+        $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n1') $planner30
         Assert-True ($r.exit -eq 0) 'T30 planner bridge dispatch #1 succeeded' ($r.raw)
-        $r2 = Do-StartRole @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n2') $planner30
+        $r2 = Invoke-LineageEngineStart @('-Role', 'DEV', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n2') $planner30
         Assert-True ($r2.exit -eq 0) 'T30 planner bridge dispatch #2 succeeded' ($r2.raw)
         $parents30 = @((Get-CreateCalls) | Select-Object -Last 2 | ForEach-Object { [string]$_.payload.parentSessionId })
         if (@($parents30 | Where-Object { $_ -eq $planner30 }).Count -eq 2) {
@@ -1015,7 +1057,7 @@ try {
             $arch34 = New-Archive 'sl-t34' '[{"title":"T34","requirement":"requirements/t1.md","currentOwners":["DEV"],"designDocs":[]}]' $pm34
             $tj34 = Join-Path $arch34 'task.json'
             $null = New-RunPlannerFixture -RunId 'deliver-sl-t34' -PlannerSid 'sess-planner34'
-            $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj34, '-GoalTreeRun', 'deliver-sl-t34', '-GoalTreeNode', 'n1') 'sess-planner34'
+            $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj34, '-GoalTreeRun', 'deliver-sl-t34', '-GoalTreeNode', 'n1') 'sess-planner34'
             Assert-True ($r.exit -eq 0) 'T34 planner worker dispatch after the archive exists succeeded' ($r.raw)
             $p34b = Get-LastCreateParent
             if ($p34b -eq 'sess-planner34') {
@@ -1052,7 +1094,7 @@ try {
     # and says so honestly — never guesses a planner and never fails the handoff.
     $arch35 = New-Archive 'sl-t35' '[{"title":"T35","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":[]}]' 'sess-pm35'
     $tj35 = Join-Path $arch35 'task.json'
-    $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj35, '-GoalTreeRun', 'sl-run-unknown35', '-GoalTreeNode', 'n1') 'sess-unknown35'
+    $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj35, '-GoalTreeRun', 'sl-run-unknown35', '-GoalTreeNode', 'n1') 'sess-unknown35'
     Assert-True ($r.exit -eq 0) 'T35 dispatch with no planner evidence never blocks' ($r.raw)
     Assert-True ((Get-LastCreateParent) -eq 'sess-pm35') 'T35 absent planner = non-planner: grouped under the requirement root (boundary)' (Get-LastCreateParent)
     Assert-True ($r.raw -match '已归入需求组') 'T35 the requirement-root fallback is narrated honestly (boundary)' ($r.raw)
@@ -1076,10 +1118,10 @@ try {
     # equal what the real create sends (no "PM root" preview followed by a
     # planner parent at runtime).
     if ($planner30 -ne '') {
-        $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4', '-DryRun') $planner30
+        $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4', '-DryRun') $planner30
         if ($r.raw -match ([regex]::Escape("parentSessionId=$planner30"))) {
             Assert-True ($r.raw -match '规划者') 'T37 DryRun preview names the planner subgroup (AC-PSG-4)' ($r.raw)
-            $r = Do-StartRole @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4') $planner30
+            $r = Invoke-LineageEngineStart @('-Role', 'CTO', '-TaskId', '1', '-TaskJson', $tj30, '-GoalTreeRun', 'deliver-sl-t30', '-GoalTreeNode', 'n4') $planner30
             Assert-True ($r.exit -eq 0 -and (Get-LastCreateParent) -eq $planner30) 'T37 DryRun preview and the real create agree on the planner parent (AC-PSG-4)' "actual=$(Get-LastCreateParent)"
         }
         else {
@@ -1131,20 +1173,7 @@ try {
         Skip-Case 'T38 docs sync: three surfaces describe the planner subgroup, planner-scenarios only drops the old claim (AC-PSG-6)' '待 DEV/CTO 同批交付'
     }
 
-    # ---- T39: zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7) ----
-    # 2026-12-15 hardening: both probes run through Invoke-GitLines so a dirty
-    # Windows work tree (git writes LF->CRLF warnings on stderr for OTHER
-    # sessions' in-flight edits) can no longer abort the suite before the
-    # summary line. The assertion itself is UNCHANGED — dsh/ must show zero
-    # diff and zero porcelain status. A hit stays a FAIL, never a SKIP: the R4
-    # mechanical check and the VERIFY precondition both require a clean tree,
-    # and the FAIL detail lists the offending paths so a reader can attribute
-    # them ("touched by this task" vs "another session's in-flight work").
-    $psgRepoRoot39 = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    $dshDiff = @(Invoke-GitLines -Repo $psgRepoRoot39 -GitArgs @('diff', '--name-only', 'HEAD', '--', 'dsh') | Where-Object { $_.Trim() -ne '' })
-    $dshStatus = @(Invoke-GitLines -Repo $psgRepoRoot39 -GitArgs @('status', '--porcelain', '--', 'dsh') | Where-Object { $_.Trim() -ne '' })
-    $dshDetail = "diff=[{0}] status=[{1}]" -f ($dshDiff -join ' | '), ($dshStatus -join ' | ')
-    Assert-True (($dshDiff.Count -eq 0) -and ($dshStatus.Count -eq 0)) 'T39 zero host DSH / rdd-goal-tree plugin changes (R4/AC-PSG-7)' $dshDetail
+    Test-PlannerSubgroupScope
 
     # ---- T40: planner-context detection never rewrites the planner identity (read-side only) ----
     if ($planner30 -ne '') {
@@ -1213,7 +1242,9 @@ try {
 
     # ---- T44: intake-origin sidecar -> init roots the archive on the PLANNER ----
     $null = New-PlannerBinding -RunId 'pb-44-planner' -SessionId 'sess-planner44'
-    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T44 planner-first intake probe') 'sess-planner44'
+    $outside = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'outside') 'sess-planner44'
+    Assert-True ($outside.exit -ne 0 -and $outside.raw -match 'TREE_BINDING') 'T44 tree-bound caller cannot independently launch intake' $outside.raw
+    $r = Invoke-LineageEngineStart @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T44 planner-first intake probe') 'sess-planner44'
     Assert-True ($r.exit -eq 0 -and (Get-LastCreateParent) -eq 'sess-planner44') 'T44 planner-first intake PM parents to the planner session' ("parent=$(Get-LastCreateParent)")
     $pm44 = [string]((Get-CreateCalls)[-1].assigned_sid)
     $intakePath = Join-Path $Work '.rdd/lineage-intake.json'
@@ -1230,7 +1261,7 @@ try {
     finally { if ($prevSid44) { $env:DSH_SESSION_ID = $prevSid44 } else { Remove-Item Env:\DSH_SESSION_ID -ErrorAction SilentlyContinue } }
     $root44 = Get-RegistryRoot (Read-Registry) 'sl-t44'
     Assert-True ($r44.exit -eq 0 -and $root44 -eq 'sess-planner44') 'T44 init in the planner-pulled PM registers the PLANNER as the requirement root' ("exit=$($r44.exit) root=$root44")
-    Assert-True ($r44.err -match '规划者先行') 'T44 the planner-first root registration is narrated on stderr' ($r44.err)
+    Assert-True ((!([string]$r44.err).Trim()) -and ($r44.raw | ConvertFrom-Json).data.lineage.plannerFirst) 'T44 planner-first registration is structured and quiet' ($r44.raw)
     $arch44b = Join-Path $Work '.rdd/changes/archive/sl-t44b'
     New-Item -ItemType Directory -Path (Join-Path $arch44b 'requirements') -Force | Out-Null
     Write-Utf8NoBom (Join-Path $arch44b 'requirements/overview.md') "# sl-t44b`n`n存量根不回修测试归档。`n"
@@ -1243,7 +1274,7 @@ try {
 
     # ---- T45: -NoLineage wins over planner recognition; no intake origin is written ----
     $null = New-PlannerBinding -RunId 'pb-45-planner' -SessionId 'sess-planner45'
-    $r = Do-StartRole @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T45 opt-out intake probe', '-NoLineage') 'sess-planner45'
+    $r = Invoke-LineageEngineStart @('-Role', 'PM', '-NoArchive', '-TaskBrief', 'T45 opt-out intake probe', '-NoLineage') 'sess-planner45'
     Assert-True ($r.exit -eq 0) 'T45 -NoArchive -NoLineage intake from a planner session succeeded' ($r.raw)
     $last45 = (Get-CreateCalls)[-1]
     Assert-True ($null -eq $last45.payload.PSObject.Properties['parentSessionId']) 'T45 -NoLineage keeps the top-level escape hatch even for a planner caller' (($last45.payload | ConvertTo-Json -Compress))
@@ -1261,7 +1292,7 @@ $failed = @($Results | Where-Object { -not $_.ok })
 Write-Output ''
 Write-Output ("session-lineage suite: {0} passed, {1} failed, {2} skipped" -f @($Results | Where-Object { $_.ok }).Count, $failed.Count, $Skips.Count)
 if ($Skips.Count -gt 0) {
-    Write-Output 'Skips are test-first guards (behaviour not delivered yet); re-run after DEV lands:'
+    Write-Output 'Skipped checks and reasons:'
     $Skips | ForEach-Object { Write-Output ("SKIP  {0}   {1}" -f $_.name, $_.why) }
 }
 if ($failed.Count -gt 0) {

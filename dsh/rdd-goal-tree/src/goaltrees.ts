@@ -315,7 +315,21 @@ export interface GoalTreeBridgeView {
 }
 
 /** One run's whole status as the bar consumes it. */
+export interface DirectJob {
+  id: string
+  role: string
+  status: string
+  kind: string
+  session: string
+  result: string
+  artifact: string
+  at: string
+  delivered?: boolean
+}
+
 export interface GoalTreeRunView {
+  direct?: DirectJob[]
+  waiting?: string[]
   runId: string
   state: string
   goal: string
@@ -344,6 +358,7 @@ export interface GoalTreeRunView {
 
 /** One ledger report entry (the callback payload's source facts). */
 export interface GoalTreeReportEntry {
+  autoAdvance?: boolean
   runId: string
   entryId: string
   nodeId: string
@@ -1419,6 +1434,9 @@ async function fingerprintRun(runDir: string): Promise<string> {
     stampOf(join(runDir, 'state', 'tree.json')),
     stampOf(join(runDir, 'state', 'round-log.jsonl')),
     stampOf(join(runDir, 'state', 'planner.json')),
+    stampOf(join(runDir, 'state', 'direct.json')),
+    stampOf(join(runDir, 'state')),
+    stampOf(join(runDir, DELIVERED_MARKERS_FILE)),
     // bridge.json feeds the round/task-card aggregation (read-only): a graft or
     // settle write must invalidate the cached view, same as tree.json.
     stampOf(join(runDir, 'bridge.json')),
@@ -2037,7 +2055,7 @@ async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: strin
   if (ctx.docJobs.length > 0) await Promise.all(ctx.docJobs)
   if (ctx.reportJobs.length > 0) await Promise.all(ctx.reportJobs)
   const updatedAt = await readUpdatedAt(inputs.tree, stateDir)
-  return buildRunView(inputs.manifest, {
+  const view = buildRunView(inputs.manifest, {
     runId,
     roundsUsed,
     openRound,
@@ -2047,6 +2065,16 @@ async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: strin
     planner: inputs.planner,
     bridge: bridgeView,
   })
+  const direct = await readJson(join(stateDir, 'direct.json'))
+  if (Array.isArray(direct?.jobs)) {
+    const markers = await readDeliveredMarkers(runDir)
+    view.direct = (direct.jobs as DirectJob[]).filter(job => job?.id).map(job => ({
+      ...job, delivered: markers.has(`direct ${job.id}-${job.status}`),
+    }))
+  }
+  view.waiting = (await readdir(stateDir).catch(() => [] as string[]))
+    .flatMap(name => /^wait-n[0-9]+\.json$/.test(name) ? [name.slice(5, -5)] : [])
+  return view
 }
 
 /**
@@ -2254,6 +2282,7 @@ function parseLedgerEntry(line: string, runId: string): GoalTreeReportEntry | nu
     runId,
     entryId,
     nodeId,
+    ...(entry.auto_advance === true ? { autoAdvance: true } : {}),
     worker: str(entry.worker),
     verdict: str(callback.verdict),
     confidence: typeof callback.confidence === 'number' && Number.isFinite(callback.confidence) ? callback.confidence : null,

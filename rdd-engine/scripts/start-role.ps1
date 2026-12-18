@@ -20,6 +20,7 @@ param(
     # worker session can recognize the callback-to-Planner mode from its very
     # first turn. Absent (empty) → every backend's message stays byte-for-byte
     # identical to the pre-marker output (regression anchor).
+    [string]$DirectId = "",
     [string]$GoalTreeRun = "",
     [string]$GoalTreeNode = "",
 
@@ -97,13 +98,6 @@ param(
     # applies only under its full condition set; every non-gated call keeps
     # byte-for-byte identical behavior (regression anchor).
     [switch]$NoReuse,
-
-    # PLANNER uniqueness guard (planner-uniqueness-callback): explicit user
-    # override that skips ONLY the startup gate below — the session gets
-    # created, but the orchestration right and callback re-pointing still
-    # require the command-level lease (LEASE_HELD / lease -Takeover). Absent →
-    # an active delivery run rejects the startup with PLANNER_RUN_ACTIVE.
-    [switch]$Force,
 
     # 用法面（start-role-usage）：打印参数签名与常用形态后退出 0。两个拼写等价
     # （-Usage / -Help——实录验证 agent 的第一本能是 -Help）。
@@ -221,6 +215,7 @@ function Write-StartRoleResult {
         archive         = [string]$Archive
         title           = (Get-StartRoleResultTitle -PinnedTitle $Title -Archive $Archive)
         pointer_message = [string]$PointerMessage
+        decision_refs   = @($script:sentDecisionRefs | Where-Object { $_ })
         reused          = $Reused
         backend         = $(if ([string]::IsNullOrWhiteSpace([string]$mode)) { "" } else { [string]$mode })
         role            = [string]$Role
@@ -265,7 +260,7 @@ function Show-Usage {
 参数速览:
   -Role            目标角色（必填）
   -TaskId          归档任务号（>=1，配合归档锚定）
-  -TaskJson        显式归档路径（缺省=最新归档兜底；新需求请改用 -NoArchive 显式绕开；直交时显式给出才算「有锚」）
+  -TaskJson        显式归档路径（单任务必须显式指定；新需求请改用 -NoArchive 显式绕开；直交时显式给出才算「有锚」）
   -NoArchive       新需求形态：brief 为唯一锚，跳过归档解析（需 -TaskBrief/-TaskBriefFile）
   -TaskBrief       任务简报（仅 ASCII 短语；CJK 富文本必走 -TaskBriefFile 文件通道）
   -TaskBriefFile   简报文件（UTF-8，内容逐字替换 -TaskBrief——防 cmd 重解析静默损坏）
@@ -279,7 +274,6 @@ function Show-Usage {
   -DshUrl / -PlusUrl   后端地址覆盖（缺省自动判后端：RDD_RUNTIME=app→Plus；DSH_WEB_URL→dsh；否则 CLI）
   -Project         项目根覆盖（缺省=项目根定位链）
   -RunId           PLANNER 续跑 run
-  -Force           PLANNER 绕过启动门（命令级租约门仍在）
   -DryRun          只打印指针不实发（三种后端均支持）
 "@ 
 }
@@ -355,19 +349,6 @@ function Resolve-AbsolutePath {
         $Path = Join-Path $Root $Path
     }
     return (Resolve-Path -LiteralPath $Path -ErrorAction SilentlyContinue).Path
-}
-
-function Find-LatestTaskJson {
-    param([string]$Root)
-    $archiveRoot = Join-Path $Root ".rdd\changes\archive"
-    if (-not (Test-Path -LiteralPath $archiveRoot -PathType Container)) { return "" }
-    $candidates = Get-ChildItem -LiteralPath $archiveRoot -Directory -ErrorAction SilentlyContinue |
-        ForEach-Object { Join-Path $_.FullName "task.json" } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
-    if (-not $candidates -or $candidates.Count -eq 0) { return "" }
-    # 归档名以 YYYY-MM-DD 开头，按名降序取最新
-    # Select-Object -First 1 避免 Sort-Object 单元素返回字符串后被 [0] 索引成字符
-    return $candidates | Sort-Object -Descending | Select-Object -First 1
 }
 
 function Test-ActiveDeliveryRun {
@@ -545,13 +526,13 @@ function Build-GoalTreeWorkerMessage {
         "$taskPart`n" +
         "`n" +
         "## 执行协议（硬顺序）`n" +
-        "1) 领取节点（会话第一动作）：goal-tree-leaf.cmd -Command claim -RunId $GoalTreeRun -NodeId $GoalTreeNode -Worker $roleLower" +
-        "（被拒按输出提示处理：NODE_NOT_CLAIMABLE=他人已领可改领 next 清单其他节点，NODE_BLOCKED_BY_DEPS=依赖未满足）；`n" +
+        "1) 领取节点（会话第一动作）：goal-tree-leaf.cmd -Command claim -RunId $GoalTreeRun -NodeId $GoalTreeNode -Worker $roleLower -DispatchId <唤醒消息中的派发编号>" +
+        "（被拒即停止，不改领其他节点）；`n" +
         "2) 按任务与你的角色方法执行，证据引用范围以该 run 的 ref_roots 为准（越界引用会被引擎拒采）；`n" +
         "3) 回写回调（先写文件后提交）：`n" +
         "   a. 完整过程写 .rdd/goal-trees/$GoalTreeRun/report/workers/$GoalTreeNode.md（回调的 full_report 指向它）；`n" +
         "   b. 回调 JSON 按 rdd-engine/references/goal-tree-guide.md 回调契约构造（verdict/confidence/summary≤600字符/citations/next_suggestion）；`n" +
-        "   c. goal-tree-leaf.cmd -Command report -RunId $GoalTreeRun -Worker $roleLower -CallbackFile <cb.json>；`n" +
+        "   c. goal-tree-leaf.cmd -Command report -RunId $GoalTreeRun -Worker $roleLower -ClaimId <claim_id> -CallbackFile <cb.json>；`n" +
         "4) 回读 report 输出的 validation 字段（invalid→按 reasons 修正后重新 report；downgraded→正常入账）；claim/report 之外的树变更都由规划者负责。`n" +
         (Get-GoalTreeMarker).TrimStart())
 }
@@ -700,7 +681,7 @@ function Get-RunShortName {
         $taskJsonAbs = Resolve-AbsolutePath -Path $TaskJson -Root $root
     }
     else {
-        $taskJsonAbs = Find-LatestTaskJson -Root $root
+        $taskJsonAbs = ""
     }
     if (-not $taskJsonAbs) { return "" }
     return (ConvertTo-RunShortName (Split-Path -Leaf (Split-Path -Parent $taskJsonAbs)))
@@ -815,12 +796,12 @@ function Build-PromptMessage {
     # 斜杠命令可加载），CLI 预填消息本身携带身份引导——指向 planner-guide.md。
     if ($Role -eq "PLANNER") {
         if (-not [string]::IsNullOrWhiteSpace($RunId)) {
-            return "你是 RDD PLANNER（规划者）。先读 rdd-engine/references/planner-guide.md，然后执行 delivery-bridge resume -RunId $RunId 续跑交付。"
+            return "你是 RDD PLANNER（规划者）。先读 rdd-engine/references/planner-guide.md，需接管时先 lease -Acquire -Takeover，然后执行 delivery-bridge resume -RunId $RunId 续跑交付。"
         }
         $taskJsonAbs = if (-not [string]::IsNullOrWhiteSpace($TaskJson)) {
             Resolve-AbsolutePath -Path $TaskJson -Root $root
         } else {
-            Find-LatestTaskJson -Root $root
+            ""
         }
         if (-not $taskJsonAbs) {
             Write-Err "未找到 task.json。请用 -TaskJson 显式指定，或确保 .rdd/changes/archive/ 下有归档。"
@@ -844,7 +825,7 @@ function Build-PromptMessage {
         $taskJsonAbs = if (-not [string]::IsNullOrWhiteSpace($TaskJson)) {
             Resolve-AbsolutePath -Path $TaskJson -Root $root
         } else {
-            Find-LatestTaskJson -Root $root
+            ""
         }
         if (-not $taskJsonAbs) {
             Write-Err "未找到 task.json。请用 -TaskJson 显式指定，或确保 .rdd/changes/archive/ 下有归档。"
@@ -887,12 +868,11 @@ function Resolve-RuntimeMode {
 }
 
 function Resolve-TaskJsonAbsolute {
-    # Shared by both backends: resolve the task.json path (explicit -TaskJson or
-    # latest archive). Returns "" if none found.
+    # Resolve only the explicitly selected archive.
     if (-not [string]::IsNullOrWhiteSpace($TaskJson)) {
         return Resolve-AbsolutePath -Path $TaskJson -Root $root
     }
-    return Find-LatestTaskJson -Root $root
+    return ""
 }
 
 function Get-RelativePathFromRoot {
@@ -1201,7 +1181,7 @@ function Test-DirectHandoffAnchored {
     # 「直交有锚」单一谓词：Build-PointerMessage 与 Get-LineageAnchor 共用
     # （mirror rule——指针指向哪个归档，血统才认哪个归档）。只有 -Handoff
     # 形态受此约束：显式 -TaskJson 或 -TaskId>=1 才算锚定；其余形态（TaskId
-    # 模式 / PLANNER 接管）沿用归档解析（含既有「最新归档」兜底）。
+    # 模式 / PLANNER 接管）沿用归档解析（仅显式目标）。
     if ([string]::IsNullOrWhiteSpace($Handoff)) { return $true }
     if (-not [string]::IsNullOrWhiteSpace($TaskJson)) { return $true }
     return ($TaskId -ge 1)
@@ -1302,7 +1282,8 @@ function New-DshHandoffSession {
     # Write-PresetModelNote prints; a business error here (preset-model-*)
     # means the configured model was unusable and NO session was created.
     param([string]$Preset, [string]$LineageParent = "")
-    $ws = Invoke-DshApi -Method "workspace.create" -Payload @{ path = $root }
+    $workspace = if ($DirectId) { "$root/.rdd/goal-trees/$GoalTreeRun/direct/$DirectId" } else { $root }
+    $ws = Invoke-DshApi -Method "workspace.create" -Payload @{ path = $workspace }
     if ($ws.status -ne "ok") { return $ws }
     $createPayload = @{ workspaceId = [string]$ws.value.workspace.workspaceId; agentPreset = $Preset; modelPolicy = "preset-config" }
     if (-not [string]::IsNullOrWhiteSpace($LineageParent)) {
@@ -1629,6 +1610,33 @@ function Invoke-DshHandoff {
     $create = New-DshHandoffSession -Preset $Preset -LineageParent $lineage.parent
     if ($create.status -ne "ok") { return $create }
     $sessionId = [string]$create.value.sessionId
+    if ($DirectId) {
+        $file = "$root/.rdd/goal-trees/$GoalTreeRun/state/direct.json"
+        $book = Read-RddState $file
+        $job = @($book.jobs | Where-Object id -eq $DirectId)[0]
+        if (!$sessionId -or (Read-RddState (Get-RddFlowSessionPath $root $sessionId)) -or $job.status -ne 'dispatching' -or $job.role -ne $Role -or $sessionId -eq $env:DSH_SESSION_ID -or @(Get-RddBindings $root $sessionId).Count) {
+            Write-Err 'DIRECT_BUSY: cannot prove session isolation'
+        }
+        $probe = [Net.WebClient]::new()
+        try {
+            $probe.Proxy=$null
+            $guard = $probe.DownloadString("$DshUrl/rdd-goal-tree/liveness?session_id=$([uri]::EscapeDataString($sessionId))&direct=$DirectId&direct_probe=2") | ConvertFrom-Json
+        } catch { Write-Err 'DIRECT_GUARD: cannot verify the DSH workspace' }
+        finally { $probe.Dispose() }
+        if ($guard.direct_guard -isnot [bool] -or !$guard.direct_guard -or
+            $guard.workspace_verified -isnot [bool] -or $guard.callback_ready -isnot [bool]) {
+            Write-Err 'DIRECT_GUARD: update the DSH plugin to verify direct isolation and callbacks'
+        }
+        if (!$guard.workspace_verified) { Write-Err 'DIRECT_WORKSPACE: session workspace does not match this direct job' }
+        if (!$guard.callback_ready) { Write-Err 'DIRECT_CALLBACK: enable notifyPlanner and set scanIntervalMs above zero, then restart the plugin' }
+        $job.session=$sessionId
+        # The host may attempt claim immediately upon accepting the prompt.
+        $job.status='sent'
+        Save-RddState $file $book
+    }
+    if ($TaskId -ge 1 -and $TaskJson -and !$GoalTreeRun -and $Role -ne 'PLANNER') {
+        Set-RddFlowSession $root (Split-Path (Resolve-TaskJsonAbsolute) -Parent) $TaskId $Role $sessionId
+    }
     # session-group-root: four-state narration from the echo + the explicit
     # no-grouping intake marker (display-layer; never blocks the handoff).
     $lineageOutcome = Write-DshLineageOutcome -Intended $lineage -Create $create
@@ -1709,11 +1717,7 @@ function Test-PlannerTakeoverBlocked {
     # PLANNER uniqueness guard, takeover shape (-Role PLANNER, no -RunId):
     # probe the target archive for an active delivery run and print the
     # verdict. Returns $true ONLY after the PLANNER_RUN_ACTIVE reject banner
-    # was printed (the caller then exits 1); every pass-through path (-Force
-    # override, no task.json, probe self-failure → fail-open warn, no active
-    # run) returns $false with output/exit behavior byte-for-byte identical
-    # to the former inline guard (regression anchor).
-    if ($Force) { return $false }
+    # was printed. Resume with -RunId and respect the existing lease.
     $taskJsonProbe = Resolve-TaskJsonAbsolute
     if ([string]::IsNullOrWhiteSpace($taskJsonProbe)) { return $false }
     $probe = Test-ActiveDeliveryRun -TaskJsonAbs $taskJsonProbe
@@ -1726,13 +1730,76 @@ function Test-PlannerTakeoverBlocked {
     Write-Host "    run:   $($probe.runId)（state=$($probe.state)；节点 done $($probe.done)/$($probe.total)，claimed $($probe.claimed)，reported $($probe.reported)，pending $($probe.pending)）" -ForegroundColor Cyan
     Write-Host "    goal:  $($probe.goal)" -ForegroundColor Cyan
     Write-Host "[i] 续跑合法入口: start-role.cmd -Role PLANNER -RunId $($probe.runId)" -ForegroundColor Cyan
-    Write-Host "[i] 查看进度: delivery-bridge.cmd -Command status -RunId $($probe.runId)；确认原规划者会话已死后经 lease -RunId $($probe.runId) -Takeover 留痕接管（他人持新鲜租约时报 LEASE_HELD）" -ForegroundColor Cyan
-    Write-Host "[!] 用户显式裁决通道: 追加 -Force 强制启动——仅跳过本校验创建会话，编排权与回调投递仍受租约（LEASE_HELD / lease -Takeover）约束" -ForegroundColor Yellow
+    Write-Host "[i] 查看进度: delivery-bridge.cmd -Command status -RunId $($probe.runId)；确认原规划者会话已死后经 delivery-bridge.cmd -Command lease -RunId $($probe.runId) -Acquire -Takeover 留痕接管（他人持新鲜租约时报 LEASE_HELD）" -ForegroundColor Cyan
     return $true
 }
 
+. "$PSScriptRoot/lib/execution.ps1"
+function Add-ExecutionContext([string]$Text) {
+    if ($Appendix -like '【上游交付通知】*') { return $Text }
+    if ($DirectId) {
+        $job = @((Read-RddState "$root/.rdd/goal-trees/$GoalTreeRun/state/direct.json").jobs | Where-Object id -eq $DirectId)[0]
+        $cmd = $job.command
+        $receiptTool = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'pwsh' } else { 'bash' }
+        return "【TREE 直交】$Role run=$GoalTreeRun direct=$DirectId 仅限本会话私有目录。先用 $receiptTool 原样执行 $cmd 取得执行权。仅用 read 读 input.txt，用 write 写 output.txt。禁止操作主项目、共享资源、转派或启动 Planner。需要讨论、设计或协作时停下。结束、阻塞、失败或取消必须回调来源 Planner，执行 $cmd -DirectOutcome done|blocked|failed|cancelled -Reason '结果或原因'。用 $receiptTool 执行，四选一，原因只用中英文、数字、空格、逗号或句号，最多180字。"
+    }
+    if ($GoalTreeRun) {
+        $dir = "$root/.rdd/goal-trees/$GoalTreeRun/state"
+        $dispatch = Read-RddState "$dir/dispatch-$GoalTreeNode.json"
+        $claim = Read-RddState "$dir/claims/$GoalTreeNode.json"
+        $step = if ($ExistingSessionId -and $claim.dsh_session_id -ceq $ExistingSessionId -and $dispatch.state -ne 'reserved') {
+            "核对执行权，仅按本次指令续办，勿重复认领。claim_id=$($claim.claim_id)"
+        } else {
+            $entry = if ($GoalTreeWorker) { 'goal-tree-leaf.cmd' } else { 'delivery-bridge.cmd' }
+            "先用 $entry 认领，附 -DispatchId $($dispatch.id)，成功后开工。"
+        }
+        $prefix = "【TREE】$Role run=$GoalTreeRun node=$GoalTreeNode $step 用 goal-tree-leaf report 携带 -ClaimId 回报本树，禁止自行交接。"
+        if ($TaskId -gt 0) {
+            $bridge = Read-RddState "$dir/../bridge.json"
+            if ($bridge.archive -and $bridge.tasks) {
+                . "$PSScriptRoot/lib/requirement-decisions.ps1"
+                $requirement = $bridge.tasks.PSObject.Properties["$TaskId"].Value.requirement
+                $brief = Get-RddDecisionBrief $bridge.archive $requirement
+                if ($brief) { $prefix += "`n$brief" }
+            }
+        }
+    } elseif ($Role -eq 'PLANNER') { $prefix = "【TREE】PLANNER run=$RunId archive=$TaskJson 按 planner-guide 编排。" }
+    elseif ($NoArchive) { $prefix = "【FLOW 立项】$Role 尚无归档，立项后向发起方回报。" }
+    elseif ($TaskJson) { $prefix = "【FLOW】$Role archive=$TaskJson task=$TaskId 按归档认领和流转，向发起方回报。" }
+    else { $prefix = "【FLOW】$Role 仅按明确委托执行，未绑定归档不得猜测任务，向发起方回报。" }
+    if ($Text -match '(?s)^(/rdd-\S+)(.*)$') { return "$($Matches[1]) $prefix $($Matches[2])" }
+    return "$prefix $Text"
+}
 $root = Resolve-ProjectRoot
 $mode = Resolve-RuntimeMode
+if ($Handoff -and !(Resolve-AbsolutePath $Handoff $root)) { Write-Err 'HANDOFF_NOT_FOUND' }
+if ($TaskJson -and $RunId) { Write-Err 'TARGET_CONFLICT: use either RunId or TaskJson' }
+if ($TaskJson -and (!(Resolve-TaskJsonAbsolute) -or (Split-Path $TaskJson -Leaf) -ne 'task.json')) { Write-Err 'TASK_JSON_NOT_FOUND: specify a valid task.json' }
+if (($TaskId -ge 1 -or ($Role -eq 'PLANNER' -and !$RunId)) -and !$TaskJson) { Write-Err 'TASK_JSON_REQUIRED: specify -TaskJson' }
+if ($TaskJson -and $TaskId -ge 1) {
+    $tasks = @((Read-RddState (Resolve-TaskJsonAbsolute)).tasks | Where-Object id -eq $TaskId)
+    if ($tasks.Count -ne 1) { Write-Err 'TASK_NOT_FOUND: ambiguous or missing task' }
+}
+if ($DirectId -and ($mode -ne 'dsh' -or $ExistingSessionId -or $DirectId -notmatch '^d[a-f0-9]{32}$' -or !(Test-RddChild))) { Write-Err 'DIRECT_MODE: use goal-tree direct' }
+if (!(Test-RddChild)) {
+    $bindings = @(Get-RddBindings $root $env:DSH_SESSION_ID)
+    if ($env:DSH_SESSION_ID) {
+        $origin = Read-RddState (Get-RddFlowSessionPath $root $env:DSH_SESSION_ID)
+        if ($origin -and (!$TaskJson -or $TaskId -lt 1 -or $Role -eq 'PLANNER' -or $origin.archive -ne (Split-Path (Resolve-TaskJsonAbsolute) -Parent) -or $origin.task -ne $TaskId)) {
+            Write-Err 'FLOW_TARGET_MISMATCH'
+        }
+    }
+    if ($bindings.Count -or ($GoalTreeRun -and !$DryRun)) { Write-Err 'TREE_BINDING: use tree dispatch or goal-tree direct' }
+    if ($ExistingSessionId -and @(Get-RddBindings $root $ExistingSessionId).Count) { Write-Err 'SESSION_BOUND: cannot insert work into a tree session' }
+    if ($TaskJson -and $Role -ne 'PLANNER') {
+        $arch = Split-Path (Resolve-TaskJsonAbsolute) -Parent
+        foreach ($dir in Get-ChildItem "$root/.rdd/goal-trees" -Directory -ErrorAction SilentlyContinue) {
+            if ((Read-RddState "$($dir.FullName)/bridge.json").archive -eq $arch -and (Read-RddState "$($dir.FullName)/manifest.json").state -ne 'concluded') {
+                Write-Err 'TREE_OWNS_ARCHIVE: use delivery-bridge dispatch'
+            }
+        }
+    }
+}
 
 # --- single-point session-reuse shared library (single-point-session-reuse) ---
 # Anchor sidecar CRUD / liveness probe mirror / reentry quota gate / cap
@@ -1820,7 +1887,7 @@ if ($NoArchive) {
 #     fails OPEN (proceed + warn) — the command-level RUN_EXISTS/LEASE_HELD
 #     guards remain the hard backstop. No active run → output and behavior are
 #     identical to before (regression anchor; only one extra read-only child
-#     process). -Force skips ONLY this gate (explicit user override).
+#     process).
 #   * resume shape (-Role PLANNER -RunId <id>): the legal re-entry, never
 #     blocked; prints an advisory line naming the current lease holder.
 if ($Role -eq "PLANNER") {
@@ -1833,7 +1900,7 @@ if ($Role -eq "PLANNER") {
     else {
         $leaseHolder = Get-PlannerLeaseHolder -Root $root -RunId $RunId
         $holderText = if ($leaseHolder) { "当前租约持有者: $leaseHolder" } else { "当前无租约持有者记录（可能已过期或从未获取）" }
-        Write-Host "[i] PLANNER 续跑模式（run $RunId）为合法入口，不拦截；$holderText。若原规划者会话仍存活请勿并发操作——接管经 delivery-bridge.cmd -Command lease -RunId $RunId -Takeover 留痕。" -ForegroundColor Cyan
+        Write-Host "[i] PLANNER 续跑模式（run $RunId）为合法入口，不拦截；$holderText。若原规划者会话仍存活请勿并发操作——接管经 delivery-bridge.cmd -Command lease -RunId $RunId -Acquire -Takeover 留痕。" -ForegroundColor Cyan
     }
 }
 
@@ -1843,7 +1910,7 @@ if ($Role -eq "PLANNER") {
 # terminal window. On connection failure, fall back to the CLI backend so the
 # user is never blocked (the env marker can leak into a standalone shell).
 if ($mode -eq "app") {
-    $plusMessage = Build-PointerMessage
+    $plusMessage = Add-ExecutionContext (Build-PointerMessage)
     Write-Step "检测到 Plus 运行时，向应用层交接角色 $Role ..."
     $result = Invoke-PlusHandoff -Message $plusMessage
     if ($result) {
@@ -1884,7 +1951,7 @@ if ($mode -eq "dsh") {
         Write-Host "[i] -EmployeeId 属 Plus 语义，dsh 后端不适用，已忽略。" -ForegroundColor Yellow
     }
 
-    $pointerMessage = Build-PointerMessage
+    $pointerMessage = if ($DirectId) { Add-ExecutionContext '' } else { Add-ExecutionContext (Build-PointerMessage) }
     $preset = "rdd-" + $Role.ToLower()
 
     # --- auto session-reuse resolution gate (single-point-session-reuse) ------
@@ -1940,6 +2007,7 @@ if ($mode -eq "dsh") {
                 }
                 else {
                     Write-Host "[i] 会话复用：task $TaskId × $Role 的锚点会话 $($entry.sessionId) 存活（重入 $($entry.reentries)/$reentryMax）——指针投回原会话，保留其完整上下文（-NoReuse 可强制新建）。" -ForegroundColor Cyan
+                    if (@(Get-RddBindings $root $entry.sessionId).Count) { Write-Err 'SESSION_BOUND: cannot insert work into a tree session' }
                     $ExistingSessionId = $entry.sessionId
                 }
             }
@@ -1953,6 +2021,12 @@ if ($mode -eq "dsh") {
     # (+ the redo appendix when present). Failures never fall back to creating
     # a fresh session: the bridge classifies (pointer class) and decides; the
     # pointer message stays visible for a manual paste into the same session.
+    if ($ExistingSessionId -and !(Test-RddChild)) {
+        $previous = Read-RddState (Get-RddFlowSessionPath $root $ExistingSessionId)
+        if ($previous -and (!$TaskJson -or $previous.task -ne $TaskId -or $previous.role -ne $Role -or $previous.archive -ne (Split-Path (Resolve-TaskJsonAbsolute) -Parent))) {
+            Write-Err 'FLOW_TARGET_MISMATCH: session already assigned to another task or role'
+        }
+    }
     if (-not [string]::IsNullOrWhiteSpace($ExistingSessionId)) {
         if ($DryRun) {
             Write-Host "[DRYRUN] 模式:    dsh backend reuse ($DshUrl)" -ForegroundColor Yellow
@@ -2196,7 +2270,7 @@ if ($mode -eq "dsh") {
 $opencode = Find-OpencodeExecutable
 if (-not $opencode) { Write-Err "未找到 opencode（.cmd/.exe/.bat），请先安装 (npm install -g opencode-ai)" }
 
-$message = Build-PromptMessage
+$message = Add-ExecutionContext (Build-PromptMessage)
 $useWt = Test-WindowsTerminal
 
 if ($DryRun) {

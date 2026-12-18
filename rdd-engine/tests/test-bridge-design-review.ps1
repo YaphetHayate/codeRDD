@@ -51,6 +51,7 @@
 # Runs the production interpreters (Windows PowerShell 5.1) against a throwaway git repo.
 # Exit code 0 = all green.
 
+param([switch]$WakeOnly)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -177,6 +178,7 @@ function Do-Deliver { param([string]$RunId, [string]$NodeId, [string]$Role, [str
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', $RunId, '-NodeId', $NodeId, '-Role', $Role)
     if ($r.json.success -ne $true) { throw "claim failed ($NodeId/$Role): $($r.raw)" }
     $cb = New-Cb $NodeId $Refs
+    if ($Role -eq 'QA') { & "$PSScriptRoot/qa-test-fixture.ps1" $Work $RunId $NodeId $cb }
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', $cb)
     if ($r.json.success -ne $true) { throw "report failed ($NodeId/$Role): $($r.raw)" }
     return $r
@@ -234,10 +236,16 @@ function Write-UxDeliverables { param([string]$Archive, [string]$SidecarJson = '
     $archAbs = Join-Path $Work ('.rdd/changes/archive/' + $Archive)
     Write-Utf8NoBom (Join-Path $archAbs 'design/f-ux.md') (@(
         '# 设计附件 — SG6b', '',
+        '## 触发判定（排版决策门）', '', '- 触发判定：结构级（整页改版）', '',
         '## 需求覆盖映射', '', '| 需求 ID | 定稿稿 |', '|---|---|', '| R1 | final.html |', '',
         '## 1. 定稿产物索引与基底声明', '', '**基底声明**：真实截图（QA 渲染链）', '',
-        '## 7. 设计决策记录', '', '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+        '## 7. 设计决策记录', '', '| 决策 | 选择 |', '|---|---|', '| 排版方案 | 两栏 |'
     ) -join "`n")
+    # #2 排版决策门：账本双面（trigger + user decision）先落，产物后写（L4 天然满足）
+    Write-LayoutLedger ('.rdd/changes/archive/' + $Archive) @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Requirement 'f' -Scope 'structural' -At '2026-12-14T00:00:00Z'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -Requirement 'f' -Scope 'structural' -At '2026-12-15T00:00:00Z' -Decision 'B 单列分步')
+    )
     $mockups = Join-Path $archAbs 'design/mockups'
     New-Item -ItemType Directory -Path $mockups -Force | Out-Null
     Write-Utf8NoBom (Join-Path $mockups 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
@@ -247,6 +255,65 @@ function Write-UxDeliverables { param([string]$Archive, [string]$SidecarJson = '
     Write-Utf8NoBom (Join-Path $mockups 'final-index.json') ($fi | ConvertTo-Json -Depth 5)
     if ($SidecarJson -ne '') { Write-Utf8NoBom (Join-Path $mockups 'final.html.gate.json') $SidecarJson }
     if ($OtherSidecarJson -ne '') { Write-Utf8NoBom (Join-Path $mockups 'other.html.gate.json') $OtherSidecarJson }
+}
+
+# 排版决策门（#2）夹具：归档级账本条目与带声明的 -ux.md 附件。条目时间戳取固定过去
+# （2026-12-14/15），产物后写——L4「决策之后才生成定稿产物」天然满足；需要制造时序
+# 违规时显式传未来 at。
+function New-LayoutEntry { param([string]$Id = 'D90', [string]$Kind = 'layout_trigger', [string]$Requirement = 'f', [string]$Scope = 'structural', [string]$Decider = 'user', [string]$At = '', [string]$Decision = 'B 单列分步', [string]$RefEntry = '')
+    # 缺省 at = 当前时间 -2h（相对而非固定绝对日期：产物后写时 L4 在任何运行日都满足）
+    $atText = $At
+    if ([string]::IsNullOrWhiteSpace($atText)) { $atText = (Get-Date).ToUniversalTime().AddHours(-2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") }
+    $h = [ordered]@{
+        entry_id = $Id; at = $atText; kind = $Kind; decider = $Decider; role = 'UX'
+        decision = $Decision
+        checkpoint = $(if ($Kind -eq 'layout_trigger') { '排版决策门触发判定' } else { '排版决策（f）' })
+    }
+    if ($Requirement -ne '') { $h['requirement'] = $Requirement }
+    if ($Scope -ne '') { $h['scope'] = $Scope }
+    if ($RefEntry -ne '') { $h['ref_entry'] = $RefEntry }
+    return $h
+}
+
+function Write-LayoutLedger { param([string]$ArchiveRel, $Entries)
+    $archAbs = Join-Path $Work $ArchiveRel
+    $lines = @()
+    foreach ($e in @($Entries)) {
+        if ($null -ne $e) { $lines += ($e | ConvertTo-Json -Depth 6 -Compress) }
+    }
+    if ($lines.Count -eq 0) {
+        $p = Join-Path $archAbs 'decisions.jsonl'
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+        return
+    }
+    Write-Utf8NoBom (Join-Path $archAbs 'decisions.jsonl') (($lines -join "`n") + "`n")
+}
+
+# 带（或不带）触发判定声明的 v2 附件：G1 必备段齐全，声明段独立成段
+function Write-LayoutAttachment { param([string]$ArchiveRel, [string]$Declaration = '- 触发判定：结构级（整页改版）')
+    $doc = Join-Path $Work ($ArchiveRel + '/design/f-ux.md')
+    $lines = @('# 设计附件 — 排版决策门夹具', '')
+    if ($null -ne $Declaration -and $Declaration -ne '') {
+        $lines += @('## 触发判定（排版决策门）', '', $Declaration, '')
+    }
+    $lines += @(
+        '## 需求覆盖映射', '', '| 需求 ID | 范围 | 定稿稿 |', '|---|---|---|', '| R1 | 全部 | final.html |', '',
+        '## 1. 定稿产物索引与基底声明', '', '**基底声明**：真实截图（QA 渲染链）', '',
+        '## 7. 设计决策记录', '', '| 决策 | 选择 |', '|---|---|', '| 排版方案 | 两栏 |'
+    )
+    Write-Utf8NoBom $doc ($lines -join "`n")
+}
+
+# 定稿产物（final.html + final-index.json）+ 声明附件：G1/G2 合格形态
+function Write-LayoutDeliverables { param([string]$ArchiveRel, [string]$Declaration = '- 触发判定：结构级（整页改版）')
+    Write-LayoutAttachment -ArchiveRel $ArchiveRel -Declaration $Declaration
+    $mock = Join-Path $Work ($ArchiveRel + '/design/mockups')
+    New-Item -ItemType Directory -Path $mock -Force | Out-Null
+    Write-Utf8NoBom (Join-Path $mock 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
+    $fi = @{ archive = $ArchiveRel; note = 'test'; mockups = @(
+        @{ file = 'design/mockups/final.html'; requirement = '#1'; title = 'final'; spec = 'design/f-ux.md'; status = '定稿' }
+    ) }
+    Write-Utf8NoBom (Join-Path $mock 'final-index.json') ($fi | ConvertTo-Json -Depth 5)
 }
 
 function New-GateSidecarJson { param([string]$State, [string]$Verdict, [string]$Resolution = '')
@@ -266,6 +333,7 @@ New-Item -ItemType Directory -Path $Work -Force | Out-Null
 $null = git init -q $Work 2>$null
 Push-Location $Work
 try {
+    if (!$WakeOnly) {
     # ================= DR1: budget +K + design_review slots =================
     $arch1 = New-Archive 'dr-l1' '[{"title":"DR1a","requirement":"requirements/t1.md","currentOwners":["QA"],"designDocs":[]},{"title":"DR1b","requirement":"requirements/t2.md","currentOwners":["QA"],"designDocs":[]}]' $Script:DeclaredBlock
     $pf1 = Write-TestPlan (Join-Path $Work 'dr-l1-plan.json') @(@{ id = 'S1'; tasks = @(1, 2) })
@@ -873,17 +941,23 @@ try {
     $r = Do-Settle 'deliver-sg-l6' $uxSG6
     Assert-True ($r.json.success -eq $false -and [string]$r.json.error.code -eq 'SETTLE_EVIDENCE_REJECTED' -and ($r.raw -match 'ux_deliverable gate:') -and ($r.raw -match '缺附件必备段') -and ($r.raw -match 'final-index.json 缺失')) 'SG6 settle 拒：G1 缺必备段 + G2 缺定稿索引' ($r.raw)
     Assert-True ($r.raw -notmatch 'design_map gate:') 'SG6 豁免生效：UX settle 拒因不含 design_map gate' ($r.raw)
-    # 修复第一步：写 v2 附件（必备段 + 基底声明）+ final-index 含死链条目 → G2 拦死链
+    # 修复第一步：写 v2 附件（必备段 + 基底声明 + #2 触发判定声明）+ final-index 含死链条目
+    # → G2 拦死链；#2 账本双面（trigger + user decision）先落盘、产物后写（L4 满足）
     $uxDocSG6 = Join-Path $Work '.rdd/changes/archive/sg-l6/design/f-ux.md'
     Write-Utf8NoBom $uxDocSG6 (@(
         '# 设计附件 — SG6', '',
+        '## 触发判定（排版决策门）', '', '- 触发判定：结构级（整页改版）', '',
         '## 需求覆盖映射', '',
         '| 需求 ID | 范围 | 定稿稿 |', '|---|---|---|', '| R1 | 全部 | final.html |', '',
         '## 1. 定稿产物索引与基底声明', '',
         '**基底声明**：真实截图（QA 渲染链）', '',
         '## 7. 设计决策记录', '',
-        '| 决策 | 选择 |', '|---|---|', '| 布局 | 两栏 |'
+        '| 决策 | 选择 |', '|---|---|', '| 排版方案 | 两栏 |'
     ) -join "`n")
+    Write-LayoutLedger '.rdd/changes/archive/sg-l6' @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Requirement 'f' -Scope 'structural' -At '2026-12-14T00:00:00Z'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -Requirement 'f' -Scope 'structural' -At '2026-12-15T00:00:00Z' -Decision 'B 单列分步')
+    )
     $mockupsSG6 = Join-Path $Work '.rdd/changes/archive/sg-l6/design/mockups'
     New-Item -ItemType Directory -Path $mockupsSG6 -Force | Out-Null
     Write-Utf8NoBom (Join-Path $mockupsSG6 'final.html') '<!DOCTYPE html><html><body>final</body></html>'
@@ -926,6 +1000,100 @@ try {
     $r = Do-Settle 'deliver-sg-l6d' $nodeB3
     Assert-True ($r.json.success -eq $false -and ($r.raw -match '未经规则门')) 'SG6b G5 拒：同目录有 on 态 sidecar 而定稿条目无 sidecar（定稿稿未经规则门）' ($r.raw)
 
+    # ================= SG7: G6 排版决策门（#2）L0–L4 端到端 =================
+    # 门序语义：附件声明面 + 归档账本（layout_trigger / layout_decision）双面齐备才
+    # 放行，缺任一拒收（用户裁决方案 A）；拒收不终结节点（仍 reported），同一归档可
+    # 连续 settle 逐步补证据。条目用相对过去时间戳（产物后写）满足 L4；只有 L4 用例
+    # 显式用未来 at 制造时序违规。
+    $node7 = Start-UxRun 'sg-l7' 'deliver-sg-l7'
+    $arch7 = '.rdd/changes/archive/sg-l7'
+    Write-LayoutDeliverables -ArchiveRel $arch7 -Declaration $null
+    Do-Deliver 'deliver-sg-l7' $node7 'UX' @('.rdd/changes/archive/sg-l7/design/f-ux.md') | Out-Null
+
+    # L0① 账本齐备但附件无声明 → 拒（声明面不可由账本替代；S2 审查的漏放分支）
+    Write-LayoutLedger $arch7 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision')
+    )
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match 'layout_gate:') -and ($r.raw -match '缺「触发判定」声明行')) 'SG7 L0① 拒：账本齐备但附件缺触发判定声明（声明面不可由账本替代）' ($r.raw)
+
+    # L1 附件声明结构级 vs 账本 trigger 组件级 → 拒（事后自行降级的机械检出点）
+    Write-LayoutDeliverables -ArchiveRel $arch7
+    Write-LayoutLedger $arch7 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Scope 'component'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision')
+    )
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '声明 scope=structural 与账本最新 layout_trigger')) 'SG7 L1 拒：附件声明与账本触发判定 scope 矛盾（自行降级）' ($r.raw)
+
+    # L2 账本只有代理决策（decider≠user）→ 拒
+    Write-LayoutDeliverables -ArchiveRel $arch7
+    Write-LayoutLedger $arch7 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -Decider 'UX')
+    )
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '可识别 layout_decision') -and ($r.raw -match 'decider=user')) 'SG7 L2 拒：只有 decider≠user 的排版决策（代理决策不计）' ($r.raw)
+
+    # L0② 附件声明结构级但账本缺 layout_trigger（PM 策略检查点也不算触发判定）→ 拒
+    Write-LayoutDeliverables -ArchiveRel $arch7
+    Write-LayoutLedger $arch7 @([ordered]@{
+        entry_id = 'D90'; at = (Get-Date).ToUniversalTime().AddHours(-2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"); kind = 'checkpoint'
+        role = 'PM'; decider = 'user'; checkpoint = '排版决策门的覆盖范围'; decision = '仅整页/结构级改动强制'
+        options = @('有布局影响就必须决策', '仅整页/结构级改动强制')
+    })
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '缺该需求（f）的可识别 layout_trigger') -and ($r.raw -match 'decide -Kind layout_trigger')) 'SG7 L0② 拒：附件有声明、账本无 layout_trigger（PM 检查点 D1 不算）' ($r.raw)
+
+    # L4 定稿产物早于排版决策（决策 at 在未来）→ 拒
+    Write-LayoutDeliverables -ArchiveRel $arch7
+    $futureAt = (Get-Date).ToUniversalTime().AddHours(2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    Write-LayoutLedger $arch7 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -At $futureAt)
+    )
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '早于用户排版决策') -and ($r.raw -match '60 秒')) 'SG7 L4 拒：定稿产物 mtime 早于排版决策（门序机械面）' ($r.raw)
+
+    # 双面齐备 + 决策早于定稿产物 → 放行
+    Write-LayoutDeliverables -ArchiveRel $arch7
+    Write-LayoutLedger $arch7 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger'),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision')
+    )
+    $r = Do-Settle 'deliver-sg-l7' $node7
+    Assert-True ($r.json.success -eq $true) 'SG7 放行：声明 + 触发判定 + 用户排版决策齐备且决策早于定稿产物' ($r.raw)
+
+    # ---- SG7b: L3 组件级声明合规（缺固定短语 / 声与实际不符 / 被推翻决策不计） ----
+    $node8 = Start-UxRun 'sg-l8' 'deliver-sg-l8'
+    $arch8 = '.rdd/changes/archive/sg-l8'
+    Write-LayoutDeliverables -ArchiveRel $arch8 -Declaration '- 触发判定：组件级（纯组件内部样式/间距微调）'
+    Write-LayoutLedger $arch8 @((New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Scope 'component'))
+    Do-Deliver 'deliver-sg-l8' $node8 'UX' @('.rdd/changes/archive/sg-l8/design/f-ux.md') | Out-Null
+    $r = Do-Settle 'deliver-sg-l8' $node8
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '未含固定短语「无排版结构变化」')) 'SG7b L3 拒：组件级声明缺「无排版结构变化」固定短语' ($r.raw)
+
+    # 补短语但账本存在晚于 trigger 的排版决策 → 拒（声与实际不符）
+    Write-LayoutDeliverables -ArchiveRel $arch8 -Declaration '- 触发判定：组件级（无排版结构变化）'
+    $pastTrigger = (Get-Date).ToUniversalTime().AddHours(-3).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    $pastDecision = (Get-Date).ToUniversalTime().AddHours(-2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+    Write-LayoutLedger $arch8 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Scope 'component' -At $pastTrigger),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -At $pastDecision)
+    )
+    $r = Do-Settle 'deliver-sg-l8' $node8
+    Assert-True ($r.json.success -eq $false -and ($r.raw -match '声明为组件级，但账本存在晚于触发判定')) 'SG7b L3 拒：声明组件级却做了排版决策（声与实际不符）' ($r.raw)
+
+    # 推翻该决策（kind=overturn + ref_entry）→ 被推翻条目不参与判定 → 放行
+    Write-LayoutLedger $arch8 @(
+        (New-LayoutEntry -Id 'D90' -Kind 'layout_trigger' -Scope 'component' -At $pastTrigger),
+        (New-LayoutEntry -Id 'D91' -Kind 'layout_decision' -At $pastDecision),
+        (New-LayoutEntry -Id 'D92' -Kind 'overturn' -Requirement '' -Scope '' -Decision '撤销排版决策：确认组件级微调' -RefEntry 'D91')
+    )
+    $r = Do-Settle 'deliver-sg-l8' $node8
+    Assert-True ($r.json.success -eq $true) 'SG7b 放行：被 overturn 指向的排版决策不计入判定（append-only + ref_entry join）' ($r.raw)
+
     # ================= DRW1..DRW3: wake 形态四判据收窄回归（alignment 错名缺陷） =================
     # 缺陷：$script:DebtBlockingDimensions 曾把 alignment 写成 goal-tree-wake-model §5.2
     # 的判据名 requirement_alignment——不是契约枚举 DesignReviewDims 的值，-notcontains
@@ -934,6 +1102,7 @@ try {
     # review_mode 新链）端到端钉死收窄语义——既有套件对 promulgate 强制 legacy，wake
     # 分支此前零覆盖。
 
+    }
     # ---- DRW 夹具：wake 形状 + 新链单任务归档（CTO 交付 -> settle -> design_review ready） ----
     function Start-DrwRun { param([string]$Archive, [string]$RunId, [string]$DesignDocs = '[{"path":"design/d1.md","status":"ready"}]', [string[]]$Refs = @())
         $arch = New-Archive $Archive ('[{"title":"' + $Archive + '","requirement":"requirements/t1.md","currentOwners":["CTO"],"designDocs":' + $DesignDocs + '}]')
@@ -997,10 +1166,29 @@ try {
     # ---- DRW1: alignment blocking 必须翻 fail（缺陷本体） ----
     $null = Start-DrwRun 'drw-l1' 'deliver-drw-l1'
     Write-DrwReview 'drw-l1' 'fail' @('alignment')
+    $reviewPath = Join-Path $Work '.rdd/changes/archive/drw-l1/review/design-review-S1.json'
+    $review = Get-Content -LiteralPath $reviewPath -Encoding UTF8 -Raw | ConvertFrom-Json
+    $finding = $review.docs[0].findings[0]
+    $finding | Add-Member -NotePropertyName requires_decision -NotePropertyValue $true
+    $finding.suggestion = '关闭候选'
+    $submit = @('-Command','design-review','-Action','submit','-RunId','deliver-drw-l1','-Stage','S1')
+    Write-Utf8NoBom $reviewPath ($review | ConvertTo-Json -Depth 8)
+    $r = Invoke-Bridge $submit
+    Assert-True ($r.json.error.code -eq 'DECISION_REQUIRED') 'DRW1 no rework without final ruling' $r.raw
+    $finding | Add-Member -NotePropertyName decision_ref -NotePropertyValue 'D9999'
+    Write-Utf8NoBom $reviewPath ($review | ConvertTo-Json -Depth 8)
+    $r = Invoke-Bridge $submit
+    Assert-True ($r.json.error.code -eq 'DECISION_REF_INVALID' -and (Read-BridgeJson 'deliver-drw-l1').plan.stages[0].design_review.status -eq 'ready') 'DRW1 invalid reference keeps review ready' $r.raw
+    $r = Invoke-Bridge @('-Command','decide','-Kind','checkpoint','-RunId','deliver-drw-l1','-RequirementId','t1','-Topic','rejection-state','-Decision','保持开放','-UserVerdict','仍开放')
+    Assert-True ($r.json.data.entry.decider -eq 'user') 'DRW1 register user decision' $r.raw
+    $finding.decision_ref = $r.json.data.entry.entry_id
+    Write-Utf8NoBom $reviewPath ($review | ConvertTo-Json -Depth 8)
     $r = Invoke-Bridge @('-Command', 'design-review', '-Action', 'submit', '-RunId', 'deliver-drw-l1', '-Stage', 'S1')
     Assert-True ($r.json.success -eq $true -and [string]$r.json.data.verdict -eq 'fail') 'DRW1 wake 形态 alignment blocking -> 引擎推导 fail（requirement_alignment 错名回归）' ($r.raw)
     Assert-True (@($r.json.data.blocking | Where-Object { [string]$_.dimension -eq 'alignment' }).Count -eq 1) 'DRW1 alignment 条目在 blocking 清单（返工注入面）' ($r.raw)
     $rolled1 = @($r.json.data.wave.rolled)
+    $details = @($rolled1[0].problems) -join ' '
+    Assert-True ($details.Contains("依据裁定 $($finding.decision_ref)") -and !$details.Contains('关闭候选')) 'DRW1 rejected alternative cannot be replayed as rework' $details
     Assert-True ($rolled1.Count -eq 1 -and ([int]$rolled1[0].task_id -eq 1) -and ((@($rolled1[0].problems) -join ' ') -match '\[alignment\]')) 'DRW1 alignment blocking 随 fail 波注入重做指针' ($r.raw)
     Assert-True (@(Get-DrwDebt 'deliver-drw-l1' | Where-Object { [string]$_.dimension -eq 'alignment' }).Count -eq 0) 'DRW1 alignment 不落 deferred 债务账本' ((Get-DrwDebt 'deliver-drw-l1') | ConvertTo-Json -Depth 5)
     $ledger1 = @(Get-DrwLedger 'deliver-drw-l1' | Where-Object { [string]$_.kind -eq 'blocking' -and [string]$_.gap_type -eq 'alignment' })

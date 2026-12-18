@@ -5,7 +5,7 @@
 #   T3 declared-none exit: `无整体判据（理由：…）` -> basis=declared_none, no chain, conclude unchanged
 #   T4 criteria mode + graft timing: acceptance planned at promulgate; chain grafts only after
 #      ALL mapped nodes settle (2-task width formula +2 -> node_width=4)
-#   T5 tree-level branch: role binding + evidence gate + documented reclaim boundary + ACCEPTANCE_PENDING
+#   T5 tree-level branch: role binding + evidence gate + fresh retry + ACCEPTANCE_PENDING
 #   T6a full ladder: integrate -> accept -> §3 recorded -> conclude achieved; annex「整体验收结论」
 #   T6b conclusion re-read ladder: ACCEPTANCE_PENDING -> NOT_PASSED -> 通过 (no re-settle needed)
 #   T7 3-task WIDTH_EXCEEDED regression: heads+2 formula fits both chain nodes
@@ -160,6 +160,7 @@ function Do-Deliver { param([string]$RunId, [string]$NodeId, [string]$Role, [str
     $r = Invoke-Bridge @('-Command', 'claim', '-RunId', $RunId, '-NodeId', $NodeId, '-Role', $Role)
     if ($r.json.success -ne $true) { throw "claim failed ($NodeId/$Role): $($r.raw)" }
     $cb = New-Cb $NodeId $Ref $Qualified
+    if ($Role -eq 'QA') { & "$PSScriptRoot/qa-test-fixture.ps1" $Work $RunId $NodeId $cb }
     $r = Invoke-Leaf @('-Command', 'report', '-RunId', $RunId, '-Worker', $Role, '-CallbackFile', $cb)
     if ($r.json.success -ne $true) { throw "report failed ($NodeId/$Role): $($r.raw)" }
     return $r
@@ -258,7 +259,7 @@ try {
     $r = Do-Settle 'deliver-ba-t4' $integ
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'SETTLE_EVIDENCE_REJECTED' -and $r.json.error.message -match 'tree-level') 'T5 unqualified tree-level delivery rejected (honest disposition)' ($r.raw)
     $r = Invoke-Bridge @('-Command', 'reclaim', '-RunId', 'deliver-ba-t4', '-NodeId', $integ)
-    Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'NODE_NOT_MAPPED') 'T5 documented boundary: tree-level reclaim out of scope -> NODE_NOT_MAPPED' ($r.raw)
+    Assert-True ($r.json.success -eq $true -and $r.json.data.mode -eq 'acceptance_retry' -and (Find-TreeNode 'deliver-ba-t4' $integ).status -eq 'pending') 'T5 rejected integration report can be reclaimed' ($r.raw)
     $r = Invoke-SignedBridgeConclude @('-Command', 'conclude', '-RunId', 'deliver-ba-t4', '-Summary', 'T5 conclude')
     Assert-True ($r.json.success -eq $false -and $r.json.error.code -eq 'ACCEPTANCE_PENDING') 'T5 stuck chain -> conclude reports ACCEPTANCE_PENDING' ($r.raw)
 

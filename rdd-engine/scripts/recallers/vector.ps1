@@ -1,4 +1,4 @@
-# Vector recaller plugin — embedding cosine over the vectors.json sidecar.
+﻿# Vector recaller plugin — embedding cosine over the vectors.json sidecar.
 #
 # Frozen-contract mirror (change all copies together):
 #   - this file                  <-> rdd-engine scripts/explore-store.ps1 (write face)
