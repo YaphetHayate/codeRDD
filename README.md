@@ -1,120 +1,135 @@
-# codeRDD — Requirement-Driven Development Skill
+# codeRDD · 需求驱动的 AI 开发工作流
 
-SDD（规范驱动开发）理念的多角色 AI 开发工作流系统：8 个角色技能卡 + rdd-engine 能力总线，把 Vibe Coding 升级为「有角色、有阶段、有门禁、可回溯」的工程化流水线。平台无关——同一套角色卡挂载到 OpenCode / Claude Code / ZCode / Codex / Warp，DSH 宿主另获插件级增强。
+codeRDD 让多个 AI 会话围绕同一份需求协作。你和 PM 确认**要解决什么问题、怎样算完成**，开发角色据此实现，QA 按约定验收。需求、任务进度和验证结果保存在项目的 `.rdd/` 目录里，换会话后仍能接着做。
 
-## 设计理念
+[快速开始](#快速开始) · [试跑一个需求](#试跑一个需求) · [让 AI 助手安装](./docs/dsh-install-llm.md) · [实战案例](./docs/case-ops-dashboard.md) · [完整安装指南](./docs/installation.md)
 
-围绕一个核心管道展开：
+## 快速开始
 
+| 你的使用场景 | 选择哪种安装方式 | 第一次从哪里开始 |
+| --- | --- | --- |
+| 在 Windows 上使用 DeepSeek Harness（DSH）Web，希望自动创建角色会话、查看目标树进度 | [DSH 完整安装](#dsh-完整安装) | 新建 **RDD-PLANNER** 会话 |
+| 在 OpenCode、Claude Code、ZCode、Codex 或 Warp 中给某个代码仓库添加角色技能 | [项目级安装](#项目级安装) | 在目标项目中调用 **RDD-PM** 技能 |
+| 让有本机终端权限的 AI 助手完成 DSH 安装 | 将 [安装手册](./docs/dsh-install-llm.md) 和完整 ZIP 交给助手 | 请助手检查安装结果，再重启 DSH |
+
+### DSH 完整安装
+
+需要 Windows 10/11、PowerShell 5.1+、`tar.exe`、Node.js 22.19+、pnpm 和 DSH CLI。插件要求 DSH 0.2.3-alpha.2 或更高版本。命令行和 Web 应使用同一个 `DSH_HOME`。
+
+1. 在 [GitHub Releases](https://github.com/YaphetHayate/codeRDD/releases) 中找到同时提供 `coderdd-dsh-windows.zip` 和 `SHA256SUMS` 的版本，下载并[校验压缩包](./docs/dsh-install-llm.md)。如果只有单独的 `.tgz`，请向维护者索取完整 ZIP，或按[构建说明](./docs/installation.md#一体化发布维护者)生成。
+2. 将 ZIP 解压到新目录，双击 **`install.cmd`**。安装器会更新当前用户的引擎、9 个技能，以及默认 `web` profile 中的 Explore、Goal Tree 和 8 个角色预设。
+3. 看到安装检查通过后，保存工作并重启 DSH Web。在目标项目中新建会话，选择 **RDD-PLANNER**。
+
+**交给 AI 助手安装**时，可以直接复制这段话，并附上 [dsh-install-llm.md](./docs/dsh-install-llm.md) 和 ZIP。
+
+> 请按 dsh-install-llm.md 为我安装 codeRDD。先确认我在用的 DSH Web 和数据目录，保留已有配置与模型映射。安装后检查插件和角色预设，告诉我还需要手动完成哪些步骤。
+
+<details>
+<summary>使用命令行安装，或检查指定的 profile</summary>
+
+在解压目录中打开 PowerShell。使用其他 Web profile 时，将两条命令里的 `web` 换成实际名称。已双击安装的用户只需按需执行第二条。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-rdd.ps1 -Offline . -Profile web
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install-rdd.ps1 -Status -Profile web
 ```
-要做什么？ → 要怎么做？ ↔ 做 ↔ 验证 → 评价
+
+已注册新版 `coderdd` CLI 的用户也可以在解压目录中执行这组等价命令。
+
+```powershell
+coderdd dsh install --offline . --profile web
+coderdd dsh status --profile web
 ```
 
-### 阶段与角色映射
+`--offline` 表示从本地读取 codeRDD 发行包，pnpm 仍可能联网解析其他依赖。状态检查会核对引擎、技能、插件和预设。要验证模型访问，可在新会话中输入“只调用 `rdd_models` 列出可用模型，不创建任务”。
 
-| 阶段 | 问题 | 角色 | 说明 |
-|------|------|------|------|
-| 定义 | **要做什么？** | [PM](./rdd-pm/) | 需求定义、场景拆分、优先级排序 |
-| 设计 | **要怎么做？** | [CTO](./rdd-cto/) + [UX](./rdd-ux/) | 技术方案 + 视觉/交互设计 |
-| 实现 | **做** | [DEV](./rdd-dev/) | 任务拆解、并行开发、代码审查 |
-| 验证 | **验证** | [QA](./rdd-qa/) | 独立测试、质量验证 |
-| 评价 | **评价** | [EVAL](./rdd-eval/) | 交付质量评估、协作效率复盘 |
-| 审视 | **事前把关** | [AUDITOR](./rdd-auditor/) | 上游产物独立审视（需求集/设计汇聚进建树/实现前） |
-| 呈现 | **怎么讲？** | [PSE](./rdd-pse/) | README 维护、项目上下文文档生成 |
+</details>
 
-> **AUDITOR 与 QA / EVAL 的定位差异**：AUDITOR 是独立于 QA 的**事前把关**角色，审视结论进入流转；EVAL 是**事后回顾**，报告不进流转。
+### 项目级安装
 
-### 核心迭代关系
+需要 Node.js 18+ 和 npm。下面的命令从源码注册 `coderdd`，首次使用时执行一次。请保留源码目录，全局命令会引用这里的构建产物。
 
-- **要怎么做？ ↔ 做**：设计与实现双向反馈 — 设计指导实现，实现中发现的问题反馈优化设计
-- **做 ↔ 验证**：实现与验证双向迭代 — 测试发现的问题驱动修复，修复后重新验证
+```bash
+git clone https://github.com/YaphetHayate/codeRDD.git
+cd codeRDD
+npm run register
+```
 
-角色之上另有**规划者（PLANNER）**——引擎编排形态而非角色卡，承担长程任务的树形编排（见 [goal-tree](./docs/goal-tree.md)）。
+接着，在**要开发的项目根目录**打开终端，执行以下命令并按提示选择客户端和角色。
+
+```bash
+coderdd init .
+```
+
+安装后可以查看 `.rdd/install.json` 确认安装选项。角色技能保存在 `.rdd/skills/`，客户端通过链接发现它们。
+
+| 客户端 | 安装时的选择 | 技能发现目录 |
+| --- | --- | --- |
+| OpenCode | 选择 OpenCode | `.agents/skills/` |
+| ZCode | 选择 OpenCode 创建共享技能目录。需要 ZCode 专用探索助手时再勾选 ZCode | `.agents/skills/` |
+| Claude Code | 选择 Claude Code | `.claude/skills/` |
+| Codex、Warp | 选择 OpenCode 以创建共享技能目录，同时会生成 OpenCode 配置 | `.agents/skills/` |
+
+项目级安装提供角色技能。要在 DSH 中使用自动交接和目标树状态条，请完成上面的 DSH 完整安装。两种方式可以共存，项目中的同名技能优先。详见[安装布局与冲突处理](./docs/installation.md#冲突合并规则)。
+
+## 试跑一个需求
+
+假设你想给订单列表增加导出功能。在 DSH 中把下面的需求发给 **RDD-PLANNER**，它会先安排 PM 澄清需求。使用项目技能时，直接选择 **RDD-PM**，支持斜杠命令的客户端可输入 `/rdd-pm`。
+
+> 给订单列表加一个“导出 CSV”按钮。导出结果要遵循当前筛选条件，中文在 Excel 里打开不能乱码。请先和我确认导出范围、空结果的处理和验收标准，等我确认后再开发。
+
+这个例子里，“当前筛选条件”仍有两种解释。只导出屏幕上这一页，还是导出所有匹配的订单？这项决定会同时影响查询方式、界面提示和测试用例。
+
+1. **确认需求**。假设你选择导出全部匹配订单，PM 就可以把它写成可验证的条件。例如，在每页 20 条、筛选后共 53 条的情况下，CSV 应包含 53 条数据记录。
+2. **安排实现**。小改动可直接交给 DEV。需要协调接口、交互和测试时，PLANNER 用目标树记录依赖，安排 CTO、UX 和 QA 分别准备方案与用例，再由 DEV 实现。
+3. **独立验收**。QA 检查记录数、筛选条件、中文编码和空结果。若文件里只有 20 条，DEV 根据复现步骤修复，QA 再次验证。
+
+不同角色在各自的会话里工作，通过归档文件交接。普通流程会在切换前请你确认下一个角色。长任务由 PLANNER 跟踪节点进度，中断后可以从已保存的状态恢复。参见[角色交接协议](./rdd-engine/references/transition-guide.md)和[运营看板交付案例](./docs/case-ops-dashboard.md)。
+
+## 角色与预设
+
+codeRDD 提供 **8 个角色技能**，加上 `rdd-engine` 共 9 个技能。DSH 默认提供 **8 个预设**，由下表前 7 个角色和负责调度的 PLANNER 组成。AUDITOR 提供独立审视能力，默认由规划者安排审视，独立会话预设可按需生成。
+
+| 角色 | 技能入口 | 主要产出 |
+| --- | --- | --- |
+| [PM](./rdd-pm/SKILL.md) | `/rdd-pm` | 需求范围、场景、任务和验收标准 |
+| [CTO](./rdd-cto/SKILL.md) | `/rdd-cto` | 技术方案、接口约定与实现约束 |
+| [UX](./rdd-ux/SKILL.md) | `/rdd-ux` | 交互流程、界面设计与原型 |
+| [DEV](./rdd-dev/SKILL.md) | `/rdd-dev` | 代码实现、修复与自检结果 |
+| [QA](./rdd-qa/SKILL.md) | `/rdd-qa` | 测试用例、复现步骤与独立验收结论 |
+| [EVAL](./rdd-eval/SKILL.md) | `/rdd-eval` | 交付质量与协作效率复盘 |
+| [PSE](./rdd-pse/SKILL.md) | `/rdd-pse` | README、项目上下文和代码规范 |
+| [AUDITOR](./rdd-auditor/SKILL.md) | `/rdd-auditor` | 实现前对需求和设计的独立审视意见 |
 
 ## 核心能力
 
-[rdd-engine](./rdd-engine/) 是能力总线,以下能力各自独立成篇详写:
+| 想解决的问题 | 可以使用的功能 |
+| --- | --- |
+| 新会话又在查同一段代码 | [探索缓存](./docs/exploration-cache.md)让多个角色复用已验证的代码摘要。DSH 中的 `rdd_explore` 可在未命中时派发探索任务。 |
+| 长任务中断后，想知道谁在做什么、下一步做什么 | [目标树](./docs/goal-tree.md)记录任务依赖、认领、进度和预算，支持中断恢复。 |
+| 多个任务同时改文件，很难分清归属 | [任务变更集](./rdd-engine/references/task-changes.md)记录每个任务涉及的文件，提示多个任务改动同一路径的情况。 |
+| 想知道这次改动该跑哪些测试 | [测试中心](./rdd-engine/references/testing-center.md)按变更筛选用例，预览回归范围并查看执行历史。 |
+| 想查看需求归档、交付进度或缓存命中率 | [运营看板](./docs/ops-dashboard.md)在本机读取项目数据，也提供配置管理入口。在 codeRDD 源码根目录运行 `.\ops-dashboard.cmd` 即可启动。 |
+| 想为不同角色指定模型，或排查自动交接 | [DSH 适配指南](./docs/dsh-integration.md)介绍插件加载、预设模型、会话创建与回调。 |
 
-| 能力 | 场景（为什么） | 一句话（怎么解决） | 详见 |
-|------|------|--------|------|
-| **测试中心** | 查找跨项目用例，控制每个任务的回归范围 | 在看板查看用例和执行历史，通过 rdd-test 按代码变更筛选、预览缓存命中、定向执行 | [使用与登记示例](./rdd-engine/references/testing-center.md) |
-| **任务变更集** | 在共享工作区区分并行任务的文件改动 | 由 DSH 文件工具自动记录或通过 rdd-changes 补登记，提示同一运行中跨任务修改的路径，供 DEV 和 QA 自动选例 | [变更归属与召回](./rdd-engine/references/task-changes.md) |
-| **探索缓存** | LLM 执行开发工作前必须在项目代码里检索问题相关信息,多 agent 场景下各 agent 的检索产物彼此独立,涉及大量重复探索;业界常见的代码图又存在检索范围过大、重点模糊、维护困难、生成成本高、时效性低等问题——故采用懒加载机制生成代码缓存 | 跨角色/跨会话复用的代码理解知识库——任一角色探索过的代码,其余会话直接命中复用(BM25 + 向量双路召回 → RRF 融合);未命中自动派探索 worker 调查并注册回缓存 | [docs/exploration-cache.md](./docs/exploration-cache.md) |
-| **goal-tree 目标树** | 长程大任务无法在单次对话里扛完:上下文随轮次膨胀直至溢出、计划在长对话中漂移失焦;多 Worker 并行时人工编排易重复消费同一事项、预算失控,中断后状态全丢无法续跑;常见的「单会话长提示 + todo 清单」又没有依赖 DAG、认领互斥、预算上限、断点续跑等语义——故以持久化状态机承载树形编排 | 长程任务的 Plan-and-Execute 树形编排:规划者拆目标为节点树、多 Worker 会话并行认领、回报裁定闭环;预算三上限机械强制、中断可续跑、终局必出结案报告;delivery-bridge 把归档任务集树化交付 | [docs/goal-tree.md](./docs/goal-tree.md) |
-| **运营端** | 全链路数据虽已落盘可审计,但都是为机器设计的原始 JSON/JSONL,「命中率多少、哪些 query 高频 miss、交付树推进到哪」这类问题只能逐文件翻查;引入外部 BI/日志平台又需额外部署管道,与本地优先、零依赖的定位冲突——故做零依赖的本地看板直读落盘数据 | 零 npm 依赖的本地只读看板(`ops-dashboard.cmd`):需求归档 / 探索缓存 / 命中率 / 检索质量 / tips / 交付树 / 配置中心七个数据域 + 受控配置写面 | [docs/ops-dashboard.md](./docs/ops-dashboard.md) |
-| **DSH 适配** | 中立挂载让同一套角色卡活在 5 个宿主里,但只能取最低公分母:探索缓存只剩 CLI 一条腿、goal-tree 运行状态无处呈现、角色交接退化为开新终端;为每个宿主单独做集成又必然重复实现、各自漂移——故为插件/会话/preset 机制最全的 DSH 做单一最深适配 | DeepSeek Harness 宿主的增强套件:rdd-explore 插件(模型工具)/ goal-tree 状态条插件(回调自动唤醒)/ 8 组默认 presets / start-role 三后端判据链 | [docs/dsh-integration.md](./docs/dsh-integration.md) |
+## 更新与卸载
 
-三者与角色流转(rdd-flow)的关系:探索缓存、goal-tree、task.json 流转**三重正交**(目录/命令/数据零共享),delivery-bridge 是唯一受控交汇。
+使用 `coderdd` CLI 时，在目标项目根目录先预览更新范围。Windows 上的默认更新也可能影响其他项目共用的用户级技能与 DSH 插件。
 
-## 安装
+| 目的 | 命令 |
+| --- | --- |
+| 预览将更新的目录和组件 | `coderdd update --dry-run` |
+| 仅更新当前项目安装清单里的内容 | `coderdd update --project-only` |
+| 按组件更新，项目级优先，已有用户级组件兜底 | `coderdd update` |
+| 卸载项目技能和链接，保留运行数据 | `coderdd uninstall .` |
 
-**Windows + DSH Web** 用户可从含完整包的 Release 下载 `coderdd-dsh-windows.zip`，解压后双击 `install.cmd`，重启 DSH 并新建 **RDD-PLANNER** 会话。需要 DSH CLI、pnpm、Node.js 22.19+ 和系统 PowerShell。旧版 v1.0.1 没有这份 ZIP。
+使用 DSH 完整包时，解压新版 ZIP 并重新运行 `install.cmd` 即可升级。卸载 DSH 组件、切换 profile 或从指定发行包更新，见[更新与卸载指南](./docs/installation.md#更新与卸载)及 [DSH 安装手册](./docs/dsh-install-llm.md#4-验收并交接)。
 
-也可以把 [给用户的 AI 助手的安装说明](./docs/dsh-install-llm.md) 和 ZIP 交给助手。完整操作、布局规则与维护者发布步骤见[安装指南](./docs/installation.md)。
+## 源码导航
 
-| 形态 | 适用 | 入口 |
-|------|------|------|
-| **DSH 一体化安装**(主入口) | 引擎、两个插件、9 个技能和 8 个默认预设 | 解压后双击 `install.cmd` 或新版 `coderdd dsh install --offline <解压目录>` |
-| **源码安装**(推荐) | 开发者/贡献者,改源码即时生效 | 仓根 `npm run register` → 目标项目 `coderdd init .` |
-| npm 安装(规划中) | 待发布 | `npm i -g coderdd` |
-| 引擎 CLI 独立安装 | 只要 rdd-engine 命令行 | `rdd-engine.tgz` + `install-rdd-engine.ps1` |
-| 角色体系用户级安装 | 单独部署技能文件 | `rdd-skills.tgz` + `install-rdd-skills.ps1` |
+- [rdd-engine/](./rdd-engine/) 包含工作流脚本、[协议文档](./rdd-engine/references/)和本地看板。
+- [dsh/](./dsh/) 包含 Explore、Goal Tree 和生成的角色预设。角色定义来自各自目录中的 `SKILL.md`。
+- [src/](./src/) 包含 TypeScript 安装器，[bin/](./bin/) 提供命令入口。
+- [scripts/](./scripts/) 包含构建、安装、发布和验证脚本。完整包的生成步骤见[维护者发布指南](./docs/installation.md#一体化发布维护者)。
 
-在目标项目根运行 `coderdd update`，按组件优先更新项目安装，Windows 下用已安装的用户组件兜底。共享的 DSH 插件和角色预设按所选 profile 更新。用 `coderdd update --dry-run` 查看范围，详见[更新与卸载](./docs/installation.md#更新与卸载)。
-
-**项目安装器**需要 Node.js 18+，git 可选——缺失或非 git 仓时引擎按五级定位链降级,非 git 项目全量可用(协议见 [`rdd-engine/references/engine-location.md`](./rdd-engine/references/engine-location.md))。
-
-## 使用方式
-
-角色通过 skills 激活（OpenCode / ZCode / Codex / Warp 经 `.agents/skills/`、Claude Code 经 `.claude/skills/` 发现，实际内容都在 `.rdd/skills/` 唯一真实源；用户级安装形态则位于 `$DSH_HOME\skills\rdd-*`）。每个角色在自己的会话里工作；切换角色时**开新会话**以保证上下文纯净。
-
-### 角色入口命令
-
-- `/rdd-pm` — 需求定义（流程起点，无交接包）
-- `/rdd-cto` — 技术架构
-- `/rdd-ux` — 视觉/交互设计
-- `/rdd-dev` — 开发实现
-- `/rdd-qa` — 测试验证
-- `/rdd-eval` — 交付评价
-- `/rdd-auditor` — 上游产物独立审视（事前把关：归档需求集/设计汇聚建树前；与 EVAL 事后回顾定位不同）
-- `/rdd-pse` — 文档维护
-
-### 角色切换流程
-
-上游角色完成产物归档后，按 transition-guide 的 4 步硬流程交接（命令均经引擎三级定位链定位 `$rdd`，此处以 `rdd-flow` / `start-role` 代指）：
-
-```
-rdd-flow set-route（推进 task.json 路由到下游角色：阶段内收窄不带 -Phase，跨阶段切换显式 -Phase）
-  → rdd-flow next（展示可流转角色与任务数）→ 推荐目标角色，请用户确认
-  → start-role.cmd -Role <角色> -TaskId <n>
-      脚本按判据链（RDD_RUNTIME → DSH_WEB_URL → CLI）自动选后端：
-      Plus 自动建对话驱动目标角色 / DSH 自动建会话并投递交接指针 / CLI 自动开新终端窗口预填 /rdd-<角色> 入口
-```
-
-> 角色切换必须开新会话：agent 无法在同会话内真正隔离上下文，上游长对话会污染下游——start-role 各后端都以新会话承载交接。协议细节见 `rdd-engine/references/transition-guide.md`。
-
-### 工作流怎么跑
-
-**第一步永远是 PM**：描述需求后，PM 先与你确认需求全貌，再做任务拆解。拆解后按规模分流：
-
-- **小任务** → PM 直接路由给 CTO（需技术决策）或 DEV（L1 简单需求可直达），再按阶段流转到 QA 验收
-- **大任务** → PM 推送给 **PLANNER**，由规划者把需求树化为目标树：自动拆解节点 → 调度多角色会话并行认领 → 回报裁定 → 集成联调 → 整体验收；中断可续跑、预算可封顶，终局出结案报告
-
-无论走哪条路，四条机制不变：阶段产物落盘可审、QA 独立验收（DEV 无提交权）、切换角色开新会话、代码理解沉淀进探索缓存跨会话复用。一个大任务的完整树编排实战见 [docs/case-ops-dashboard.md](./docs/case-ops-dashboard.md)。
-
-## 项目结构
-
-```
-codeRDD/
-├── rdd-engine/        能力总线:PowerShell CLI 家族(goal-tree / delivery-bridge / explore /
-│                      rdd-flow / start-role / tips / code-metrics)+ 运营看板(dashboard/,
-│                      自含启动入口 dashboard.cmd)+ 协议文档唯一权威源(references/)
-├── rdd-<role>/ ×8     角色技能卡(pm/cto/ux/dev/qa/eval/auditor/pse),SKILL.md 单一事实源
-├── dsh/               DSH 适配:dsh-rdd-explore 插件 / rdd-goal-tree 状态条插件 / presets 生成物
-├── src/               coderdd 安装器 CLI(TypeScript:init / update / uninstall / dsh)
-├── bin/               coderdd 命令入口
-├── scripts/           构建 / 发布 / 安装脚本(build-*.mjs、install-rdd*.ps1、update-projects.ps1)
-├── docs/              项目文档(安装指南 / 各能力子文档 / code-quality.md / 项目介绍材料)
-├── dist/              构建产物(engine / plugin / skills tarball,发布通道)
-└── .rdd/              本仓自用运行时数据(探索缓存 / goal-trees / changes 归档 / tips)
-```
+[MIT 许可证](./LICENSE)
