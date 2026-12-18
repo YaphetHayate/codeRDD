@@ -1,5 +1,0 @@
-{
-  "title": "rdd-flow init 拒绝跨阶段 currentOwners：血统测试夹具须用单阶段 owner 集",
-  "problem": "为 session-lineage / 派发类测试新建归档夹具时，若手写 currentOwners 含跨阶段角色（如 [\"CTO\",\"DEV\"]），rdd-flow init 直接以 PHASE_OWNER_MISMATCH 失败；New-Archive 夹具抛错导致整个套件中途终止（无 suite 汇总行），而非单条断言变红，定位成本高。",
-  "avoidance": "测试夹具的 currentOwners 只放同一 phase 的角色（DESIGN: CTO/UX/QA；IMPL: DEV/QA 等按 phase-model.md 白名单），需要别的角色当工人时改用同阶段角色或另建归档；New-Archive/init 失败先读返回 JSON 的 error.code，再决定是否改夹具。"
-}

@@ -1,637 +1,808 @@
 {
-  "features": [
-    {
-      "feature": "explore-search",
-      "relatedCode": [
-        "rdd-engine/scripts/explore.ps1",
-        "rdd-engine/scripts/explore-store.ps1",
-        "rdd-engine/scripts/recallers/lexical.ps1",
-        "rdd-engine/scripts/recallers/vector.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/explore-search/search-precision-ranking.mjs",
-        ".rdd/tests/explore-search/qa-ast-review.ps1"
-      ],
-      "activeCount": 15,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-08-30",
-      "lastChange": "2026-08-29-search-precision-ranking"
-    },
-    {
-      "feature": "goal-tree",
-      "relatedCode": [
-        "rdd-engine/scripts/goal-tree.ps1",
-        "rdd-engine/scripts/goal-tree.cmd",
-        "rdd-engine/scripts/goal-tree-leaf.ps1",
-        "rdd-engine/scripts/goal-tree-leaf.cmd",
-        "rdd-engine/references/goal-tree-guide.md",
-        "rdd-engine/references/task-dispatch-guide.md",
-        "dsh/rdd-goal-tree/src/client/view-picker.ts",
-        "dsh/rdd-goal-tree/src/client/role-label.ts",
-        "dsh/rdd-goal-tree/src/client/index.tsx",
-        "dsh/rdd-goal-tree/src/client/node-detail.tsx",
-        "dsh/rdd-goal-tree/src/goaltrees.ts",
-        "dsh/rdd-goal-tree/src/index.ts",
-        "scripts/build-dsh-goal-tree.mjs",
-        "rdd-engine/scripts/start-role.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/goal-tree/goal-tree-verify.ps1",
-        ".rdd/tests/goal-tree/tree-visual-qa-verify.mjs",
-        ".rdd/tests/goal-tree/tree-visual-harness.mjs",
-        ".rdd/tests/goal-tree/node-detail-float-qa-verify.mjs",
-        ".rdd/tests/goal-tree/node-detail-float-harness.mjs",
-        ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs",
-        ".rdd/tests/goal-tree/tree-detail-integration-n14.mjs",
-        ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs",
-        ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1",
-        "rdd-engine/tests/test-goal-tree-gates.ps1",
-        "dsh/rdd-goal-tree/tests/smoke.mjs"
-      ],
-      "activeCount": 129,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-09",
-      "lastChange": "2026-12-09-goal-tree-duty-missing-qmark"
-    },
-    {
-      "feature": "delivery-bridge",
-      "relatedCode": [
-        "rdd-engine/scripts/delivery-bridge.ps1",
-        "rdd-engine/scripts/delivery-bridge.cmd",
-        "rdd-engine/scripts/goal-tree.ps1",
-        "rdd-engine/scripts/goal-tree-leaf.ps1",
-        "rdd-engine/scripts/rdd-flow.ps1",
-        "rdd-engine/scripts/start-role.ps1",
-        "rdd-engine/references/planner-guide.md",
-        "rdd-engine/references/rejection-protocol.md",
-        "rdd-engine/references/task-routing.md",
-        "rdd-pm/references/requirement-item-template.md"
-      ],
-      "testCode": [
-        ".rdd/tests/delivery-bridge/delivery-bridge-verify.ps1",
-        ".rdd/tests/delivery-bridge/dep-notation-qa-verify.ps1",
-        "rdd-engine/tests/test-phase-model.ps1",
-        "rdd-engine/tests/test-bridge-acceptance.ps1",
-        "rdd-engine/tests/test-bridge-conflicts.ps1",
-        "rdd-engine/tests/test-long-task-planning.ps1",
-        ".rdd/tests/delivery-bridge/independent-review-chain-e2e.ps1",
-        ".rdd/tests/delivery-bridge/derive-review-integration.ps1",
-        ".rdd/tests/delivery-bridge/integration-plugin-view.mjs",
-        ".rdd/tests/delivery-bridge/midrun-derive-qa-verify.ps1",
-        ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
-        "rdd-engine/tests/test-bridge-derive.ps1",
-        "rdd-engine/tests/test-decision-ledger.ps1",
-        ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1",
-        "rdd-engine/tests/test-direct-handoff-registration.ps1"
-      ],
-      "activeCount": 207,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-10",
-      "lastChange": "2026-12-10-dsh-session-grouping-planner-subgroup"
-    },
-    {
-      "feature": "auditor-role",
-      "relatedCode": [
-        "rdd-auditor/SKILL.md",
-        "rdd-auditor/references/requirement-review.md",
-        "dsh/presets/rdd-auditor/preset.yml",
-        "dsh/presets/rdd-auditor/agent.cordis.yml",
-        "rdd-engine/scripts/start-role.ps1",
-        "rdd-engine/references/planner-guide.md",
-        "rdd-engine/references/rejection-protocol.md",
-        "rdd-engine/references/transition-guide.md",
-        "rdd-engine/references/task-routing.md",
-        "rdd-pm/SKILL.md",
-        "rdd-pm/references/requirement-item-template.md",
-        "scripts/build-dsh-presets.mjs",
-        "scripts/build-skills-package.mjs",
-        "scripts/build-engine-package.mjs",
-        "scripts/dsh-preset-template.yml"
-      ],
-      "testCode": [
-        ".rdd/tests/auditor-role/auditor-role-qa-verify.ps1",
-        ".rdd/tests/auditor-role/stage-acceptance-s1-verify.ps1",
-        ".rdd/tests/auditor-role/auditor-subagent-qa-verify.ps1"
-      ],
-      "activeCount": 105,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-08",
-      "lastChange": "2026-10-07-planner-midrun-derive"
-    },
-    {
-      "feature": "investigation-role-cards",
-      "relatedCode": [
-        "rdd-engine/references/investigation-roles.md",
-        "rdd-engine/references/investigation-roles/"
-      ],
-      "testCode": [
-        ".rdd/tests/investigation-role-cards/investigation-cards-review.ps1"
-      ],
-      "activeCount": 4,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-09-10",
-      "lastChange": "2026-09-10-rca-role-landing"
-    },
-    {
-      "feature": "task-claim",
-      "relatedCode": [
-        "rdd-engine/scripts/rdd-flow.ps1",
-        "rdd-engine/references/task-routing.md"
-      ],
-      "testCode": [
-        "rdd-engine/tests/test-task-claim.ps1"
-      ],
-      "activeCount": 21,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-09-16",
-      "lastChange": "2026-09-15-goal-tree-delivery-orchestration"
-    },
-    {
-      "feature": "role-handoff",
-      "relatedCode": [
-        "rdd-engine/scripts/start-role.ps1",
-        "rdd-engine/scripts/rdd-flow.ps1",
-        "rdd-engine/references/transition-guide.md",
-        "rdd-engine/SKILL.md",
-        "scripts/build-dsh-presets.mjs",
-        "scripts/install-rdd-skills.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/role-handoff/run-tests.ps1",
-        ".rdd/tests/role-handoff/test-preset-crlf.mjs",
-        "rdd-engine/tests/test-multi-owner-routing.ps1",
-        "rdd-engine/tests/test-multi-owner-routing-qa.ps1",
-        "rdd-engine/tests/test-session-reuse.ps1",
-        "rdd-engine/tests/test-handoff-overview-qa.ps1"
-      ],
-      "activeCount": 77,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-11-26",
-      "lastChange": "2026-11-26-downstream-context-enhancement"
-    },
-    {
-      "feature": "session-badges",
-      "relatedCode": [
-        "rdd-engine/scripts/start-role.ps1",
-        "rdd-engine/scripts/delivery-bridge.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/session-badges/session-badges-verify.ps1"
-      ],
-      "activeCount": 11,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-09-22",
-      "lastChange": "2026-09-20-planner-enhancements"
-    },
-    {
-      "feature": "code-metrics",
-      "relatedCode": [
-        "rdd-engine/scripts/code-metrics.ps1",
-        "rdd-engine/scripts/code-metrics.cmd"
-      ],
-      "testCode": [
-        "rdd-engine/tests/test-code-metrics.ps1",
-        ".rdd/tests/code-metrics/qa-metric-verify.ps1"
-      ],
-      "activeCount": 12,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-09-24",
-      "lastChange": "2026-09-24-qa-metric-tooling"
-    },
-    {
-      "feature": "session-list-recency",
-      "relatedCode": [
-        "../dsh/deepseek-harness/packages/host/apiproxy/src/api/session-activity.ts",
-        "../dsh/deepseek-harness/packages/host/apiproxy/src/api-proxy.ts",
-        "../dsh/deepseek-harness/packages/client/runtime/src/client/sessions/manager.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/WorkspaceBrowser.tsx"
-      ],
-      "testCode": [
-        "../dsh/deepseek-harness/packages/host/apiproxy/tests/session-activity.spec.ts",
-        "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-projections.spec.ts",
-        "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-cold.spec.ts",
-        "../dsh/deepseek-harness/packages/client/runtime/tests/sessions-service.client.spec.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx"
-      ],
-      "activeCount": 8,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-09-28",
-      "lastChange": "2026-09-27-session-list-recency-wakeful-callback"
-    },
-    {
-      "feature": "tips-store-cli",
-      "relatedCode": [
-        "rdd-engine/scripts/tips.ps1",
-        "rdd-engine/scripts/tips.cmd",
-        "rdd-engine/references/capability-manifest.md"
-      ],
-      "testCode": [
-        "rdd-engine/tests/test-tips.ps1",
-        ".rdd/tests/tips-store-cli/tips-store-cli-qa-verify.ps1"
-      ],
-      "activeCount": 22,
-      "deprecatedCount": 3,
-      "lastUpdated": "2026-10-06",
-      "lastChange": "2026-10-06-role-tips-mechanism"
-    },
-    {
-      "feature": "tips-startup-injection",
-      "relatedCode": [
-        "rdd-engine/scripts/start-role.ps1",
-        "rdd-pm/SKILL.md",
-        "rdd-cto/SKILL.md",
-        "rdd-ux/SKILL.md",
-        "rdd-dev/SKILL.md",
-        "rdd-qa/SKILL.md",
-        "rdd-eval/SKILL.md",
-        "rdd-pse/SKILL.md",
-        "scripts/build-dsh-presets.mjs",
-        "scripts/build-skills-package.mjs",
-        "rdd-engine/references/transition-guide.md"
-      ],
-      "testCode": [
-        ".rdd/tests/tips-startup-injection/tips-injection-qa-verify.ps1"
-      ],
-      "activeCount": 11,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-06",
-      "lastChange": "2026-10-06-role-tips-mechanism"
-    },
-    {
-      "feature": "tips-integration",
-      "relatedCode": [
-        "rdd-engine/scripts/tips.ps1",
-        "rdd-engine/scripts/tips.cmd",
-        "rdd-engine/scripts/start-role.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/tips-integration/tips-chain-e2e.ps1"
-      ],
-      "activeCount": 5,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-07",
-      "lastChange": "2026-10-06-role-tips-mechanism"
-    },
-    {
-      "feature": "explore-query-log",
-      "relatedCode": [
-        "rdd-engine/scripts/explore.ps1",
-        "rdd-engine/scripts/explore.cmd",
-        "dsh/dsh-rdd-explore/src/index.ts",
-        "dsh/dsh-rdd-explore/src/query-log.ts"
-      ],
-      "testCode": [
-        "rdd-engine/tests/test-query-log.ps1",
-        "dsh/dsh-rdd-explore/tests/query-log.mjs",
-        ".rdd/tests/explore-query-log/plugin-entry-e2e.mjs",
-        ".rdd/tests/explore-query-log/hit-rate-aggregation.mjs",
-        ".rdd/tests/explore-query-log/explore-query-log-qa-verify.ps1"
-      ],
-      "activeCount": 15,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-08",
-      "lastChange": "2026-10-08-rdd-ops-dashboard"
-    },
-    {
-      "feature": "ops-dashboard",
-      "relatedCode": [
-        "rdd-engine/dashboard/",
-        "rdd-engine/scripts/dashboard.cmd",
-        "ops-dashboard.cmd",
-        "start-dashboard.cmd (design-decided; pending DEV)",
-        "rdd-engine/dashboard/server.mjs"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard/ops-dashboard-qa-verify.ps1",
-        ".rdd/tests/ops-dashboard/ops-dashboard-acceptance.ps1",
-        ".rdd/tests/ops-dashboard/js-quality-metrics.mjs",
-        ".rdd/tests/ops-dashboard/ops-dashboard-launcher-qa-verify.ps1",
-        ".rdd/tests/ops-dashboard/desktop-shortcut-qa-verify.ps1"
-      ],
-      "activeCount": 35,
-      "deprecatedCount": 2,
-      "lastUpdated": "2026-10-13",
-      "lastChange": "2026-10-09-ops-dashboard-launcher"
-    },
-    {
-      "feature": "ops-dashboard-project-switcher",
-      "relatedCode": [
-        "rdd-engine/dashboard/server.mjs",
-        "rdd-engine/dashboard/lib/paths.mjs",
-        "rdd-engine/dashboard/lib/layout.mjs",
-        "rdd-engine/dashboard/static/app.js",
-        "rdd-engine/dashboard/lib/readers/"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-project-switcher/project-switcher-qa-verify.ps1"
-      ],
-      "activeCount": 18,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-09",
-      "lastChange": "2026-10-09-ops-dashboard-project-switcher"
-    },
-    {
-      "feature": "session-list-lineage",
-      "relatedCode": [
-        "../dsh/deepseek-harness/packages/host/apiproxy/src/api/sessions.ts",
-        "../dsh/deepseek-harness/packages/host/apiproxy/src/api/sessions.schema.ts",
-        "../dsh/deepseek-harness/packages/host/apiproxy/src/api-proxy.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/tree.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/rows/Rows.tsx",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/WorkspaceBrowser.tsx",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/stores.ts",
-        "rdd-engine/scripts/start-role.ps1"
-      ],
-      "testCode": [
-        "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-session-lineage.spec.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/tests/tree.client.spec.ts",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/tests/rows.client.spec.tsx",
-        "../dsh/deepseek-harness/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx"
-      ],
-      "activeCount": 11,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-09",
-      "lastChange": "2026-10-09-session-list-lineage-bundling"
-    },
-    {
-      "feature": "ops-dashboard-exploration-expansion",
-      "relatedCode": [
-        "rdd-engine/dashboard/lib/views/exploration.mjs",
-        "rdd-engine/dashboard/lib/components.mjs",
-        "rdd-engine/dashboard/static/app.js",
-        "rdd-engine/dashboard/static/style.css"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-expansion-qa-verify.mjs",
-        ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs",
-        ".rdd/tests/ops-dashboard-exploration-expansion/stage-acceptance-s1-verify.mjs"
-      ],
-      "activeCount": 29,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-02",
-      "lastChange": "2026-12-02-ops-dashboard-project-home"
-    },
-    {
-      "feature": "ops-dashboard-exploration-pair-observability",
-      "relatedCode": [
-        "rdd-engine/dashboard/lib/readers/exploration.mjs",
-        "rdd-engine/dashboard/lib/views/exploration.mjs",
-        "rdd-engine/dashboard/lib/components.mjs",
-        "rdd-engine/dashboard/static/app.js",
-        "rdd-engine/dashboard/static/style.css"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-exploration-pair-observability/exploration-pair-observability-qa-verify.mjs"
-      ],
-      "activeCount": 15,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-20",
-      "lastChange": "2026-10-20-exploration-cache-ux"
-    },
-    {
-      "feature": "ops-dashboard-exploration-deletion",
-      "relatedCode": [
-        "rdd-engine/dashboard/server.mjs",
-        "rdd-engine/dashboard/lib/readers/exploration.mjs",
-        "rdd-engine/dashboard/lib/views/exploration.mjs",
-        "rdd-engine/dashboard/static/app.js"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-exploration-deletion/exploration-deletion-qa-verify.mjs"
-      ],
-      "activeCount": 10,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-10-20",
-      "lastChange": "2026-10-20-exploration-cache-ux"
-    },
-    {
-      "feature": "cto-sequence-diagram",
-      "relatedCode": [
-        "rdd-cto/design-template.md",
-        "rdd-cto/references/design-guide.md",
-        "rdd-dev/references/mode-strategies.md"
-      ],
-      "testCode": [
-        ".rdd/tests/cto-sequence-diagram/cto-sequence-diagram-qa-verify.ps1",
-        ".rdd/tests/cto-sequence-diagram/mermaid-parse.mjs",
-        ".rdd/tests/cto-sequence-diagram/fixtures/openspec-sync-engine-tech-direction.md",
-        ".rdd/tests/cto-sequence-diagram/fixtures/two-party-sync-tech-direction.md"
-      ],
-      "activeCount": 14,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-11-26",
-      "lastChange": "2026-11-26-downstream-context-enhancement"
-    },
-    {
-      "feature": "session-group-collapse",
-      "relatedCode": [
-        "dsh/rdd-goal-tree/src/rdd-api.ts",
-        "dsh/rdd-goal-tree/src/lineage.ts",
-        "dsh/rdd-goal-tree/src/index.ts",
-        "rdd-engine/scripts/start-role.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs",
-        "dsh/rdd-goal-tree/tests/smoke.mjs"
-      ],
-      "activeCount": 12,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-11-27",
-      "lastChange": "2026-11-27-session-group-collapse"
-    },
-    {
-      "feature": "preset-default-model",
-      "relatedCode": [
-        "dsh/shared/preset-models.ts",
-        "dsh/rdd-goal-tree/src/rdd-api.ts",
-        "dsh/rdd-goal-tree/src/index.ts",
-        "dsh/dsh-rdd-explore/src/index.ts",
-        "rdd-engine/scripts/start-role.ps1",
-        "scripts/install-dsh-plugin.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/preset-default-model/goal-tree-model-policy.mjs",
-        ".rdd/tests/preset-default-model/explore-worker-model.mjs",
-        ".rdd/tests/preset-default-model/installer-preset-models.ps1",
-        ".rdd/tests/preset-default-model/startrole-existing-session.ps1"
-      ],
-      "activeCount": 34,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-11-27",
-      "lastChange": "2026-11-27-dsh-preset-default-model"
-    },
-    {
-      "feature": "ops-dashboard-preset-models",
-      "relatedCode": [
-        "rdd-engine/dashboard/lib/views/config.mjs",
-        "rdd-engine/dashboard/lib/views/preset-models.mjs",
-        "rdd-engine/dashboard/lib/readers/config.mjs",
-        "rdd-engine/dashboard/lib/readers/preset-models.mjs",
-        "rdd-engine/dashboard/lib/preset-models.mjs",
-        "rdd-engine/dashboard/server.mjs",
-        "rdd-engine/dashboard/static/app.js",
-        "dsh/shared/preset-models.ts",
-        "docs/ops-dashboard.md"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs",
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs",
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-adapter.mjs",
-        ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-browser-probe.mjs"
-      ],
-      "activeCount": 65,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-03",
-      "lastChange": "2026-12-02-ops-dashboard-project-home"
-    },
-    {
-      "feature": "openspec-sync",
-      "relatedCode": [
-        "rdd-engine/scripts/openspec-sync.ps1",
-        "rdd-engine/scripts/openspec-sync.cmd",
-        "rdd-engine/references/openspec-sync-guide.md",
-        ".rdd/openspec/config.json"
-      ],
-      "testCode": [
-        ".rdd/tests/openspec-sync/openspec-sync-contract.ps1"
-      ],
-      "activeCount": 45,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-11-26",
-      "lastChange": "2026-11-26-openspec-one-way-sync"
-    },
-    {
-      "feature": "ops-dashboard-project-home",
-      "relatedCode": [
-        "rdd-engine/dashboard/server.mjs",
-        "rdd-engine/dashboard/lib/layout.mjs",
-        "rdd-engine/dashboard/lib/data-root.mjs",
-        "rdd-engine/dashboard/lib/readers/",
-        "rdd-engine/dashboard/lib/views/",
-        "rdd-engine/dashboard/static/app.js",
-        "rdd-engine/dashboard/static/style.css"
-      ],
-      "testCode": [
-        ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs"
-      ],
-      "activeCount": 16,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-02",
-      "lastChange": "2026-12-02-ops-dashboard-project-home"
-    },
-    {
-      "feature": "ux-skill-policy",
-      "relatedCode": [
-        "rdd-ux/SKILL.md",
-        "rdd-ux/references/mockup-generation.md",
-        "rdd-ux/references/design-skills/index.json",
-        "rdd-ux/templates/mockup-gallery.html",
-        "rdd-engine/scripts/ux-skill-policy.ps1",
-        "rdd-engine/scripts/ux-skill-preflight.ps1",
-        "rdd-engine/scripts/sync-ux-subagents.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/ux-skill-policy/ux-skill-policy-qa-verify.ps1",
-        ".rdd/tests/ux-skill-policy/policy-adapter.ps1"
-      ],
-      "activeCount": 29,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-ux-design-skill-injection"
-    },
-    {
-      "feature": "ux-mockup-gate",
-      "relatedCode": [
-        "rdd-ux/references/mockup-generation.md",
-        "rdd-ux/SKILL.md",
-        "rdd-engine/scripts/delivery-bridge.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/ux-mockup-gate/ux-mockup-gate-qa-verify.ps1",
-        ".rdd/tests/ux-mockup-gate/mockup-gate-adapter.ps1"
-      ],
-      "activeCount": 21,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-ux-design-skill-injection"
-    },
-    {
-      "feature": "ux-dispatch-brief",
-      "relatedCode": [
-        "rdd-ux/references/mockup-generation.md",
-        "rdd-ux/SKILL.md",
-        "rdd-ux/references/design-skills/index.json",
-        "rdd-ux/references/design-skills/frontend-design.json",
-        "rdd-engine/scripts/sync-ux-subagents.ps1",
-        "rdd-ux/templates/mockup-gallery.html"
-      ],
-      "testCode": [
-        ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1",
-        ".rdd/tests/ux-dispatch-brief/brief-adapter.ps1"
-      ],
-      "activeCount": 21,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-ux-design-skill-injection"
-    },
-    {
-      "feature": "ux-s2-integration",
-      "relatedCode": [
-        "rdd-ux/references/mockup-generation.md",
-        "rdd-ux/SKILL.md",
-        "rdd-ux/references/design-skills/index.json",
-        "rdd-ux/references/design-skills/frontend-design.json",
-        "rdd-ux/references/design-skills/mockup-rule-gate.json",
-        "rdd-engine/scripts/ux-skill-policy.ps1",
-        "rdd-engine/scripts/ux-mockup-rule-gate.ps1",
-        "rdd-engine/scripts/delivery-bridge.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/ux-s2-integration/ux-s2-integration-acceptance.ps1"
-      ],
-      "activeCount": 19,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-ux-design-skill-injection"
-    },
-    {
-      "feature": "ux-comparison-mode",
-      "relatedCode": [
-        "rdd-ux/references/mockup-generation.md",
-        "rdd-ux/SKILL.md",
-        "rdd-ux/references/design-skills/README.md",
-        "rdd-ux/references/design-skills/policy.example.json",
-        "rdd-ux/ux_subagent.json",
-        "rdd-ux/templates/mockup-gallery.html",
-        "rdd-engine/scripts/ux-skill-policy.ps1",
-        "rdd-engine/scripts/sync-ux-subagents.ps1"
-      ],
-      "testCode": [
-        ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1",
-        ".rdd/tests/ux-comparison-mode/comparison-adapter.ps1"
-      ],
-      "activeCount": 17,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-08",
-      "lastChange": "2026-12-07-ux-design-skill-injection"
-    },
-    {
-      "feature": "skills-package-integrity",
-      "relatedCode": [
-        "scripts/build-skills-package.mjs",
-        "scripts/install-rdd-skills.ps1",
-        "rdd-cto/references/design-guide.md",
-        "rdd-cto/design-template.md",
-        "dsh/presets/dsh-agent-presets.patch.yml"
-      ],
-      "testCode": [
-        ".rdd/tests/skills-package-integrity/skills-package-integrity-qa-verify.ps1"
-      ],
-      "activeCount": 10,
-      "deprecatedCount": 0,
-      "lastUpdated": "2026-12-10",
-      "lastChange": "2026-12-10-skills-package-missing-files"
-    }
-  ]
+    "features":  [
+                     {
+                         "feature":  "task-changes",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/change-set.mjs",
+                                             "rdd-engine/scripts/rdd-changes.mjs",
+                                             "rdd-engine/scripts/rdd-test.mjs",
+                                             "rdd-engine/scripts/testing/runner.mjs",
+                                             "dsh/rdd-goal-tree/src/change-capture.ts",
+                                             "dsh/rdd-goal-tree/src/index.ts",
+                                             "scripts/build-dsh-goal-tree.mjs"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-task-changes.mjs"
+                                      ],
+                         "activeCount":  3,
+                         "deprecatedCount":  0,
+                         "lastChange":  "task-changes",
+                         "lastUpdated":  "2026-12-16"
+                     },
+                     {
+                         "feature":  "testing-center",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/testing/cache.mjs",
+                                             "rdd-engine/scripts/testing/command.mjs",
+                                             "rdd-engine/scripts/change-set.mjs",
+                                             "rdd-engine/dashboard/lib/project-list.mjs",
+                                             "rdd-engine/scripts/testing/catalog.mjs",
+                                             "rdd-engine/scripts/testing/store.mjs",
+                                             "rdd-engine/scripts/rdd-test.mjs",
+                                             "rdd-engine/scripts/testing/runner.mjs",
+                                             "rdd-engine/dashboard/lib/views/testing.mjs",
+                                             "rdd-engine/dashboard/server.mjs",
+                                             "rdd-engine/scripts/testing/pytest_one.py",
+                                             "rdd-engine/scripts/testing/verify-qa.mjs",
+                                             "rdd-engine/scripts/lib/execution.ps1",
+                                             "rdd-engine/scripts/goal-tree-leaf.ps1",
+                                             "rdd-engine/scripts/delivery-bridge.ps1"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-testing-center.mjs"
+                                      ],
+                         "activeCount":  8,
+                         "deprecatedCount":  0,
+                         "lastChange":  "testing-center",
+                         "lastUpdated":  "2026-12-18"
+                     },
+                     {
+                         "feature":  "explore-search",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/explore.ps1",
+                                             "rdd-engine/scripts/explore-store.ps1",
+                                             "rdd-engine/scripts/recallers/lexical.ps1",
+                                             "rdd-engine/scripts/recallers/vector.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/explore-search/search-precision-ranking.mjs",
+                                          ".rdd/tests/explore-search/qa-ast-review.ps1"
+                                      ],
+                         "activeCount":  15,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-08-30",
+                         "lastChange":  "2026-08-29-search-precision-ranking"
+                     },
+                     {
+                         "feature":  "goal-tree",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/goal-tree.ps1",
+                                             "rdd-engine/scripts/goal-tree.cmd",
+                                             "rdd-engine/scripts/goal-tree-leaf.ps1",
+                                             "rdd-engine/scripts/goal-tree-leaf.cmd",
+                                             "rdd-engine/references/goal-tree-guide.md",
+                                             "rdd-engine/references/task-dispatch-guide.md",
+                                             "dsh/rdd-goal-tree/src/client/view-picker.ts",
+                                             "dsh/rdd-goal-tree/src/client/role-label.ts",
+                                             "dsh/rdd-goal-tree/src/client/index.tsx",
+                                             "dsh/rdd-goal-tree/src/client/node-detail.tsx",
+                                             "dsh/rdd-goal-tree/src/goaltrees.ts",
+                                             "dsh/rdd-goal-tree/src/index.ts",
+                                             "scripts/build-dsh-goal-tree.mjs",
+                                             "rdd-engine/scripts/start-role.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/goal-tree/goal-tree-verify.ps1",
+                                          ".rdd/tests/goal-tree/tree-visual-qa-verify.mjs",
+                                          ".rdd/tests/goal-tree/tree-visual-harness.mjs",
+                                          ".rdd/tests/goal-tree/node-detail-float-qa-verify.mjs",
+                                          ".rdd/tests/goal-tree/node-detail-float-harness.mjs",
+                                          ".rdd/tests/goal-tree/tree-visual-acceptance-s1.mjs",
+                                          ".rdd/tests/goal-tree/tree-detail-integration-n14.mjs",
+                                          ".rdd/tests/goal-tree/role-label-fallback-qa-verify.mjs",
+                                          ".rdd/tests/goal-tree/role-label-fallback-engine-qa.ps1",
+                                          "rdd-engine/tests/test-goal-tree-gates.ps1",
+                                          "dsh/rdd-goal-tree/tests/smoke.mjs"
+                                      ],
+                         "activeCount":  129,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-09",
+                         "lastChange":  "2026-12-09-goal-tree-duty-missing-qmark"
+                     },
+                     {
+                         "feature":  "delivery-bridge",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/delivery-bridge.ps1",
+                                             "rdd-engine/scripts/delivery-bridge.cmd",
+                                             "rdd-engine/scripts/goal-tree.ps1",
+                                             "rdd-engine/scripts/goal-tree-leaf.ps1",
+                                             "rdd-engine/scripts/rdd-flow.ps1",
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "rdd-engine/references/planner-guide.md",
+                                             "rdd-engine/references/rejection-protocol.md",
+                                             "rdd-engine/references/task-routing.md",
+                                             "rdd-pm/references/requirement-item-template.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/delivery-bridge/delivery-bridge-verify.ps1",
+                                          ".rdd/tests/delivery-bridge/dep-notation-qa-verify.ps1",
+                                          "rdd-engine/tests/test-phase-model.ps1",
+                                          "rdd-engine/tests/test-bridge-acceptance.ps1",
+                                          "rdd-engine/tests/test-bridge-conflicts.ps1",
+                                          "rdd-engine/tests/test-long-task-planning.ps1",
+                                          ".rdd/tests/delivery-bridge/independent-review-chain-e2e.ps1",
+                                          ".rdd/tests/delivery-bridge/derive-review-integration.ps1",
+                                          ".rdd/tests/delivery-bridge/integration-plugin-view.mjs",
+                                          ".rdd/tests/delivery-bridge/midrun-derive-qa-verify.ps1",
+                                          ".rdd/tests/delivery-bridge/midrun-derive-watcher-qa-verify.mjs",
+                                          "rdd-engine/tests/test-bridge-derive.ps1",
+                                          "rdd-engine/tests/test-decision-ledger.ps1",
+                                          ".rdd/tests/delivery-bridge/wake-narrowing-qa-verify.ps1",
+                                          "rdd-engine/tests/test-direct-handoff-registration.ps1"
+                                      ],
+                         "activeCount":  207,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-10",
+                         "lastChange":  "2026-12-10-dsh-session-grouping-planner-subgroup"
+                     },
+                     {
+                         "feature":  "auditor-role",
+                         "relatedCode":  [
+                                             "rdd-auditor/SKILL.md",
+                                             "rdd-auditor/references/requirement-review.md",
+                                             "dsh/presets/rdd-auditor/preset.yml",
+                                             "dsh/presets/rdd-auditor/agent.cordis.yml",
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "rdd-engine/references/planner-guide.md",
+                                             "rdd-engine/references/rejection-protocol.md",
+                                             "rdd-engine/references/transition-guide.md",
+                                             "rdd-engine/references/task-routing.md",
+                                             "rdd-pm/SKILL.md",
+                                             "rdd-pm/references/requirement-item-template.md",
+                                             "scripts/build-dsh-presets.mjs",
+                                             "scripts/build-skills-package.mjs",
+                                             "scripts/build-engine-package.mjs",
+                                             "scripts/dsh-preset-template.yml"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/auditor-role/auditor-role-qa-verify.ps1",
+                                          ".rdd/tests/auditor-role/stage-acceptance-s1-verify.ps1",
+                                          ".rdd/tests/auditor-role/auditor-subagent-qa-verify.ps1"
+                                      ],
+                         "activeCount":  105,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-08",
+                         "lastChange":  "2026-10-07-planner-midrun-derive"
+                     },
+                     {
+                         "feature":  "investigation-role-cards",
+                         "relatedCode":  [
+                                             "rdd-engine/references/investigation-roles.md",
+                                             "rdd-engine/references/investigation-roles/"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/investigation-role-cards/investigation-cards-review.ps1"
+                                      ],
+                         "activeCount":  4,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-09-10",
+                         "lastChange":  "2026-09-10-rca-role-landing"
+                     },
+                     {
+                         "feature":  "task-claim",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/rdd-flow.ps1",
+                                             "rdd-engine/references/task-routing.md"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-task-claim.ps1"
+                                      ],
+                         "activeCount":  21,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-09-16",
+                         "lastChange":  "2026-09-15-goal-tree-delivery-orchestration"
+                     },
+                     {
+                         "feature":  "role-handoff",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "rdd-engine/scripts/rdd-flow.ps1",
+                                             "rdd-engine/references/transition-guide.md",
+                                             "rdd-engine/SKILL.md",
+                                             "scripts/build-dsh-presets.mjs",
+                                             "scripts/install-rdd-skills.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/role-handoff/run-tests.ps1",
+                                          ".rdd/tests/role-handoff/test-preset-crlf.mjs",
+                                          "rdd-engine/tests/test-multi-owner-routing.ps1",
+                                          "rdd-engine/tests/test-multi-owner-routing-qa.ps1",
+                                          "rdd-engine/tests/test-session-reuse.ps1",
+                                          "rdd-engine/tests/test-handoff-overview-qa.ps1"
+                                      ],
+                         "activeCount":  77,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-11-26",
+                         "lastChange":  "2026-11-26-downstream-context-enhancement"
+                     },
+                     {
+                         "feature":  "session-badges",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "rdd-engine/scripts/delivery-bridge.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/session-badges/session-badges-verify.ps1"
+                                      ],
+                         "activeCount":  11,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-09-22",
+                         "lastChange":  "2026-09-20-planner-enhancements"
+                     },
+                     {
+                         "feature":  "code-metrics",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/code-metrics.ps1",
+                                             "rdd-engine/scripts/code-metrics.cmd"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-code-metrics.ps1",
+                                          ".rdd/tests/code-metrics/qa-metric-verify.ps1"
+                                      ],
+                         "activeCount":  12,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-09-24",
+                         "lastChange":  "2026-09-24-qa-metric-tooling"
+                     },
+                     {
+                         "feature":  "session-list-recency",
+                         "relatedCode":  [
+                                             "../dsh/deepseek-harness/packages/host/apiproxy/src/api/session-activity.ts",
+                                             "../dsh/deepseek-harness/packages/host/apiproxy/src/api-proxy.ts",
+                                             "../dsh/deepseek-harness/packages/client/runtime/src/client/sessions/manager.ts",
+                                             "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/WorkspaceBrowser.tsx"
+                                         ],
+                         "testCode":  [
+                                          "../dsh/deepseek-harness/packages/host/apiproxy/tests/session-activity.spec.ts",
+                                          "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-projections.spec.ts",
+                                          "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-cold.spec.ts",
+                                          "../dsh/deepseek-harness/packages/client/runtime/tests/sessions-service.client.spec.ts",
+                                          "../dsh/deepseek-harness/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx"
+                                      ],
+                         "activeCount":  8,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-09-28",
+                         "lastChange":  "2026-09-27-session-list-recency-wakeful-callback"
+                     },
+                     {
+                         "feature":  "tips-store-cli",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/tips.ps1",
+                                             "rdd-engine/scripts/tips.cmd",
+                                             "rdd-engine/references/capability-manifest.md"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-tips.ps1",
+                                          ".rdd/tests/tips-store-cli/tips-store-cli-qa-verify.ps1"
+                                      ],
+                         "activeCount":  22,
+                         "deprecatedCount":  3,
+                         "lastUpdated":  "2026-10-06",
+                         "lastChange":  "2026-10-06-role-tips-mechanism"
+                     },
+                     {
+                         "feature":  "tips-startup-injection",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "rdd-pm/SKILL.md",
+                                             "rdd-cto/SKILL.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-dev/SKILL.md",
+                                             "rdd-qa/SKILL.md",
+                                             "rdd-eval/SKILL.md",
+                                             "rdd-pse/SKILL.md",
+                                             "scripts/build-dsh-presets.mjs",
+                                             "scripts/build-skills-package.mjs",
+                                             "rdd-engine/references/transition-guide.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/tips-startup-injection/tips-injection-qa-verify.ps1"
+                                      ],
+                         "activeCount":  11,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-06",
+                         "lastChange":  "2026-10-06-role-tips-mechanism"
+                     },
+                     {
+                         "feature":  "tips-integration",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/tips.ps1",
+                                             "rdd-engine/scripts/tips.cmd",
+                                             "rdd-engine/scripts/start-role.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/tips-integration/tips-chain-e2e.ps1"
+                                      ],
+                         "activeCount":  5,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-07",
+                         "lastChange":  "2026-10-06-role-tips-mechanism"
+                     },
+                     {
+                         "feature":  "explore-query-log",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/explore.ps1",
+                                             "rdd-engine/scripts/explore.cmd",
+                                             "dsh/dsh-rdd-explore/src/index.ts",
+                                             "dsh/dsh-rdd-explore/src/query-log.ts"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-query-log.ps1",
+                                          "dsh/dsh-rdd-explore/tests/query-log.mjs",
+                                          ".rdd/tests/explore-query-log/plugin-entry-e2e.mjs",
+                                          ".rdd/tests/explore-query-log/hit-rate-aggregation.mjs",
+                                          ".rdd/tests/explore-query-log/explore-query-log-qa-verify.ps1"
+                                      ],
+                         "activeCount":  15,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-08",
+                         "lastChange":  "2026-10-08-rdd-ops-dashboard"
+                     },
+                     {
+                         "feature":  "ops-dashboard",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/",
+                                             "rdd-engine/scripts/dashboard.cmd",
+                                             "ops-dashboard.cmd",
+                                             "start-dashboard.cmd (design-decided; pending DEV)",
+                                             "rdd-engine/dashboard/server.mjs"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard/ops-dashboard-qa-verify.ps1",
+                                          ".rdd/tests/ops-dashboard/ops-dashboard-acceptance.ps1",
+                                          ".rdd/tests/ops-dashboard/js-quality-metrics.mjs",
+                                          ".rdd/tests/ops-dashboard/ops-dashboard-launcher-qa-verify.ps1",
+                                          ".rdd/tests/ops-dashboard/desktop-shortcut-qa-verify.ps1"
+                                      ],
+                         "activeCount":  35,
+                         "deprecatedCount":  2,
+                         "lastUpdated":  "2026-10-13",
+                         "lastChange":  "2026-10-09-ops-dashboard-launcher"
+                     },
+                     {
+                         "feature":  "ops-dashboard-project-switcher",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/server.mjs",
+                                             "rdd-engine/dashboard/lib/paths.mjs",
+                                             "rdd-engine/dashboard/lib/layout.mjs",
+                                             "rdd-engine/dashboard/static/app.js",
+                                             "rdd-engine/dashboard/lib/readers/"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-project-switcher/project-switcher-qa-verify.ps1"
+                                      ],
+                         "activeCount":  18,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-09",
+                         "lastChange":  "2026-10-09-ops-dashboard-project-switcher"
+                     },
+                     {
+                         "feature":  "session-list-lineage",
+                         "relatedCode":  [
+                                             "../dsh/deepseek-harness/packages/host/apiproxy/src/api/sessions.ts",
+                                             "../dsh/deepseek-harness/packages/host/apiproxy/src/api/sessions.schema.ts",
+                                             "../dsh/deepseek-harness/packages/host/apiproxy/src/api-proxy.ts",
+                                             "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/tree.ts",
+                                             "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/rows/Rows.tsx",
+                                             "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/WorkspaceBrowser.tsx",
+                                             "../dsh/deepseek-harness/packages/client/ui-workspace/src/client/stores.ts",
+                                             "rdd-engine/scripts/start-role.ps1"
+                                         ],
+                         "testCode":  [
+                                          "../dsh/deepseek-harness/packages/host/apiproxy/tests/api-proxy-session-lineage.spec.ts",
+                                          "../dsh/deepseek-harness/packages/client/ui-workspace/tests/tree.client.spec.ts",
+                                          "../dsh/deepseek-harness/packages/client/ui-workspace/tests/rows.client.spec.tsx",
+                                          "../dsh/deepseek-harness/packages/client/ui-workspace/tests/workspace-browser.client.spec.tsx"
+                                      ],
+                         "activeCount":  11,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-09",
+                         "lastChange":  "2026-10-09-session-list-lineage-bundling"
+                     },
+                     {
+                         "feature":  "ops-dashboard-exploration-expansion",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/lib/views/exploration.mjs",
+                                             "rdd-engine/dashboard/lib/components.mjs",
+                                             "rdd-engine/dashboard/static/app.js",
+                                             "rdd-engine/dashboard/static/style.css"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-expansion-qa-verify.mjs",
+                                          ".rdd/tests/ops-dashboard-exploration-expansion/exploration-kpi-layout-qa-verify.mjs",
+                                          ".rdd/tests/ops-dashboard-exploration-expansion/stage-acceptance-s1-verify.mjs"
+                                      ],
+                         "activeCount":  29,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-02",
+                         "lastChange":  "2026-12-02-ops-dashboard-project-home"
+                     },
+                     {
+                         "feature":  "ops-dashboard-exploration-pair-observability",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/lib/readers/exploration.mjs",
+                                             "rdd-engine/dashboard/lib/views/exploration.mjs",
+                                             "rdd-engine/dashboard/lib/components.mjs",
+                                             "rdd-engine/dashboard/static/app.js",
+                                             "rdd-engine/dashboard/static/style.css"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-exploration-pair-observability/exploration-pair-observability-qa-verify.mjs"
+                                      ],
+                         "activeCount":  15,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-20",
+                         "lastChange":  "2026-10-20-exploration-cache-ux"
+                     },
+                     {
+                         "feature":  "ops-dashboard-exploration-deletion",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/server.mjs",
+                                             "rdd-engine/dashboard/lib/readers/exploration.mjs",
+                                             "rdd-engine/dashboard/lib/views/exploration.mjs",
+                                             "rdd-engine/dashboard/static/app.js"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-exploration-deletion/exploration-deletion-qa-verify.mjs"
+                                      ],
+                         "activeCount":  10,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-10-20",
+                         "lastChange":  "2026-10-20-exploration-cache-ux"
+                     },
+                     {
+                         "feature":  "cto-sequence-diagram",
+                         "relatedCode":  [
+                                             "rdd-cto/design-template.md",
+                                             "rdd-cto/references/design-guide.md",
+                                             "rdd-dev/references/mode-strategies.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/cto-sequence-diagram/cto-sequence-diagram-qa-verify.ps1",
+                                          ".rdd/tests/cto-sequence-diagram/mermaid-parse.mjs",
+                                          ".rdd/tests/cto-sequence-diagram/fixtures/openspec-sync-engine-tech-direction.md",
+                                          ".rdd/tests/cto-sequence-diagram/fixtures/two-party-sync-tech-direction.md"
+                                      ],
+                         "activeCount":  14,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-11-26",
+                         "lastChange":  "2026-11-26-downstream-context-enhancement"
+                     },
+                     {
+                         "feature":  "session-group-collapse",
+                         "relatedCode":  [
+                                             "dsh/rdd-goal-tree/src/rdd-api.ts",
+                                             "dsh/rdd-goal-tree/src/lineage.ts",
+                                             "dsh/rdd-goal-tree/src/index.ts",
+                                             "rdd-engine/scripts/start-role.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/session-group-collapse/lineage-acceptance-qa-verify.mjs",
+                                          "dsh/rdd-goal-tree/tests/smoke.mjs",
+                                          "rdd-engine/tests/test-session-lineage.ps1"
+                                      ],
+                         "activeCount":  44,
+                         "deprecatedCount":  2,
+                         "lastUpdated":  "2026-12-10",
+                         "lastChange":  "2026-12-10-dsh-session-grouping-planner-subgroup"
+                     },
+                     {
+                         "feature":  "preset-default-model",
+                         "relatedCode":  [
+                                             "dsh/shared/preset-models.ts",
+                                             "dsh/rdd-goal-tree/src/rdd-api.ts",
+                                             "dsh/rdd-goal-tree/src/index.ts",
+                                             "dsh/dsh-rdd-explore/src/index.ts",
+                                             "rdd-engine/scripts/start-role.ps1",
+                                             "scripts/install-dsh-plugin.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/preset-default-model/goal-tree-model-policy.mjs",
+                                          ".rdd/tests/preset-default-model/explore-worker-model.mjs",
+                                          ".rdd/tests/preset-default-model/installer-preset-models.ps1",
+                                          ".rdd/tests/preset-default-model/startrole-existing-session.ps1"
+                                      ],
+                         "activeCount":  34,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-11-27",
+                         "lastChange":  "2026-11-27-dsh-preset-default-model"
+                     },
+                     {
+                         "feature":  "ops-dashboard-preset-models",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/lib/views/config.mjs",
+                                             "rdd-engine/dashboard/lib/views/preset-models.mjs",
+                                             "rdd-engine/dashboard/lib/readers/config.mjs",
+                                             "rdd-engine/dashboard/lib/readers/preset-models.mjs",
+                                             "rdd-engine/dashboard/lib/preset-models.mjs",
+                                             "rdd-engine/dashboard/server.mjs",
+                                             "rdd-engine/dashboard/static/app.js",
+                                             "dsh/shared/preset-models.ts",
+                                             "docs/ops-dashboard.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-preset-models/preset-models-config-qa-verify.mjs",
+                                          ".rdd/tests/ops-dashboard-preset-models/preset-models-adapter.mjs",
+                                          ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-qa-verify.mjs",
+                                          ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-adapter.mjs",
+                                          ".rdd/tests/ops-dashboard-preset-models/preset-models-interaction-browser-probe.mjs"
+                                      ],
+                         "activeCount":  65,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-03",
+                         "lastChange":  "2026-12-02-ops-dashboard-project-home"
+                     },
+                     {
+                         "feature":  "openspec-sync",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/openspec-sync.ps1",
+                                             "rdd-engine/scripts/openspec-sync.cmd",
+                                             "rdd-engine/references/openspec-sync-guide.md",
+                                             ".rdd/openspec/config.json"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/openspec-sync/openspec-sync-contract.ps1"
+                                      ],
+                         "activeCount":  45,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-11-26",
+                         "lastChange":  "2026-11-26-openspec-one-way-sync"
+                     },
+                     {
+                         "feature":  "ops-dashboard-project-home",
+                         "relatedCode":  [
+                                             "rdd-engine/dashboard/server.mjs",
+                                             "rdd-engine/dashboard/lib/layout.mjs",
+                                             "rdd-engine/dashboard/lib/data-root.mjs",
+                                             "rdd-engine/dashboard/lib/readers/",
+                                             "rdd-engine/dashboard/lib/views/",
+                                             "rdd-engine/dashboard/static/app.js",
+                                             "rdd-engine/dashboard/static/style.css"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ops-dashboard-project-home/project-home-qa-verify.mjs"
+                                      ],
+                         "activeCount":  16,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-02",
+                         "lastChange":  "2026-12-02-ops-dashboard-project-home"
+                     },
+                     {
+                         "feature":  "ux-skill-policy",
+                         "relatedCode":  [
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/references/design-skills/index.json",
+                                             "rdd-ux/templates/mockup-gallery.html",
+                                             "rdd-engine/scripts/ux-skill-policy.ps1",
+                                             "rdd-engine/scripts/ux-skill-preflight.ps1",
+                                             "rdd-engine/scripts/sync-ux-subagents.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-skill-policy/ux-skill-policy-qa-verify.ps1",
+                                          ".rdd/tests/ux-skill-policy/policy-adapter.ps1"
+                                      ],
+                         "activeCount":  29,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-08",
+                         "lastChange":  "2026-12-07-ux-design-skill-injection"
+                     },
+                     {
+                         "feature":  "ux-mockup-gate",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-engine/scripts/delivery-bridge.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-mockup-gate/ux-mockup-gate-qa-verify.ps1",
+                                          ".rdd/tests/ux-mockup-gate/mockup-gate-adapter.ps1"
+                                      ],
+                         "activeCount":  21,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-08",
+                         "lastChange":  "2026-12-07-ux-design-skill-injection"
+                     },
+                     {
+                         "feature":  "ux-dispatch-brief",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/design-skills/index.json",
+                                             "rdd-ux/references/design-skills/frontend-design.json",
+                                             "rdd-engine/scripts/sync-ux-subagents.ps1",
+                                             "rdd-ux/templates/mockup-gallery.html"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-dispatch-brief/ux-dispatch-brief-qa-verify.ps1",
+                                          ".rdd/tests/ux-dispatch-brief/brief-adapter.ps1"
+                                      ],
+                         "activeCount":  21,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-08",
+                         "lastChange":  "2026-12-07-ux-design-skill-injection"
+                     },
+                     {
+                         "feature":  "ux-s2-integration",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/design-skills/index.json",
+                                             "rdd-ux/references/design-skills/frontend-design.json",
+                                             "rdd-ux/references/design-skills/mockup-rule-gate.json",
+                                             "rdd-engine/scripts/ux-skill-policy.ps1",
+                                             "rdd-engine/scripts/ux-mockup-rule-gate.ps1",
+                                             "rdd-engine/scripts/delivery-bridge.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-s2-integration/ux-s2-integration-acceptance.ps1"
+                                      ],
+                         "activeCount":  19,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-08",
+                         "lastChange":  "2026-12-07-ux-design-skill-injection"
+                     },
+                     {
+                         "feature":  "ux-comparison-mode",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/design-skills/README.md",
+                                             "rdd-ux/references/design-skills/policy.example.json",
+                                             "rdd-ux/ux_subagent.json",
+                                             "rdd-ux/templates/mockup-gallery.html",
+                                             "rdd-engine/scripts/ux-skill-policy.ps1",
+                                             "rdd-engine/scripts/sync-ux-subagents.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-comparison-mode/ux-comparison-mode-qa-verify.ps1",
+                                          ".rdd/tests/ux-comparison-mode/comparison-adapter.ps1"
+                                      ],
+                         "activeCount":  17,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-08",
+                         "lastChange":  "2026-12-07-ux-design-skill-injection"
+                     },
+                     {
+                         "feature":  "skills-package-integrity",
+                         "relatedCode":  [
+                                             "scripts/build-skills-package.mjs",
+                                             "scripts/install-rdd-skills.ps1",
+                                             "rdd-cto/references/design-guide.md",
+                                             "rdd-cto/design-template.md",
+                                             "dsh/presets/dsh-agent-presets.patch.yml"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/skills-package-integrity/skills-package-integrity-qa-verify.ps1"
+                                      ],
+                         "activeCount":  10,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-10",
+                         "lastChange":  "2026-12-10-skills-package-missing-files"
+                     },
+                     {
+                         "feature":  "ux-mockup-model-attribution",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/execution-strategy.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/templates/mockup-gallery.html",
+                                             "rdd-ux/ux_subagent.json"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1",
+                                          ".rdd/tests/ux-mockup-model-attribution/model-attribution-adapter.ps1",
+                                          ".rdd/tests/ux-mockup-model-attribution/gallery-model-render.mjs"
+                                      ],
+                         "activeCount":  21,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-12",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "ux-path-output",
+                         "relatedCode":  [
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/references/execution-strategy.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-path-output/ux-path-output-qa-verify.ps1",
+                                          ".rdd/tests/ux-path-output/path-adapter.ps1"
+                                      ],
+                         "activeCount":  18,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-14",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "ux-scene-sequencing",
+                         "relatedCode":  [
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/execution-strategy.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/references/mockup-generation.md"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1",
+                                          ".rdd/tests/ux-scene-sequencing/scene-adapter.ps1"
+                                      ],
+                         "activeCount":  20,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-14",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "ux-layout-decision-gate",
+                         "relatedCode":  [
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/execution-strategy.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/references/spec-template.md",
+                                             "rdd-engine/scripts/delivery-bridge.ps1"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1",
+                                          ".rdd/tests/ux-layout-decision-gate/layout-gate-adapter.ps1"
+                                      ],
+                         "activeCount":  28,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-16",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "ux-dispatch-comparison-policy",
+                         "relatedCode":  [
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/references/execution-strategy.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/ux_subagent.json",
+                                             "rdd-ux/templates/mockup-gallery.html"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1",
+                                          ".rdd/tests/ux-dispatch-comparison-policy/dispatch-comparison-adapter.ps1",
+                                          ".rdd/tests/ux-dispatch-comparison-policy/gallery-comparison-probe.mjs"
+                                      ],
+                         "activeCount":  22,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-16",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "ux-interaction-prototype-default",
+                         "relatedCode":  [
+                                             "rdd-ux/SKILL.md",
+                                             "rdd-ux/references/execution-strategy.md",
+                                             "rdd-ux/references/self-check.md",
+                                             "rdd-ux/references/mockup-generation.md",
+                                             "rdd-ux/templates/"
+                                         ],
+                         "testCode":  [
+                                          ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1",
+                                          ".rdd/tests/ux-interaction-prototype-default/prototype-adapter.ps1"
+                                      ],
+                         "activeCount":  26,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-15",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     },
+                     {
+                         "feature":  "engine-script-bom-guard",
+                         "relatedCode":  [
+                                             "rdd-engine/scripts/",
+                                             "rdd-engine/tests/test-engine-script-bom-guard.ps1"
+                                         ],
+                         "testCode":  [
+                                          "rdd-engine/tests/test-engine-script-bom-guard.ps1",
+                                          ".rdd/tests/engine-script-bom-guard/bom-guard-acceptance.ps1"
+                                      ],
+                         "activeCount":  13,
+                         "deprecatedCount":  0,
+                         "lastUpdated":  "2026-12-16",
+                         "lastChange":  "2026-12-11-ux-flow-sequencing-gates"
+                     }
+                 ]
 }
