@@ -1,0 +1,4 @@
+{
+  "comment": "改动前 manifest.json variants schema 键并集（#4 视觉稿模型标注实现前冻结）。模型留痕只可可选新增，不得替换/删除基线键。",
+  "keys": ["id", "name", "desc", "type", "src", "focus", "base", "pair", "skill"]
+}

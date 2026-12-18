@@ -1,7 +1,7 @@
 ﻿{
     "mode":  "full",
-    "at":  "2026-12-08T07:26:56Z",
-    "work":  "C:\\Users\\12892\\AppData\\Local\\Temp\\dsh-SYin1r\\ux-s2-integration-qa-58c6b694",
+    "at":  "2026-12-16T08:52:20Z",
+    "work":  "C:\\Users\\12892\\AppData\\Local\\Temp\\dsh-zS6xU7\\ux-s2-integration-qa-e84a91e5",
     "tc_total":  19,
     "tc_pass":  19,
     "tc_fail":  0,
@@ -10,8 +10,8 @@
                     "avg_on_brief_chars":  1806,
                     "avg_off_brief_chars":  458,
                     "avg_injection_delta":  1349,
-                    "output_char_proxy":  46260,
-                    "relative_amplification":  0.0289,
+                    "output_char_proxy":  45360,
+                    "relative_amplification":  0.0294,
                     "relative_amplification_method":  "D20：整次子代理调用（输入+产出）字符代理；产出=归档真实视觉稿 HTML 字符中位数；dsh 无 usage 可读"
                 },
     "cases":  [
@@ -66,8 +66,8 @@
                   {
                       "id":  "TC-519",
                       "ok":  true,
-                      "name":  "token 增幅口径在 S2 实测一次留证（D20：整次调用输入+产出字符代理；相对幅=0.0289 ≤50%）",
-                      "detail":  "on=1806 off=458 delta=1349 outputProxy=46260 relative=0.0289"
+                      "name":  "token 增幅口径在 S2 实测一次留证（D20：整次调用输入+产出字符代理；相对幅=0.0294 ≤50%）",
+                      "detail":  "on=1806 off=458 delta=1349 outputProxy=45360 relative=0.0294"
                   },
                   {
                       "id":  "TC-509",

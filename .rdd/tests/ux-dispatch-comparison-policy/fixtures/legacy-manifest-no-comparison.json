@@ -1,0 +1,59 @@
+{
+  "title": "[旧版判断单元] 方案对比",
+  "hint": "选择最满意的方案后，在会话中告知 UX（如\"选 B\"）",
+  "variants": [
+    {
+      "id": "a",
+      "name": "A · 信息优先",
+      "desc": "高密度信息栅格，一屏内完成检索与批量操作",
+      "type": "html",
+      "src": "direction-a-legacy.html",
+      "focus": "信息密度",
+      "base": "base/shop-16x9.png",
+      "skill": {
+        "during_generation": "frontend-design",
+        "pre_brief": "ui-ux-pro-max",
+        "rulesets": { "frontend-design": "1.0.0@c82f95bc9d46711013adb11f692bcd915f559ce0" },
+        "source": "policy"
+      },
+      "model": {
+        "provider": "deepseek-official",
+        "model": "deepseek-v4-pro",
+        "source": "dispatch"
+      }
+    },
+    {
+      "id": "b",
+      "name": "B · 任务优先",
+      "desc": "单主动线大焦点，任务引导式分步推进",
+      "type": "html",
+      "src": "direction-b-legacy.html",
+      "focus": "信息层级",
+      "model": {
+        "provider": "deepseek-official",
+        "model": "deepseek-v4-pro",
+        "source": "dispatch"
+      }
+    },
+    {
+      "id": "a-control",
+      "name": "A · 对照（无 skill）",
+      "desc": "与 A 同简报同模型，仅剥去设计决策与工艺规则两段",
+      "type": "html",
+      "src": "control-a-legacy.html",
+      "focus": "对照",
+      "pair": "a",
+      "skill": {
+        "during_generation": "",
+        "pre_brief": "",
+        "rulesets": {},
+        "source": "control"
+      },
+      "model": {
+        "provider": "deepseek-official",
+        "model": "deepseek-v4-pro",
+        "source": "dispatch"
+      }
+    }
+  ]
+}

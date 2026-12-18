@@ -6,7 +6,7 @@
 
 **判断发生在小对象上。** 判断单元越小（组件级），方案对比越清晰、迭代越快；整页是最贵的判断对象，只用于最后的确认（Stage 3）。
 
-**所见即所议。** 没有图就没有方向讨论——布局/配色/风格取舍一律在稿上选，不在文字里选。
+**所见即所议。** 没有图就没有方向讨论——布局/配色/风格取舍一律在稿上选，不在文字里选。**交互优先边界**：交互优先 / 混合任务先就交互方案（步骤/状态/反馈/异常与失败恢复）达成一致，再谈视觉；交互方案经用户确认前不进入视觉稿，且不得以换风格代替交互修正。**可点低模不属视觉稿**：它是交互确认阶段的过程产物（中性灰阶 / 线框、去风格化），在上游「交互方案确认」段由 UX 会话内基于固定模板自产——不写入 `manifest.json`、不写入 `final-index.json`、不进对比页、不作为视觉定稿候选、不做模型标注，也不参与下方的 fork-join 视觉派遣产物链；产出低模不构成「交互方案确认前产出视觉稿」。
 
 **稿表达的是"这次变更落在真实页面上的效果"。** 脱离真实页面基底、从零复刻整页的"平行世界稿"，用户既无法判断真实效果，也无法据以决策（真实页面的底边栏/HUD/字体/间距必然与手工复刻漂移）——基底真实是稿有效的前提。
 
@@ -88,31 +88,42 @@
 - **模型策略**在 `rdd-ux/ux_subagent.json`（状态机：`uninitialized → inherit | random | pinned`），决定派遣时执行器用什么模型——**初始为空，不预绑任何模型**
 - 执行器是纯执行体：只含通用生成指令，**不含任何方向定义**；dispatch 时由 UX 把方向简报（含完整生成指令）注入，模型按策略在派遣时解析
 
-**方向画像（random 模式的分配依据）：**
+#### 批次对比口径（方向对比 / 模型对比 / 同批不混用）
 
-| 方案（默认） | capability 画像 |
-|--------------|----------------|
-| A · 信息优先 | 结构严谨 |
-| B · 任务优先 | 均衡表达 |
-| C · 体验优先 | 创意表现 |
+> 单变量控制：同一批对比稿只允许变一个变量。**方向对比 = 同模型多方向**（默认）、**模型对比 = 同方向多模型**（按需）、**同批不混用**（未经用户显式指定，同一批不得同时变化方向与模型）。方向画像只作挑模型的软参考——**「按方向画像给同批不同方向分配不同模型」的旧规则已废止**（那会把「方向差异」与「模型差异」混在同一批里）。
+
+| 对比类型 | 主变量 | 固定量（受控基准） | 触发时机 |
+|---|---|---|---|
+| **方向对比**（同模型多方向） | 设计方向（A/B/C） | **受控基准 = 共同模型**：同批 2–3 份方向稿（Stage 1）或布局稿（Stage 2）全部由同一个模型产出，`provider/model-id` 同值 | 默认：日常 Stage 1 / Stage 2 方案对比默认走方向对比 |
+| **模型对比**（同方向多模型） | 产出模型 | **受控基准 = 共同方向**：同批 2–3 份稿使用逐字一致的同一份方向简报（仅输出路径不同），派给不同模型（跨 provider 优先 / pinned 展开清单） | 按需：仅当用户显式提出对比模型（如「换几个模型比比看」）时触发 |
+| **混合批次**（用户显式指定方向 + 模型组合） | 方向 + 模型 | 无单一受控基准，以 `note` 如实写明组合 | 用户显式指定混用组合时 |
+
+- **同批不混用**：未经用户显式指定，同一批对比稿不得同时变化方向与模型（单一变量）；方向对比按策略选定 1 个模型复用整批，模型对比才展开多模型。
+- **默认与确认轮次**：日常 Stage 1 / Stage 2 方案对比默认走方向对比，不额外增加派遣前确认轮次、不默认连跑两批。
+- **模型对比的共同方向前置**：未指定共同方向时先明确单一方向（沿用已选定方向，或向用户确认一个方向）再派遣；模型对比各路简报逐字一致，仅输出路径不同。
+- **模型对比不叠加 skill 对照稿**：模型对比批次不叠加 skill 对照（避免再引入 skill 变量造成二次混淆），并向用户一行说明；方向对比下 skill 对照模式不受影响（对照稿与配对方向共享同一简报与同一模型）。
+- **用户显式覆写**：若用户主动指定「A 用模型 X、B 用模型 Y」，以用户指令为准（最终决定权在用户），但 `manifest.json`、对比页顶部横幅与交付消息均须如实标注为混合批次，不得冒充纯方向对比或纯模型对比。
+- **失败处置链**：方向对比某一路派遣失败 → 优先用同一模型重试（同模型重试）；该模型不可用时整批切到另一个单一模型重出；不得静默仅替换失败单路造成同批混用；确需混用须经用户同意并显式标注为降级批次。
+- **受限场景不冒充**：inherit 模式下无法仅靠跟随会话模型完成多模型对比 → 须显式提示用户并引导（临时指定对比模型 / 调整策略），不得用同模型冒充模型对比；可用不同模型不足 2 个（pinned 仅 1 个或目录受限）时显式说明并引导可选路径。
+- **豁免与叠加**：单稿（无分歧微调 / 翻译者复刻）与迭代轮不属于多方案对比批次，不强制标注对比类型；同批的方向稿、布局稿对比类型随 `manifest.json` 的 `comparison` 留痕（见下「对比框架」）。
 
 **首次触发征询（mode=uninitialized）**：fork-join 触发前读到空策略，UX 必须先征询用户（dsh 经 `ask_user_question` 工具；其他 runtime 对话询问），选项：
 
-- **允许 · 随机分配**：UX 每次派遣时从当前可用模型里按方向画像自主分配，跨 provider 优先
+- **允许 · 随机分配**：UX 每批从当前可用模型里自主选定 1 个模型复用于整批（方向对比单批内严格同一模型；模型对比才跨 provider 展开 2–3 个不同模型），不同批次可轮换
 - **允许 · 我来指定**：用户点名模型清单（pinned）
 - **不允许**：全部执行器跟随当前对话模型（inherit）
 
 用户选择后 UX 把决策写入 `ux_subagent.json`（mode + 可选 pinned + history 留痕），此后按落定的 mode 执行、不再重复询问。用户（运营端）可随时直接编辑该文件改策略——UX 每次派遣前现读，不缓存、免重启；文件损坏或缺字段时安全回落为 uninitialized 重新征询。
 
-**各 mode 的派遣语义：**
+**各 mode 的派遣语义（方向对比默认 / 模型对比按需）：**
 
-| mode | 派遣时行为 | 差异化来源 |
-|------|-----------|-----------|
-| `inherit` | 全部执行器跟随当前对话模型 | 仅方向简报 |
-| `random` | 每次派遣前发现当前可用模型（dsh：`rdd_models` 工具），按方向画像就近匹配 + 跨 provider 优先分配 | 模型分布差异 + 方向简报 |
-| `pinned` | 只用用户点名清单；派遣前校验仍可解析，失效路由报错并提示改配置，不静默降级 | 用户选定的模型组合 |
+| mode | 方向对比（默认）= 同模型多方向 | 模型对比（按需）= 同方向多模型 |
+|------|-------------------------------|-------------------------------|
+| `inherit` | 整批跟随当前对话模型（同一模型） | 无法构成多模型对比 → 显式提示用户并引导（临时指定对比模型 / 调整策略），不得用同模型冒充 |
+| `random` | 每批选定 1 个模型复用于整批（需看图时优先视觉可用模型）；不同批次可轮换 | 跨 provider 选 2–3 个不同模型，派逐字一致的同一份方向简报 |
+| `pinned` | 整批复用用户点名清单中的 1 个模型（默认首位或本轮用户指定的那 1 个） | 只用用户点名清单中的多个模型，派遣前校验路由仍有效，失效路由报错并提示改配置，不静默降级 |
 
-> **为何 random 跨 provider 优先**：同一个 LLM 即便靠 prompt 区分方向，也容易在审美惯性下趋同；不同模型的训练分布差异天然产生风格分化。可用模型不足 3 个时允许同模型复用，但须向用户明示差异化退化。
+> **为何 random 跨 provider 优先**：同一个 LLM 即便靠 prompt 区分方向，也容易在审美惯性下趋同；不同模型的训练分布差异天然产生风格分化。方向对比下该条只用于「挑哪 1 个模型复用整批」（不再用于同批内分散模型），可用模型不足 3 个时允许同模型复用，但须向用户明示差异化退化。模型对比时跨 provider 优先仍用于展开 2–3 个不同模型。
 
 **运行时适配矩阵：**
 
@@ -166,14 +177,16 @@
 
 ### fork-join 流程
 
-1. **解析模型策略**：读 `rdd-ux/ux_subagent.json`。`mode=uninitialized` → 先走首次触发征询；其余 mode 按其派遣语义解析出本次的「方案 → 模型」分配
+0. **场景前置门（交互优先分叉）**：先校验本次需求已确认的主导面（口径见 `../SKILL.md`「需求解读 · 主导面判定与推进顺序」）。交互优先 / 混合任务：未取得用户对交互方案的明确确认前，**中止进入 fork-join**——不产出视觉稿、不派遣视觉子代理；**可点低模在上游交互方案段完成**（UX 会话内基于固定模板自产，见 `interaction-prototype.md`），不参与本流程的视觉派遣、模型策略征询与设计 skill 注入链路；视觉优先任务：直接进入步骤 1，既有交互规则作为硬约束；布局优先任务：先完成布局方案并取得用户显式排版决策（排版决策门）后再派遣。
+1. **解析模型策略与本批对比类型**：读 `rdd-ux/ux_subagent.json`；同一轮判定本批对比类型（默认 `direction` 方向对比 = 同模型多方向；用户显式要求对比模型才 `model` 模型对比 = 同方向多模型；用户显式给出方向 + 模型组合才 `mixed` 混合批次）。`mode=uninitialized` → 先走首次触发征询；其余 mode 按上方「各 mode 的派遣语义」解析出本次的「方案 → 模型」分配（方向对比整批复用 1 个模型，模型对比展开多个模型，同批不混用）
 1.5. **解析设计 skill 策略**：按上方「设计 skill 策略」段调用 `ux-skill-policy Resolve`——未初始化 → 询问一次；off → 早返回（零改动）；on → 取生效 skill 与 `Layers` 行；退出码 2 → 中止派遣
 1.6. **简报前设计思考（`on` 态专用）**：① 取 `effective.pre_brief` 生效 skill，`Layers -Skill <id> -Usage think -Json` 取 `think` 行（工艺 + 美学都取，美学**仅作考量、让位方向主变量**）；② 对 A/B/C 每个方向：从「默认方向定义库」取该方向的主变量 / 布局倾向 / 配色倾向作为起点，逐条过 `think` 行问「对本方向意味着什么」，命中的写成**具体**决策（带区块名 / 数值 / 色角色，不是占位句），不命中跳过；与方向主变量冲突时方向胜；③ 产出「设计决策」段三条（布局 / 焦点 / 品牌调性各 ≥1 条、每条 ≤120 字符）+「依据」行（引用的 think 行 ID + 方向定义库条目）；④ `think` 行为空集（该 skill 对简报前时刻无 think 规则）→ 设计思考照常进行、以方向定义库为唯一依据，并在「依据」行注明「（pre_brief skill 无 think 行）」——不中止（简报前是 UX 自身的思考辅助，不产生「受 X 约束」的留痕声明）。无 shell 的 runtime 在 `on` 态按 `references/design-skills/README.md` 的判定表现读 `policy.json` + 记录 JSON、按 `layer` / `usage` 字段机械过滤，留痕 `source: "manual"` 并在会话提示一次「无 shell，按文档回退」。
+1.7. **模型留痕口径（派遣后记录）**：步骤 3 实际派遣之后，按每一路实际派出的 `provider` / `model` 逐稿记录产出模型（含方向稿、对照稿）；模型信息不可得时按「未知（运行时未暴露）」口径如实记录。留痕只在实际派遣之后发生，不得为「先留痕」提前派遣；步骤 4.2 汇聚时落入 `manifest.json` 的 `variant.model`。
 2. **构造方案简报**：UX 基于「默认方向定义库」（或本次定制方向）为每个方案生成完整简报——设计目标 + 主变量 + 驱动要素 + 共享参数（**含基底参数：基底类型/基底文件/失真声明**、文案与数据逐字稿、既有 Token 约束）+ 输出路径 + 完整生成指令。`on` 态另含步骤 1.6 产出的「设计决策」段与该次 `Layers` 输出逐条原样拷贝的「工艺规则」段（三路逐字一致）；`off` / 未初始化态两段整段省略，简报与升级前逐字一致。
 3. **并行分发**：一次性派发 2-3 个子代理（派遣通道见上；**对照模式开启且策略为 `on` 时额外派出 1 路对照稿**，见下方「对照模式」小节，原 2-3 路不变）。每个子代理独立完成"构造产出 → 生成 → 存储到指定路径 → 返回一句话视觉特征"
 4. **汇聚**
    4.1 **规则门（稿生成后自动运行；硬规则拒收 → 重做 ≤1 次 → 升级用户）**：UX 汇总前逐稿运行 `ux-mockup-rule-gate.cmd -Command Check -Html <稿> -Manifest manifest.json -Json`（批量：`-MockupsDir <目录> -Files a.html,b.html`；对照稿须**同时列入 `-Files`**并另以 `-BaselineFiles` 传入——`-BaselineFiles` 只把批次内该稿翻成 `baseline` 模式、不追加文件集，故不列 `-Files` 则不被扫描——只警示、不拒收、不触发自动重做）。门是代码判定、零 LLM：`on` 态硬规则违规 → **拒收**（退出码 3）→ 按 `redo_brief` 携违规报告回传子代理**重做**（自动重做最多 **1 次**，脚本机械执行上限）→ 仍**拒收** → 用 `ask_user_question` 让用户裁决（接受 / 手动修 / 放弃），**绝不静默放行**；软规则只警示不阻塞。`off` 态只跑警示基线、不拒收不重做（`extensions.rule_gate.warn_when_off=false` 时连基线也不跑）；未初始化态门不运行、不写任何文件。门结论与规则集版本写入每稿 `<稿名>.gate.json` 与 manifest 的 `gate` 块（`verdict` + `ruleset_version`，验收 7 留痕；对照稿走 `baseline` 模式——sidecar 照写、manifest `gate` 块不写，见「对照模式」小节）。本门与 `ux-deliverable-gate` 是**并列**关系：前者管稿内容、会话内运行；后者管交付完备、settle 时只读前者的 sidecar 结论（G5），不对规则做二次判定。自动重做计入 #2 成本预算（每违规稿 ≤1 路派遣）。完整契约与升级话术见 `references/mockup-rule-gate.md`。
-   4.2 **汇聚产物**：生成 `manifest.json`（variants schema，含门后 `gate` 块）并复制对比框架模板为 `index.html`，会话直出可点路径与门摘要
+   4.2 **汇聚产物**：生成 `manifest.json`（variants schema，含门后 `gate` 块，并按步骤 1.7 逐稿写入模型留痕 `variant.model`；同时把步骤 1 解析出的本批对比类型与受控基准写入顶层可选键 `comparison`）并复制对比框架模板为 `index.html`，会话直出可点路径、门摘要、逐稿「稿 → 模型」对照与本批对比类型声明
 
 **UX 派遣单（每个子代理收到的 dispatch 输入）：**
 
@@ -218,6 +231,8 @@
 ### 对照模式（带 / 不带 skill 并排验证）
 
 > **适用范围**：**仅 Stage 1 fork-join 方向稿派遣**。Stage 2 布局稿、单稿、迭代轮均不派对照——布局稿已嵌入 Stage 1 定稿组件（控制不干净）、单稿无 fork-join、迭代轮是对已选稿的修订。
+
+> **与批次对比口径的关系**：模型对比批次不叠加 skill 对照稿（避免再引入 skill 变量造成二次混淆），并向用户一行说明；方向对比批次下本小节规则照常生效（对照稿与配对方向共享同一简报与同一模型）。
 
 **开关与生效前提**：对照模式是 `policy.json` 顶层的可选键 `comparison: { "enabled": false, "pair_with": "a" }`（写者 = 用户手改，UX 只读不写），经读侧 CLI `ux-skill-policy Resolve -Json` 的 `extensions.comparison` 透出（三态均透出、退出码不受影响）；无 shell 的 runtime 在 `on` 态按 `references/design-skills/README.md` 判定表现读 `policy.json`。**生效前提两条同时成立**：`Resolve.state = on` 且 `comparison.enabled = true`——缺一不派对照。已初始化项目缺键 = 关闭。
 
@@ -321,7 +336,7 @@ Color palette: [配色方向 × 富表现力气质，可含渐变/深色].
 
 - **线框/灰块**表达区块划分与节奏 + **已定组件按真实尺寸嵌入**（不是重新设计组件，是组织它们）
 - **基底约束**：页面骨架（导航/底边栏/HUD 等不动区）必须取自基底——Web 项目复用真实 DOM 结构，引擎项目以真实截图为底图
-- 产物：`layout-{x}-{slug}.html`（有分歧时 2-3 稿并行，同 Stage 1 机制——**对照模式不适用于布局稿**，布局稿已嵌入 Stage 1 定稿组件，控制不干净）或单稿 `layout.html`
+- 产物：`layout-{x}-{slug}.html`（有分歧时 2-3 稿并行，同 Stage 1 机制——**对照模式不适用于布局稿**，布局稿已嵌入 Stage 1 定稿组件，控制不干净；多布局方案对比同为方向对比（同模型多方案））或单稿 `layout.html`
 - 布局无分歧空间时可直接并入 Stage 3（一句话说明）
 
 ---
@@ -404,6 +419,12 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
         "pre_brief": "ui-ux-pro-max",
         "rulesets": { "frontend-design": "1.0.0@c82f95bc9d46711013adb11f692bcd915f559ce0", "ui-ux-pro-max": "1.0.0@ad81b313fe9708039bde40a286605540bab736e9" },
         "source": "policy"
+      },
+      "model": {
+        "provider": "<provider>",
+        "model": "<model-id>",
+        "name": "<可选友好名>",
+        "source": "dispatch"
       }
     },
     {
@@ -419,15 +440,34 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
         "pre_brief": "",
         "rulesets": {},
         "source": "control"
+      },
+      "model": {
+        "provider": "<provider>",
+        "model": "<model-id>",
+        "name": "<可选友好名>",
+        "source": "dispatch"
       }
     }
-  ]
+  ],
+  "comparison": {
+    "type": "direction",
+    "baseline": "<provider>/<model-id>",
+    "note": "<可选一句话说明；mixed 批次必填>"
+  }
 }
 ```
 
+- `comparison`（**可选**顶层键，与 `title` / `hint` / `variants` 同级、置于 `variants` 之后；旧 manifest 缺失该键完全向后兼容、渲染零残留）：本批对比类型 + 受控基准的留痕——随步骤 4.2 汇聚一次性写入 `manifest.json`，与实际派遣同批次同源；`final-index.json` 不承载该键（批次级概念不进逐稿定稿索引）。
+- `type` 为对比类型，取值 `direction` / `model` / `mixed`：
+  - 取值 `direction` = 方向对比（同模型多方向）
+  - 取值 `model` = 模型对比（同方向多模型）
+  - 取值 `mixed` = 混合批次（用户显式指定方向 + 模型组合，以 `note` 说明）
+- `baseline` 为受控基准：方向对比写共同模型的 `provider/model-id`，模型对比写共同方向名（如「B · 任务优先」）；`mixed` 省略 `baseline`，用 `note` 说明。
+- `note`（可选）：一句话说明本批口径；`mixed` 批次必填。`comparison` 缺失或不可解析时对比页不渲染横幅（旧 manifest 零残留、不破坏既有冻结基线）。
 - `type`: `image` / `html`；`base` 可选——提供时对比页卡片出现「对比基底」切换（before/after）
 - `pair`（可选，对照模式）：对照稿单向指向配对方向稿的 `id`（配对稿不加反向键）；对比页按 `pair` 引用分组渲染配对容器，悬空 `pair` 按独立对照卡渲染。`off` / 未初始化 / 对照关闭时不写该键（零残留，见「对照模式」小节）。
 - `skill`（可选）：本稿派遣所用 skill 的留痕——`during_generation`（本稿实际受其工艺规则约束的 skill = `Resolve.effective.during_generation`；显式 `none` 时写空串）/ `pre_brief`（驱动「设计决策」的 skill，该时刻为空时写空串）/ `rulesets`（`<ruleset_version>@<pinned_ref>`，直接拷自 `Resolve.rulesets`）/ `source`（`policy` | `style-signal:<id>` | `user-override` | `manual` | `control`；`control` = #3 对照稿）。`off` / 未初始化态**省略整键**（不写 `null`、不写空对象），旧 schema 消费方零感知；语义与写入点见下方「留痕字段契约」。
+- `model`（可选）：记录产出该稿的模型留痕——`provider` / `model`（`provider/model-id`，与派遣路由一致），可选 `name` 友好名、`source`（`dispatch` / `inherit` / `derived` / `unknown`）、`unknown`、`derived_from`；对照稿与配对稿写同一个 `model`。不写则不出现，旧 schema 消费方零感知；完整口径见下方「模型留痕字段契约与诚实性口径」。
 - **gallery 模板只消费本 schema**（variants 数组）
 
 ### final-index.json（定稿索引，mockups schema）
@@ -451,6 +491,12 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
         "pre_brief": "ui-ux-pro-max",
         "rulesets": { "frontend-design": "1.0.0@c82f95bc9d46711013adb11f692bcd915f559ce0", "ui-ux-pro-max": "1.0.0@ad81b313fe9708039bde40a286605540bab736e9" },
         "source": "policy"
+      },
+      "model": {
+        "provider": "<provider>",
+        "model": "<model-id>",
+        "name": "<可选友好名>",
+        "source": "dispatch"
       }
     }
   ]
@@ -458,6 +504,8 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
 ```
 
 - `skill`（可选）：与 `manifest.json` 同源同值的**留痕**——收尾时每条**原值拷贝**该稿（或其派生源稿）最近一次派遣的 skill 留痕；`off` / 未初始化态省略整键。UX 会话内自产、未经派遣的派生稿（如 `preview.html` / `final.html` 整合）沿用源稿留痕，不另造语义。
+- `model`（可选）：与 `manifest.json` 同源同值的**模型留痕**——收尾时每条**原值拷贝**该稿（或其派生源稿）最近一次派遣的 `model` 对象，保证归档后仍可逐稿追溯产出模型；不写则不出现，旧 schema 消费方零感知。
+- `comparison` **不写入** `final-index.json`（批次级概念；逐稿定稿索引不承载该键，`mockups[]` 既有键集零改动）。
 
 > 两种文件两种用途，不得混用 schema：`manifest.json` 永远是方案对比页数据源（variants[]），`final-index.json` 永远是定稿索引（mockups[]）。
 
@@ -478,13 +526,37 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
 - **#4 规则门**：门结论与规则集版本写入 `skill` 的**同级独立键** `gate`（`{ verdict, resolution, ruleset_version, skill_ruleset, hard, soft, report }`，由脚本经 `-Manifest` 机械写入，UX 不手改），不嵌进 `skill`、不改其键语义；每稿另有同目录 sidecar `<稿名>.gate.json`（全量轮次真相）。门的取态方式以 `design/mockup-rule-gate-cto.md` 决策 #7 为准——门自行经 `Resolve` 取态（state / post_generation / rulesets / extensions），**不**读 #2 留痕来判定是否运行；`off` / 未初始化态不写 `gate` 块与 sidecar（零残留）。
 - **gallery 徽标**（#3 实现）：渲染 `skill` 徽标须用 `if (v.skill && v.skill.during_generation)` 形式的真值守卫，**不得**写成 `v.skill || '…'` 或 `!v.skill`；建议文案「受 <during_generation> 工艺规则约束」、对照稿「对照 · 无 skill」。
 
+### 模型留痕字段契约与诚实性口径
+
+每份**经派遣简报派出**的稿（方向稿、对照稿、布局稿、迭代稿）以及 UX 自行整合的派生稿，在 `manifest.json`（variants）与 `final-index.json`（mockups）各带一条**可选**对象键 `model`，记录产出该稿的模型，与派遣路由一致（`provider/model-id`，必要时附友好名）：
+
+| 子键 | 取值 | 口径 |
+|------|------|------|
+| `provider` | provider 路由键 | 实际派遣路由的 provider；模型信息不可得时写空串 |
+| `model` | model-id | 实际派遣路由的 model；模型信息不可得时写「未知（运行时未暴露）」 |
+| `name` | 友好名（可选） | 模型友好显示名，仅作展示辅助，不替代 `provider/model-id` |
+| `source` | `dispatch` / `inherit` / `derived` / `unknown` | 留痕来源：实际派遣 = `dispatch`；跟随会话模型且运行时未暴露具体路由 = `inherit`；UX 自行整合的派生稿 = `derived`；不可得 = `unknown` |
+| `unknown` | `true`（仅不可得时出现） | 模型信息不可得时显式写 `true`，不省略、不编造 |
+| `derived_from` | `["<provider/model-id>", ...]`（仅 `derived` 时出现） | 派生稿的全部源稿模型，逐条列出 |
+
+- **留痕只在实际派遣之后发生**：不得为「先留痕」提前派遣（严守交互优先硬约束）——`manifest.json` 在每次汇聚（Stage 1 方向稿 / 对照稿、Stage 2 布局稿、迭代轮）按实际派遣路由逐稿写入；`final-index.json` 在收尾生成时原值拷贝该定稿（或其派生源稿）的 `model` 留痕，保证与 `manifest.json` 同源同值、归档后长期可追溯。
+- **诚实性口径（六类边界，逐稿独立判定）**：
+  1. **同批全部同模型**：每稿仍如实标注，不因相同而省略、折叠或只标一次。
+  2. **对照稿**：对照稿标注与配对稿同模型（`model` 对象逐字一致）——差异只能归因于 skill 注入，不混入模型差异。
+  3. **迭代稿**：迭代轮重新派遣时，留痕更新为该轮实际模型，不沿用上一轮。
+  4. **UX 自行整合的派生稿**（如 `preview.html` / 整合版 `final.html`）：`source: "derived"`、`derived_from` 列出全部源稿模型，展示「UX 整合（源稿模型 X）」；多源时列出全部源稿模型，不冒充独立派遣产出。
+  5. **`inherit` 模式**：能读到当前会话路由时标实际模型（`source: "dispatch"`）；运行时未暴露具体路由时 `source: "inherit"`、展示「跟随会话模型」，不写空值。
+  6. **不可得与混合批次**：模型信息不可得时写 `source: "unknown"`、`unknown: true`、`provider: ""`、`model: "未知（运行时未暴露）"`；同批混有可解析与不可解析稿时逐稿如实标注、不整批降级为未知，**不得编造**、**不得静默缺失**。模型目录不可用 / 运行时未暴露模型时同样显式写「未知（运行时未暴露）」，绝不编造。
+- **同源同值**：对比页卡片徽标、会话交付消息「稿 → 模型」对照与 `manifest.json` / `final-index.json` 留痕三处同源同值；交付消息中逐稿一行的对照须与留痕逐字一致。
+- **零机制改动**：以上只记录并展示分配结果，模型策略（`inherit` / `random` / `pinned`）的分配逻辑与派遣通道（`provider` 与 `model` 必须成对）零改动。
+
 ### UX 产出步骤
 
 1. **复制模板**为对比页：`cp rdd-ux/templates/mockup-gallery.html <mockups>/index.html`
-2. **生成 `manifest.json`**（同目录，variants schema）；`on` 态同时把每条 variant 的 `skill` 留痕一并写入（`off` / 未初始化态省略整键）；对照模式开启时把对照 variant **紧随配对稿之后**写入（含 `pair` + `skill.source = "control"`），并在 `hint` 追加「对照稿（无 skill）仅作参照，不参与选择」
+2. **生成 `manifest.json`**（同目录，variants schema）；`on` 态同时把每条 variant 的 `skill` 留痕一并写入（`off` / 未初始化态省略整键）；对照模式开启时把对照 variant **紧随配对稿之后**写入（含 `pair` + `skill.source = "control"`），并在 `hint` 追加「对照稿（无 skill）仅作参照，不参与选择」；**同时把每稿实际派遣的模型留痕 `model` 一并写入**（与派遣路由一致；不可得按「未知（运行时未暴露）」），对照稿写与配对稿相同的 `model`；并把本批对比类型与受控基准写入顶层可选键 `comparison`（方向对比记共同模型 / 模型对比记共同方向；缺省时不写，旧 schema 零残留）
 3. **过规则门**：逐稿 `ux-mockup-rule-gate.cmd -Command Check -Html <稿> -Manifest manifest.json -Json`，按第 4 步 4.1 的分级处置收敛（拒收 → 重做 ≤1 → 升级用户）；`gate` 块由脚本写入、每稿旁留 `<稿名>.gate.json`（`off` 态不写 manifest 字段）
 4. **推荐**把**门后**的 manifest 内容粘贴进 `index.html` 的 `<script id="rdd-manifest">` 标签——file:// 双击即可查看，无需 server；`manifest.json` 文件仍保留（供归档与工具读取）
-5. **会话直出可点路径**：对比页 + 各单稿 + 门摘要（硬违规 / 软警示 / 已裁决项）
+5. **会话直出可点路径**：对比页 + 各单稿 + 门摘要（硬违规 / 软警示 / 已裁决项），并附**逐稿一行「稿 → 模型」对照**（覆盖方向稿 / 对照稿 / 布局稿 / 迭代稿，与 `manifest.json` 留痕同源同值）；同一句声明**本批对比类型与受控基准**（与 `manifest.json` 的 `comparison`、对比页顶部横幅三处同源同值）
 
 ### 模板内置能力
 
@@ -492,6 +564,8 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
 - **每稿「独立打开 ↗」**：新窗口全屏查看单个稿（不受卡片/iframe 尺寸压缩）——多页/多状态稿以此独立浏览
 - `base` 字段存在时「对比基底」切换（before/after）
 - **对照模式配对容器**：`pair` 引用成立时把带 skill 稿与对照稿包进同一网格项并排（顶部说明带 + 并排/叠放切换）；对照卡虚线边框、徽标「对照 · 无 skill」、不可选（「仅作参照 · 不可选」）
+- **模型徽标**（#4 实现）：每稿卡片名称旁渲染产出模型徽标——派遣态显示 `provider/model-id`（友好名可置于 `title`）；派生稿显示「UX 整合（源稿模型 X）」；`inherit` 未暴露具体路由显示「跟随会话模型」；不可得显示「未知（运行时未暴露）」。`model` 缺失时整枚不渲染（旧 manifest 零残留）
+- **批次对比类型横幅**（#5 实现）：对比页顶部整行横幅按 `comparison.type` 显示「方向对比 · 同模型 <baseline>」「模型对比 · 同方向 <baseline>」「混合批次 · <note 或 baseline>」；`comparison` 缺失时横幅不渲染（旧 manifest 零残留、不破坏既有渲染基线）
 - 布局切换：网格（3 列）/ 单列大图；全屏
 
 ---
@@ -546,7 +620,7 @@ image 源选定的方案落回 HTML 定稿后，对比 HTML 渲染效果与选�
 **运行方式：**
 
 ```powershell
-$rdd = $null; $t = $null; try { $t = git rev-parse --show-toplevel } catch { }; foreach ($c in @($env:RDD_ENGINE_HOME; if ($t) { (Get-ChildItem $t -Recurse -Directory -Depth 3 -Filter 'rdd-engine').FullName }; "$HOME\.rdd\engine\current")) { if ($c -and (Test-Path "$c\scripts\rdd-flow.cmd")) { $rdd = $c; break } }; if (-not $rdd) { throw "rdd-engine 未定位（三级定位链：RDD_ENGINE_HOME → 项目内 rdd-engine → ~\.rdd\engine\current 全 miss）。安装/排障：GitHub Release 下载 rdd-engine.tgz 后运行 scripts/install-rdd-engine.ps1；协议详见 rdd-engine/references/engine-location.md" }; & "$rdd\scripts\sync-ux-subagents.cmd"
+$rdd = & { $ErrorActionPreference='SilentlyContinue'; function Find-RddEngine($p) { if ($p -and (Test-Path -LiteralPath "$p\scripts\rdd-flow.cmd" -PathType Leaf)) { $p } }; $t=$env:RDD_PROJECT_ROOT; if (!$t) { try { $t=git rev-parse --show-toplevel 2>$null } catch {} }; if (!$t) { $t=$PWD.Path; for ($d=$PWD.Path; $d; $d=Split-Path $d -Parent) { if ((Test-Path -LiteralPath "$d\.rdd") -or (Test-Path -LiteralPath "$d\.git")) { $t=$d; break } } }; foreach ($s in 'rdd-engine','.rdd\skills\rdd-engine','.agents\skills\rdd-engine','.claude\skills\rdd-engine','.opencode\skills\rdd-engine','.zcode\skills\rdd-engine') { if ($x=Find-RddEngine "$t\$s") { return $x } }; if ($t -and (Split-Path $t -Parent)) { $q=@($t); for ($i=0; $i -lt 3 -and $q.Count; $i++) { $next=@(foreach ($d in Get-ChildItem -LiteralPath $q -Directory -ErrorAction SilentlyContinue) { if (!($d.Attributes -band 1024) -and $d.Name -notin 'dist','build','node_modules','outputs','work','vendor','assets','target') { $d.FullName } }); foreach ($p in $next) { if ($x=Find-RddEngine "$p\rdd-engine") { return $x } }; $q=$next } }; if ($x=Find-RddEngine $env:RDD_ENGINE_HOME) { return $x }; Find-RddEngine "$HOME\.rdd\engine\current" }; if (!$rdd) { throw "rdd-engine 未定位，请运行 coderdd update 或设置 RDD_ENGINE_HOME，详见 rdd-engine/references/engine-location.md" }; & "$rdd\scripts\sync-ux-subagents.cmd"
 ```
 
 UX 调用后读取脚本输出：

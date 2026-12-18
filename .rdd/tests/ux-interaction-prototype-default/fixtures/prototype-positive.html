@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三步下单改两步 · 交互低模（去风格化）</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: #f7f7f7; color: #222; }
+  .wrap { max-width: 520px; margin: 24px auto 48px; padding: 16px; }
+  .note { font-size: 12px; color: #666; border: 1px dashed #bbb; padding: 8px; margin-bottom: 16px; }
+  .screen { border: 1px solid #999; background: #fff; padding: 16px; }
+  .row { margin: 10px 0; }
+  .field { border: 1px solid #bbb; background: #fafafa; padding: 8px; font-size: 14px; }
+  .btn { display: inline-block; border: 1px solid #444; background: #eee; color: #222; padding: 8px 14px; margin-right: 8px; cursor: pointer; font-size: 14px; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .muted { color: #666; font-size: 13px; }
+  .error { border: 1px solid #555; background: #f0f0f0; padding: 10px; }
+  .flash { background: #eee; border-left: 3px solid #666; padding: 6px 10px; font-size: 13px; }
+  [data-state] { display: none; }
+  [data-state].on { display: block; }
+  ul { margin: 8px 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="note">交互低模（去风格化中性线框，非视觉稿）：仅用于点通主流程与状态 / 失败恢复，不表达品牌配色与视觉风格。</p>
+  <div class="flash" id="flash" aria-live="polite">提示：这是可点低模，点击按钮切换状态；每屏都有返回路径。</div>
+
+  <section class="screen" data-state="step1">
+    <h3>第 1 步 · 确认订单（地址与支付方式合并同屏）</h3>
+    <div class="row"><strong>收货地址</strong><div class="field">张先生 · 138****0000 · 杭州市西湖区（默认地址）</div></div>
+    <div class="row"><strong>支付方式</strong>
+      <label><input type="radio" name="pay" checked> 余额支付</label>
+      <label><input type="radio" name="pay"> 银行卡</label>
+    </div>
+    <div class="row muted">金额摘要：商品 ¥199 · 运费 ¥0 · 优惠 -¥10 · 应付 ¥189</div>
+    <div class="row">
+      <button class="btn" id="payBtn" onclick="submitOrder()">确认并支付 ¥189</button>
+      <a class="btn" href="#step1" onclick="return goCart(event)">返回购物车</a>
+    </div>
+  </section>
+
+  <section class="screen" data-state="loading">
+    <h3>第 2 步 · 支付结果</h3>
+    <div class="row" role="status">加载中：正在处理支付，请稍候（按钮已禁用，防重复提交）…</div>
+    <div class="row"><button class="btn" disabled>确认并支付 ¥189</button></div>
+    <div class="row"><a class="btn" href="#loading" onclick="return backToOrder(event)">返回订单</a></div>
+  </section>
+
+  <section class="screen" data-state="failure">
+    <h3>支付失败</h3>
+    <div class="row error" role="alert">原因：余额不足（失败原因分档：余额不足 / 银行拒绝 / 超时 / 网络中断）。已保留已填信息与订单，你可以直接重试或换支付方式。</div>
+    <div class="row">
+      <button class="btn" onclick="retry()">重试</button>
+      <button class="btn" onclick="switchPay()">换支付方式</button>
+      <a class="btn" href="#failure" onclick="return backToOrder(event)">返回订单</a>
+    </div>
+  </section>
+
+  <section class="screen" data-state="retrying">
+    <h3>支付结果 · 重试中</h3>
+    <div class="row" role="status">加载中：正在重试支付，请稍候…</div>
+    <div class="row"><a class="btn" href="#retrying" onclick="return backToOrder(event)">返回订单</a></div>
+  </section>
+
+  <section class="screen" data-state="recovered">
+    <h3>支付成功（重试成功）</h3>
+    <div class="row" role="status">反馈：重试成功，订单已提交，页面带「重试成功」标记。</div>
+    <div class="row"><a class="btn" href="#recovered" onclick="return backHome(event)">返回首页</a></div>
+  </section>
+</div>
+<script>
+  var current = 'step1';
+  function show(name, text) {
+    current = name;
+    var nodes = document.querySelectorAll('[data-state]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].className = nodes[i].className.replace(/\bon\b/g, '').replace(/\s+/g, ' ').trim();
+      if (nodes[i].getAttribute('data-state') === name) { nodes[i].className += ' on'; }
+    }
+    if (text) { document.getElementById('flash').textContent = text; }
+  }
+  function submitOrder() { show('loading', '提示：支付处理中，按钮已禁用防止重复提交。'); setTimeout(function () { show('failure', '提示：支付失败，已保留已填信息。'); }, 600); }
+  function retry() { show('retrying', '提示：正在重试支付。'); setTimeout(function () { show('recovered', '提示：重试成功。'); }, 600); }
+  function switchPay() { show('step1', '提示：已回到订单，可更换支付方式后再次提交。'); }
+  function backToOrder(e) { if (e) { e.preventDefault(); } show('step1', '提示：已返回订单，已填信息保留。'); return false; }
+  function goCart(e) { if (e) { e.preventDefault(); } show('step1', '提示：返回购物车（低模仅占位）。'); return false; }
+  function backHome(e) { if (e) { e.preventDefault(); } show('step1', '提示：返回首页（低模仅占位）。'); return false; }
+  show('step1');
+</script>
+</body>
+</html>

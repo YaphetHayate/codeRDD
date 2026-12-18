@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>低模负样本 · 依赖外部网络与本地服务</title>
+<link rel="stylesheet" href="https://cdn.example.com/base.css">
+<script src="https://cdn.example.com/ui.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h3>三步下单改两步（仅示意）</h3>
+  <p>先启动本地服务：npm run dev（localhost:5173），本页面的样式与交互脚本由 CDN 加载。</p>
+  <section data-state="step1">
+    <p>第 1 步：确认订单</p>
+    <button onclick="go()">确认并支付</button>
+  </section>
+</div>
+</body>
+</html>

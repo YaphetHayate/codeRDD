@@ -42,6 +42,24 @@
   注意：本模板只消费 variants schema（方案对比）。定稿索引是另一个文件
   final-index.json（mockups schema，归档元数据），与本模板无关，勿混用。
 
+  model（可选）→ 本稿产出模型留痕（#4 契约，与 manifest.json / final-index.json 同源同值）。
+      结构示例：{ "provider": "<provider>", "model": "<model-id>", "name": "<友好名，可选>",
+                  "source": "dispatch | inherit | derived | unknown",
+                  "unknown": false, "derived_from": ["<provider>/<model-id>"] }
+      渲染规则：派遣态显示 <provider>/<model-id>（友好名放 title 属性）；
+                派生稿（source="derived"）显示「UX 整合（源稿模型 ...）」；
+                inherit 且无具体路由显示「跟随会话模型」；
+                不可得（unknown=true 或 provider/model 皆空）显示「未知（运行时未暴露）」。
+      manifest 不含该键时整枚徽标不渲染，渲染与升级前逐字一致（零残留）。
+
+  comparison（可选）→ 本批对比类型与受控基准留痕（#5 契约，批次级、只随 manifest.json 保存）。
+      结构示例：{ "type": "direction | model | mixed", "baseline": "<受控基准文本>",
+                  "note": "<可选一句话说明；mixed 批次必填>" }
+      渲染规则（真值守卫 comparisonBannerText）：type=direction → 顶部横幅
+                「方向对比 · 同模型 <baseline>」；type=model → 「模型对比 · 同方向 <baseline>」；
+                type=mixed → 「混合批次 · <note 或 baseline>」。
+      manifest 不含该键时横幅整条不渲染且保持 hidden，#gallery 内 DOM 与升级前逐字一致（零残留）。
+
   内置能力：卡片选择（回会话告知）· 每稿「独立打开 ↗」（新窗口全屏查看单稿，
   不受卡片尺寸压缩——多页/多状态稿以此独立浏览）· 对比基底（before/after）
   · 网格/单列布局切换 · 全屏 · 对照模式配对容器（带 skill / 无 skill 并排，对照稿不可选）。
@@ -87,6 +105,20 @@
   .topbar h1 { margin: 0; font-size: 18px; font-weight: 600; }
   .topbar .hint { margin: 6px 0 0; font-size: 13px; color: var(--text-sub); }
   .topbar .actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* ---- 批次对比类型横幅（#5 契约：一眼看清本批在比方向还是比模型） ---- */
+  .comparison-banner {
+    margin: 0;
+    padding: 10px 32px;
+    background: var(--primary-soft);
+    border-bottom: 1px solid #adc6ff;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.5;
+    word-break: break-word;
+  }
+  .comparison-banner[hidden] { display: none; }
 
   .btn {
     border: 1px solid var(--border);
@@ -156,7 +188,7 @@
   .variant.is-control .variant-foot .pick { display: none; }
 
   .variant-head { padding: 14px 16px 10px; }
-  .variant-name { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .variant-name { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .variant-name .badge {
     font-size: 11px; font-weight: 500; color: var(--text-mute);
     background: var(--bg); border: 1px solid var(--border);
@@ -165,6 +197,14 @@
   /* skill 留痕徽标（#2 契约）：受约束稿 / 对照稿 */
   .variant-name .badge-skill { color: #3370ff; background: var(--primary-soft); border-color: #adc6ff; }
   .variant-name .badge-control { color: #86909c; background: #f7f8fa; border-style: dashed; }
+  /* 模型留痕徽标（#4 契约）：派遣态 / 未知态 */
+  .variant-name .badge-model {
+    color: #1d2129; background: #f2f3f5; border-color: #d9dbe0;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-weight: 400;
+  }
+  .variant-name .badge-model-unknown {
+    color: #ad6800; background: #fff7e6; border-color: #ffd591; font-style: italic;
+  }
   /* 对照卡「仅作参照 · 不可选」 */
   .variant-foot .ref-note {
     font-size: 12px; color: var(--text-mute);
@@ -255,6 +295,9 @@
   </div>
 </header>
 
+<!-- 批次对比类型横幅（#5）：由 manifest.comparison 驱动，默认 hidden、无字段时整条不渲染 -->
+<div id="comparison-banner" class="comparison-banner" hidden></div>
+
 <main>
   <div id="gallery" class="gallery">
     <p class="notice">加载中…</p>
@@ -284,6 +327,7 @@
   var els = {
     title:    document.getElementById("gallery-title"),
     hint:     document.getElementById("gallery-hint"),
+    banner:   document.getElementById("comparison-banner"),
     gallery:  document.getElementById("gallery"),
     statusbar:document.getElementById("statusbar"),
     statusText:document.getElementById("status-text"),
@@ -351,6 +395,66 @@
     return Boolean(v.skill && v.skill.source === 'control');
   }
 
+  // 模型标识文本：支持对象（provider / model）与 "provider/model-id" 字符串两种形态
+  function modelIdText(model) {
+    if (typeof model === "string") return model.trim();
+    if (!model || typeof model !== "object") return "";
+    var provider = model.provider == null ? "" : String(model.provider).trim();
+    var modelId = model.model == null ? "" : String(model.model).trim();
+    if (provider && modelId) return provider + "/" + modelId;
+    return modelId || provider;
+  }
+
+  // 派生稿口径：UX 整合（源稿模型 X），多源时逐条列出全部源稿模型
+  function derivedModelText(model) {
+    var sources = [];
+    var list = model.derived_from;
+    if (Object.prototype.toString.call(list) === "[object Array]") {
+      list.forEach(function (item) {
+        var id = modelIdText(item);
+        if (id) sources.push(id);
+      });
+    }
+    if (!sources.length) return "未知（运行时未暴露）";
+    return "UX 整合（源稿模型 " + sources.join("、") + "）";
+  }
+
+  // 模型徽标：真值守卫逐字 v.model（缺失时整枚不渲染，旧 manifest 渲染与升级前逐字一致）
+  function modelBadge(v) {
+    if (!v.model) return "";
+    var label = "";
+    var isUnknown = false;
+    if (v.model.unknown === true) {
+      label = "未知（运行时未暴露）";
+      isUnknown = true;
+    } else if (v.model.source === "derived") {
+      label = derivedModelText(v.model);
+    } else if (v.model.source === "inherit" && !modelIdText(v.model)) {
+      label = "跟随会话模型";
+    } else {
+      label = modelIdText(v.model);
+      if (!label) { label = "未知（运行时未暴露）"; isUnknown = true; }
+    }
+    var friendly = (typeof v.model === "object" && v.model.name) ? String(v.model.name) : "";
+    var title = friendly ? ' title="' + escAttr(friendly) + '"' : "";
+    var cls = "badge badge-model" + (isUnknown ? " badge-model-unknown" : "");
+    return ' <span class="' + cls + '"' + title + ">" + escHtml(label) + "</span>";
+  }
+
+  // 批次对比类型横幅文本（#5 契约）：严格真值守卫读取 m.comparison。
+  // 缺失 / 不可解析 / 未知取值 → 返回空串（元素保持 hidden，旧 manifest 渲染逐字不变）。
+  function comparisonBannerText(m) {
+    var cmp = m ? m.comparison : null;
+    if (!cmp || typeof cmp !== "object") return "";
+    var type = (cmp.type == null) ? "" : String(cmp.type).trim();
+    var baseline = (cmp.baseline == null) ? "" : String(cmp.baseline).trim();
+    var note = (cmp.note == null) ? "" : String(cmp.note).trim();
+    if (type === "direction") return baseline ? "方向对比 · 同模型 " + baseline : "方向对比";
+    if (type === "model") return baseline ? "模型对比 · 同方向 " + baseline : "模型对比";
+    if (type === "mixed") return "混合批次 · " + (note || baseline || "用户指定组合");
+    return "";
+  }
+
   function cardHtml(v) {
     var control = isControlVariant(v);
     var sel = (!control && v.id === STATE.selectedId) ? " is-selected" : "";
@@ -371,7 +475,7 @@
       : '<button class="pick" data-action="pick">选择此方案</button>';
     return '<section class="variant' + (control ? " is-control" : "") + sel + '" data-id="' + escAttr(v.id) + '">'
       + '<div class="variant-head">'
-      +   '<h2 class="variant-name">' + escHtml(v.name) + focusBadge + skillBadge + controlBadge + "</h2>"
+      +   '<h2 class="variant-name">' + escHtml(v.name) + focusBadge + skillBadge + controlBadge + modelBadge(v) + "</h2>"
       +   (v.desc ? '<p class="variant-desc">' + escHtml(v.desc) + "</p>" : "")
       + "</div>"
       + mediaHtml(v, showBase)
@@ -447,6 +551,10 @@
     if (!m) return;
     if (m.title) els.title.textContent = m.title;
     if (m.hint != null) els.hint.textContent = m.hint;
+    // 批次对比类型横幅：仅当 manifest 带可解析的 comparison 时渲染，否则整条 hidden
+    var bannerText = comparisonBannerText(m);
+    els.banner.textContent = bannerText;
+    els.banner.hidden = !bannerText;
 
     var variants = (m.variants || []).filter(function (v) { return v && v.src; });
     if (!variants.length) { renderEmpty("manifest 中没有可展示的方案。"); return; }

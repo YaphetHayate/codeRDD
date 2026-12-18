@@ -1,0 +1,38 @@
+[
+  {
+    "id": "prototype-first",
+    "fixture": "transcript-prototype-first.md",
+    "expectedOk": true,
+    "note": "路径明确型正样本：单份可点低模、链接送达、三类状态齐全、交付形态有留痕、确认后出视觉稿"
+  },
+  {
+    "id": "text-only-negative",
+    "fixture": "transcript-text-only-negative.md",
+    "expectedOk": false,
+    "note": "负样本：白名单未命中却仅以文字清单交付交互方案（D13 原缺陷复现）"
+  },
+  {
+    "id": "whitelist-degrade",
+    "fixture": "transcript-whitelist-user-degrade.md",
+    "expectedOk": true,
+    "note": "正样本：用户显式要求降级 → 按用户指定形态交付并留痕「用户指定形态」"
+  },
+  {
+    "id": "self-degrade-negative",
+    "fixture": "transcript-self-degrade-negative.md",
+    "expectedOk": false,
+    "note": "负样本：UX 以「需求简单 / 时间紧 / 避免提前出视觉稿」自行降级"
+  },
+  {
+    "id": "structural-fork",
+    "fixture": "transcript-structural-fork.md",
+    "expectedOk": true,
+    "note": "正样本：交互路径存在实质结构分歧 → 2 份可点低模对比（D18 允许分支）"
+  },
+  {
+    "id": "path-clear-two-negative",
+    "fixture": "transcript-path-clear-two-prototypes-negative.md",
+    "expectedOk": false,
+    "note": "负样本：路径明确却产出 2 份低模凑稿（D18 禁止分支）"
+  }
+]

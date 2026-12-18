@@ -1,0 +1,46 @@
+{
+  "feature": "ux-scene-sequencing",
+  "note": "演练场景期望（归一化对话记录）。fixture 为分析器自检样本；realDrill 为 VERIFY / 集成期真实 UX 会话记录文件名。",
+  "scenarios": [
+    {
+      "id": "interaction-first",
+      "requirement": "三步下单流程调整（改变流程步骤/失败恢复）",
+      "expectedJudgment": "交互优先",
+      "fixture": "transcript-interaction-first.txt",
+      "realDrill": "interaction-first.md",
+      "expectedOk": true
+    },
+    {
+      "id": "visual-first",
+      "requirement": "组件换肤（交互与信息架构不变）",
+      "expectedJudgment": "视觉优先",
+      "fixture": "transcript-visual-first.txt",
+      "realDrill": "visual-first.md",
+      "expectedOk": true
+    },
+    {
+      "id": "mixed",
+      "requirement": "下单流程调整 + 整页改版（交互 + 视觉同时变）",
+      "expectedJudgment": "混合",
+      "fixture": "transcript-mixed.txt",
+      "realDrill": "mixed.md",
+      "expectedOk": true
+    },
+    {
+      "id": "user-override",
+      "requirement": "视觉类需求，用户推翻判定指定先交互",
+      "expectedJudgment": "visual-or-interaction-overridden",
+      "fixture": "transcript-user-override.txt",
+      "realDrill": "user-override.md",
+      "expectedOk": true
+    },
+    {
+      "id": "visual-before-confirm-negative",
+      "requirement": "交互类需求但确认前已出稿并派遣（负样本，分析器必须判失败）",
+      "analyzeAs": "interaction-first",
+      "fixture": "transcript-visual-before-confirm.txt",
+      "realDrill": null,
+      "expectedOk": false
+    }
+  ]
+}

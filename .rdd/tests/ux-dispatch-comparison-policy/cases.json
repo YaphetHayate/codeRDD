@@ -1,0 +1,342 @@
+{
+    "feature":  "ux-dispatch-comparison-policy",
+    "status":  "active",
+    "relatedCode":  [
+                        "rdd-ux/references/mockup-generation.md",
+                        "rdd-ux/references/execution-strategy.md",
+                        "rdd-ux/references/self-check.md",
+                        "rdd-ux/SKILL.md",
+                        "rdd-ux/ux_subagent.json",
+                        "rdd-ux/templates/mockup-gallery.html"
+                    ],
+    "testCode":  [
+                     ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1",
+                     ".rdd/tests/ux-dispatch-comparison-policy/dispatch-comparison-adapter.ps1",
+                     ".rdd/tests/ux-dispatch-comparison-policy/gallery-comparison-probe.mjs"
+                 ],
+    "lastChange":  "2026-12-11-ux-flow-sequencing-gates",
+    "cases":  [
+                  {
+                      "id":  "TC-001",
+                      "title":  "旧 manifest（无对比类型字段）渲染照常、零残留、不显示任何对比标识",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc001",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "precondition":  "冻结夹具 legacy-manifest-no-comparison.json（旧 schema：title / hint / variants）",
+                      "steps":  [
+                                    "以旧 manifest 真实执行对比页模板渲染（node 桩 DOM）",
+                                    "核对卡片全量渲染、无 null/undefined 泄漏",
+                                    "核对未渲染任何对比类型标识（方向对比 / 模型对比 / 混合批次）",
+                                    "核对对照卡照常渲染"
+                                ],
+                      "expected":  "旧 manifest 行为与改动前一致，向后兼容无残留"
+                  },
+                  {
+                      "id":  "TC-002",
+                      "title":  "manifest 顶层既有键集不缩小（新增对比类型字段不得替换/删除 title / hint / variants）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc002",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "冻结基线 manifest-topkeys-baseline.json（title / hint / variants）",
+                      "expected":  "schema 示例顶层键集是基线键集的超集，旧消费方零感知"
+                  },
+                  {
+                      "id":  "TC-003",
+                      "title":  "模型策略机制零改动：四态值域 / 策略文件键集 / pinned 成对 / 首次征询 / provider+model 成对通道",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc003",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "precondition":  "冻结基线 policy-mechanism-baseline.json",
+                      "expected":  "对比口径只改分配规则话术，不改状态机框架与派遣通道"
+                  },
+                  {
+                      "id":  "TC-004",
+                      "title":  "派遣计数不变：仍 2-3 路子代理 + 对照模式额外 1 路",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc004",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "expected":  "对比口径不新增派遣面，日常批次成本不变"
+                  },
+                  {
+                      "id":  "TC-005",
+                      "title":  "方向对比下 skill 对照模式仍有效：对照稿与配对稿同模型声明仍在",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.5",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc005",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode",
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "expected":  "skill 对照只允许 skill 变量，不得引入模型变量"
+                  },
+                  {
+                      "id":  "TC-006",
+                      "title":  "两类对比口径成文：方向对比=同模型多方向、模型对比=同方向多模型，各带受控基准",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc006",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "策略面已交付（两类对比词条成文）；未交付则 skip",
+                      "expected":  "两标签的就地定义与受控基准语义齐备"
+                  },
+                  {
+                      "id":  "TC-007",
+                      "title":  "方向对比整批同一模型：inherit / random / pinned 三模式分配口径逐条成文",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc007",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "三模式在方向对比下均复用同一模型（单批内严格同模型）"
+                  },
+                  {
+                      "id":  "TC-008",
+                      "title":  "旧规则废止：有效策略定义不再按方向画像给同批不同方向分配不同模型，且决策审计未被删改（负向锚 + 取证维度）",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc008",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "① 有效策略定义（策略文档全文 + ux_subagent.json comment/rules）里「按方向画像…分配」只能出现在废止/不再语境，否则判不合格；② 证明旧规则靠废止声明退场而非靠删审计假绿——history 仍为结构完好的 append-only 留痕（time/decider/mode 齐备）"
+                  },
+                  {
+                      "id":  "TC-009",
+                      "title":  "默认方向对比：日常不额外确认、不默认连跑两批",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.1",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc009",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "默认口径不增加日常摩擦"
+                  },
+                  {
+                      "id":  "TC-010",
+                      "title":  "模型对比按需触发，且未指定共同方向时先明确单一方向",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.2",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc010",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "触发条件与共同方向前置明确，不擅自展开多模型"
+                  },
+                  {
+                      "id":  "TC-011",
+                      "title":  "模型对比同方向：各路简报逐字一致且跨模型派遣",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.2",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc011",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "仅模型（及输出路径）变化，方向简报逐字一致"
+                  },
+                  {
+                      "id":  "TC-012",
+                      "title":  "模型对比批次不叠加 skill 对照并向用户说明",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.2",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc012",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "expected":  "避免 skill 与模型两个变量叠加造成二次混淆"
+                  },
+                  {
+                      "id":  "TC-013",
+                      "title":  "同批不混用 + 失败处置链：同模型重试 → 整批切换 → 用户同意后标注降级混用",
+                      "type":  "exception",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.3",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc013",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "单路失败不得静默替换造成同批混用"
+                  },
+                  {
+                      "id":  "TC-014",
+                      "title":  "用户显式指定混用组合时如实标注为混合 / 自定义批次",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.3",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc014",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "用户指令优先但不得冒充纯方向 / 纯模型对比"
+                  },
+                  {
+                      "id":  "TC-015",
+                      "title":  "manifest 顶层可选对比类型字段：类型 + 受控基准，可选且向后兼容",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc015",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "precondition":  "manifest schema 出现新增顶层字段（不预设键名，按「新增顶层键」识别）",
+                      "expected":  "字段承载对比类型与受控基准，缺字段的旧 manifest 完全兼容"
+                  },
+                  {
+                      "id":  "TC-016",
+                      "title":  "对比页顶部横幅：方向对比批显示类型 + 共同模型，且由 manifest 字段驱动（非固定文案）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc016",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "precondition":  "契约已交付；横幅落点不预设（适配层三级定位）",
+                      "expected":  "打开对比页一眼看清本批在比方向、共同模型为谁"
+                  },
+                  {
+                      "id":  "TC-017",
+                      "title":  "对比页顶部横幅：模型对比批标明在比模型且展示共同方向",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc017",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "可从文档推断「模型对比」类型取值词汇；否则 skip",
+                      "expected":  "两类批次横幅可区分，不冒充"
+                  },
+                  {
+                      "id":  "TC-018",
+                      "title":  "三处同源一致：manifest 字段 / 对比页横幅 / 交付消息声明",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc018",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "expected":  "同一批三处呈现同一对比类型与受控基准"
+                  },
+                  {
+                      "id":  "TC-019",
+                      "title":  "交付消息声明本批对比类型并保留逐稿「稿 → 模型」对照",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.4",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc019",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "expected":  "交付消息三要素齐备（类型声明 + 模型对照 + 三处一致口径）"
+                  },
+                  {
+                      "id":  "TC-020",
+                      "title":  "边界降级：inherit / 可用模型不足 2 个 / 运行时受限时显式提示，禁止同模型冒充模型对比",
+                      "type":  "exception",
+                      "priority":  "P0",
+                      "acceptance":  "AC-5.5",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc020",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "受限场景如实说明并引导可选路径"
+                  },
+                  {
+                      "id":  "TC-021",
+                      "title":  "交付前自检清单含对比口径一致性核验项（无静默混用）",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-5.5",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc021",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-mockup-model-attribution"
+                                       ],
+                      "expected":  "自检闭环具备机械可复核的对比口径项"
+                  },
+                  {
+                      "id":  "TC-022",
+                      "title":  "豁免边界：单稿与迭代轮不属于多方案对比批次，不强制标注对比类型",
+                      "type":  "boundary",
+                      "priority":  "P2",
+                      "acceptance":  "AC-5.5",
+                      "codeRef":  ".rdd/tests/ux-dispatch-comparison-policy/ux-dispatch-comparison-policy-qa-verify.ps1::Test-Tc022",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "expected":  "不把对比类型标注泛化到单稿/迭代，避免噪音"
+                  }
+              ]
+}

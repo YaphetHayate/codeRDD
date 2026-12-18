@@ -1,0 +1,20 @@
+{
+  "archive": "2026-12-07-ux-design-skill-injection",
+  "note": "定稿稿索引（改动前形态：无模型留痕）",
+  "mockups": [
+    {
+      "file": "design/mockups/final.html",
+      "requirement": "#2 派遣简报升级",
+      "title": "商品卡 定稿（= v2）",
+      "spec": "design/shop-card-ux.md",
+      "status": "定稿（D3 决策留痕）",
+      "notes": ["基底：base/shop-16x9.png", "共享文件：无"],
+      "skill": {
+        "during_generation": "frontend-design",
+        "pre_brief": "ui-ux-pro-max",
+        "rulesets": { "frontend-design": "1.0.0@c82f95bc9d46711013adb11f692bcd915f559ce0" },
+        "source": "policy"
+      }
+    }
+  ]
+}

@@ -1,0 +1,489 @@
+{
+  "feature": "ux-layout-decision-gate",
+  "status": "active",
+  "relatedCode": [
+    "rdd-ux/SKILL.md",
+    "rdd-ux/references/execution-strategy.md",
+    "rdd-ux/references/self-check.md",
+    "rdd-ux/references/spec-template.md",
+    "rdd-engine/scripts/delivery-bridge.ps1"
+  ],
+  "testCode": [
+    ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1",
+    ".rdd/tests/ux-layout-decision-gate/layout-gate-adapter.ps1"
+  ],
+  "lastChange": "2026-12-11-ux-flow-sequencing-gates",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "门序：布局方案 → 用户显式决策 → 决策入账 → 才可生成 final.html / final-index.json / 附件（缺决策不得生成）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:263",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "rdd-ux 角色卡 / 执行策略已落地排版决策门门序",
+      "steps": [
+        "解析 rdd-ux/SKILL.md 与 references/execution-strategy.md 的段落",
+        "逐项核验五要素：布局方案（多方案选一或单方案确认）/ 用户显式决策 / 决策写入 decisions.jsonl / 决策之后才生成定稿产物 / 缺决策不得生成"
+      ],
+      "expected": "门序五要素在同一段内成句可见，且明确「定稿产物生成于决策之后」"
+    },
+    {
+      "id": "TC-002",
+      "title": "结构级交付缺排版决策 → 交付完备门（ux-deliverable-gate）拒收并给出可操作问题清单",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:275",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "交付门已实现排版决策核验；夹具归档声明结构级、已产 final.html/final-index、附件段齐全、账本无排版决策",
+      "steps": [
+        "构造结构级夹具归档（有定稿产物、无排版决策条目）",
+        "以 fixture 上下文跑真实 Test-RoleUxDeliverableGate",
+        "收集 problems"
+      ],
+      "expected": "门返回至少一条问题（拒收），问题文本可指导补齐决策（可模拟缺失验证）"
+    },
+    {
+      "id": "TC-003",
+      "title": "排版决策条目在归档 decisions.jsonl 中可机械识别，且与 PM 检查点条目可区分（D1 风格不算）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:279",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "账本条目夹具：用户排版决策 / PM 策略检查点（checkpoint 含「范围」）/ 空账本",
+      "steps": [
+        "按 JSONL 逐行解析账本",
+        "对每条条目做语义（checkpoint 含 排版+方案/决策 且不含 范围/覆盖）与显式标记（decision_class / layout_decision）双重分类",
+        "校验空账本判无决策"
+      ],
+      "expected": "用户排版决策被识别为可核验条目；PM 的「排版决策门覆盖范围」策略条目不冒充排版决策；空账本判缺失"
+    },
+    {
+      "id": "TC-004",
+      "title": "归档账本只有 PM 策略检查点时仍判「缺排版决策」并拒收（检查点不冒充决策）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:302",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具归档账本仅含 D1 风格 PM 检查点（checkpoint=「排版决策门的覆盖范围」）",
+      "steps": [
+        "构造结构级夹具，账本写一条 PM 策略检查点",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收（该检查点是门范围决策，不是本任务的排版方案决策）"
+    },
+    {
+      "id": "TC-005",
+      "title": "附件口头声称已取得决策但账本无条目 → 拒收（缺决策以账本记录为准，不以口头声明为准）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:306",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具附件写「排版决策：已取得用户确认（B 单列分步）」但 decisions.jsonl 为空",
+      "steps": [
+        "构造口头声明夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收（口头声明不构成可核验留痕）"
+    },
+    {
+      "id": "TC-006",
+      "title": "结构级 + 用户排版决策入账 → 交付门放行（防「一律拒收」的假通过）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:310",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：结构级声明 + 用户排版决策条目（decider=user）+ 附件 G1 必备段齐 + 定稿索引自洽",
+      "steps": [
+        "构造完备结构级夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门返回 0 问题（合法交付不被误拒）"
+    },
+    {
+      "id": "TC-007",
+      "title": "decider≠user 的排版条目不计「用户显式决策」→ 拒收",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:314",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具账本条目 decider=UX（UX 自行判断为更优方案）",
+      "steps": [
+        "构造代理决策夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收（显式决策必须由用户做出，UX 自选不算）"
+    },
+    {
+      "id": "TC-008",
+      "title": "交付前自检清单含排版决策留痕检查项（结构级触发时，可逐项复核）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:318",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "self-check.md 已新增排版决策留痕检查项",
+      "steps": [
+        "解析自检清单段落",
+        "核验同一检查项内同时含「排版/布局 + 决策」与 decisions.jsonl / 留痕口径"
+      ],
+      "expected": "自检清单可逐项复核声明级任务的排版决策留痕与「定稿产物生成于决策之后」"
+    },
+    {
+      "id": "TC-009",
+      "title": "附件模板「设计决策记录」段承载排版决策（结构级任务必填口径）",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:327",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位 spec-template.md 的「设计决策记录」段",
+        "核验该段含排版/布局 + 方案/决策口径（并在人工口述摘要层声明以账本为准）"
+      ],
+      "expected": "该段可承载排版决策记录，且不替代 decisions.jsonl 的机读真源"
+    },
+    {
+      "id": "TC-010",
+      "title": "触发判定声明随需求解读一起呈现并经用户确认；结构级触发、组件级豁免、不得事后自行降级",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:337",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "需求解读段已落地触发判定声明",
+      "steps": [
+        "核验解读段含「结构级」声明与「组件级」不触发声明",
+        "核验声明随解读经用户确认",
+        "核验禁止事后自行降级豁免"
+      ],
+      "expected": "判定透明：声明与确认同处解读流程，且不得事后改判绕门"
+    },
+    {
+      "id": "TC-011",
+      "title": "触发判定与实际改动不一致可被检出（声明-实际一致性复核项）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:350",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验交付/自检存在「触发判定 vs 实际改动范围」一致性复核项"
+      ],
+      "expected": "自述组件级而实改页面骨架（或反之）可被检出并要求重新过门"
+    },
+    {
+      "id": "TC-012",
+      "title": "不得事后把结构级自行降级为组件级以绕门",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:361",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验「不得 / 禁止 + 事后 / 自行 + 降级 / 改判 / 豁免」同段成句"
+      ],
+      "expected": "降级豁免须在解读时随用户确认，不得事后自行操作"
+    },
+    {
+      "id": "TC-013",
+      "title": "结构锁定：已确认排版后，视觉迭代不得改变区块划分 / 布局结构",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:370",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验存在「视觉迭代」语境",
+        "核验区块划分 / 布局结构与「不得改变」同段成句"
+      ],
+      "expected": "结构锁定在迭代约束中可见，不依赖口头默认"
+    },
+    {
+      "id": "TC-014",
+      "title": "需改变结构时重新过门并留痕；不静默沿用旧决策",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:381",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验「重新过门」与留痕口径同段",
+        "核验显式禁止静默沿用旧决策"
+      ],
+      "expected": "结构变更回到门内重新取得用户决策并留痕，旧决策不静默续用"
+    },
+    {
+      "id": "TC-015",
+      "title": "组件级附件声明和 layout_trigger 一致时放行，缺触发判定账本条目时拒收",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:392",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-mockup-gate"],
+      "precondition": "附件声明组件级，已登记用户确认的 component layout_trigger，无 layout_decision，附件与索引齐备",
+      "steps": [
+        "构造组件级夹具和缺 layout_trigger 的对照夹具",
+        "分别跑真实交付门"
+      ],
+      "expected": "含用户确认触发判定时通过，仅有附件声明时以 layout_gate 拒收"
+    },
+    {
+      "id": "TC-016",
+      "title": "组件级豁免声明口径：交付中显式声明「无排版结构变化」",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:396",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验角色卡 / 自检清单含「无排版结构变化」的显式声明口径"
+      ],
+      "expected": "组件级任务的豁免以书面声明落地，可被复核"
+    },
+    {
+      "id": "TC-017",
+      "title": "触发范围含 5 类结构级信号（新增页面/整页改版/页面骨架/区块划分/跨区块重排），含响应式断点级，且与 #1「布局优先」信号集逐项对应",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:406",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "#1 判定表的布局优先行在盘",
+      "steps": [
+        "统计 5 类结构性信号命中数",
+        "核验响应式断点、组件级豁免与「全新页面按结构级处理」",
+        "将布局优先行信号集与门触发范围逐项比对"
+      ],
+      "expected": "同一判定单一口径：门不窄于/不宽于 #1 布局优先信号集，不另立分类"
+    },
+    {
+      "id": "TC-018",
+      "title": "单方案确认也视为显式决策（不强制多方案）→ 交付门放行",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:419",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具账本为「确认单方案（A）」的用户决策条目",
+      "steps": [
+        "构造单方案夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门返回 0 问题（单方案确认即显式决策）"
+    },
+    {
+      "id": "TC-019",
+      "title": "全新页面按结构级处理，未取得排版决策 → 拒收",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:423",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具声明「结构级（新增页面）」但账本无排版决策",
+      "steps": [
+        "构造全新页面夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收（全新页面不因「没有既有布局可改」而豁免）"
+    },
+    {
+      "id": "TC-020",
+      "title": "新增排版决策核验不得放松既有 G1（附件必备段）与 G2（定稿索引无死链）",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.2",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:427",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-mockup-gate"],
+      "precondition": "两份损坏夹具：有用户决策但附件缺「设计决策记录」段 / 定稿索引条目死链",
+      "steps": [
+        "跑真实交付门对 G1 损坏夹具",
+        "跑真实交付门对 G2 损坏夹具"
+      ],
+      "expected": "两者均被判出问题（新检查是加法，不替代既有拒收级）"
+    },
+    {
+      "id": "TC-021",
+      "title": "附件缺「触发判定」声明行 → 拒收（声明面是用户可见的解读产物，账本条目不能替代；判定透明不可省）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:444",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件无「## 触发判定」段、账本 trigger 与 decision 均齐备（L0① 单点失败）",
+      "steps": [
+        "构造无声明附件夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并给出补声明指引（账本条目不能替代用户可见的解读产物；验收 3「声明随解读经用户确认」+ 验收 5「组件级须显式声明」）"
+    },
+    {
+      "id": "TC-022",
+      "title": "有触发判定声明但账本缺 layout_trigger → 拒收（判定须经用户确认后当轮入账）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:448",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件声明结构级、账本只有 layout_decision（缺 layout_trigger）",
+      "steps": [
+        "构造缺 trigger 条目夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并给出 `decide -Kind layout_trigger -LayoutScope …` 指引（「声明随解读经用户确认」的机械面）"
+    },
+    {
+      "id": "TC-023",
+      "title": "声明 scope 与账本最新 layout_trigger 不一致（附件组件级 / 账本结构级）→ 拒收（事后自行降级的机械检出点）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:452",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件声明组件级（含固定短语）、账本 trigger=structural",
+      "steps": [
+        "构造声明/账本矛盾夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并指明「不得事后自行降级/改判」——验收 3「自降为组件级而实际改了页面结构可被检出」"
+    },
+    {
+      "id": "TC-024",
+      "title": "组件级声明缺固定短语「无排版结构变化」→ 拒收（组件级豁免的唯一口径）",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:456",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件声明「- 触发判定：组件级（纯组件内部样式微调）」缺固定短语，账本 trigger=component",
+      "steps": [
+        "构造缺豁免短语夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并给出固定短语写法（验收 5「显式声明无排版结构变化即可」的机读口径）"
+    },
+    {
+      "id": "TC-025",
+      "title": "声明组件级却存在晚于触发判定的排版决策 → 拒收（声明与实际不符）",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-2.4",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:460",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件声明组件级（含短语），账本 trigger(component) 之后又有 layout_decision(structural)",
+      "steps": [
+        "构造声明组件级但账本有后续排版决策的夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并给出改判或推翻条目的处置路径（验收 4「不得静默沿用旧决策」的反向检出）"
+    },
+    {
+      "id": "TC-026",
+      "title": "出现多条「触发判定」声明 → 拒收（全文只允许一条，避免两处各说各话）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.3",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:464",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：附件同时含结构级与组件级两条「触发判定」bullet",
+      "steps": [
+        "构造双声明夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收（单一判定源，声明不可并列）"
+    },
+    {
+      "id": "TC-027",
+      "title": "定稿产物早于用户排版决策超过容差 → 拒收（门序「决策之后才生成定稿产物」的时序机械面）",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-2.1",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:468",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：final.html mtime 早于最新 layout_decision.at 超过 60 秒容差",
+      "steps": [
+        "构造定稿产物 mtime 早于决策的夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门拒收并给出「另存定稿产物后重报」处置（验收 1「未取得决策不生成定稿产物」的时序证据）"
+    },
+    {
+      "id": "TC-028",
+      "title": "无 UX 附件（空产物）→ 静默通过（门不泛化到无附件交付，向后兼容）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-2.5",
+      "codeRef": ".rdd/tests/ux-layout-decision-gate/ux-layout-decision-gate-qa-verify.ps1:472",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["delivery-bridge"],
+      "precondition": "夹具：任务 designDocs 为空（无 -ux.md 附件），定稿索引自洽",
+      "steps": [
+        "构造无附件夹具",
+        "跑真实交付门"
+      ],
+      "expected": "门返回 0 问题（门只作用于产出了 UX 附件的交付，不泛化到所有 UX 任务）"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "comment": "改动前模型策略机制基线（#4 只标注结果、不改分配逻辑）。mode 值域、各 mode 派遣语义关键句、策略文件键集与 pinned 条目形状不得被留痕实现改写。",
+  "modes": ["uninitialized", "inherit", "random", "pinned"],
+  "modeSemantics": {
+    "inherit": ["跟随当前对话模型"],
+    "random": ["跨 provider", "可用模型不足 3 个时允许同模型复用"],
+    "pinned": ["只用用户点名清单", "失效路由报错并提示改配置，不静默降级"]
+  },
+  "policyFileKeys": ["$schema", "mode", "pinned", "managed", "history", "rules"],
+  "pinnedItemKeys": ["provider", "model"]
+}

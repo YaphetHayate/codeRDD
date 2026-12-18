@@ -1,0 +1,5 @@
+{
+  "comment": "改动前 manifest.json schema 的顶层键集基线（#5 之前：title / hint / variants）。本需求只允许『新增可选顶层键』承载本批对比类型与受控基准，不得替换或删除既有键——旧 manifest（含既有冻结基线）必须仍可被旧消费方零感知解析。",
+  "sourceCommit": "e325d3f",
+  "keys": ["title", "hint", "variants"]
+}

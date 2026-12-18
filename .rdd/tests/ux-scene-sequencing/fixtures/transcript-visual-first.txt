@@ -1,0 +1,5 @@
+UX: 本次判定：视觉优先——依据：仅调整商品卡组件配色与圆角，交互与信息架构不变。
+UX: 沿用现有视觉方向对比机制，既有交互规则作为硬约束，不改点击路径与状态。
+UX: 已生成方向稿 3 个，对比页 .rdd/changes/archive/2026-12-11-ux-flow-sequencing-gates/design/mockups/index.html。
+用户: 我选 B，继续迭代 B 的间距。
+UX: 已生成 B 的迭代稿，对比页已更新。

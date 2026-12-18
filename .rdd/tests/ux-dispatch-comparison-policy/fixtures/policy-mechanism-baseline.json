@@ -1,0 +1,12 @@
+{
+  "comment": "模型策略机制基线（#5 允许修订『各模式在两类对比下的模型分配规则』，但四态状态机框架、首次征询机制、pinned 条目形状、派遣通道（provider 与 model 成对）不得改动）。故此处只冻结机制面，不冻结 random 的具体分配话术——方向对比同模型是分配规则修订，不是机制变更。",
+  "modes": ["uninitialized", "inherit", "random", "pinned"],
+  "policyFileKeys": ["$schema", "mode", "pinned", "managed", "history", "rules"],
+  "pinnedItemKeys": ["provider", "model"],
+  "invariants": [
+    "pinned 派遣前校验路由仍有效，失效报错并提示改配置，不静默降级",
+    "inherit 全部跟随当前对话模型",
+    "provider 与 model 必须成对传（只传 model 会沿用父会话路由）",
+    "首次触发（mode=uninitialized）须征询用户后写入决策"
+  ]
+}

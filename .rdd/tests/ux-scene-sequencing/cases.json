@@ -1,0 +1,347 @@
+{
+  "feature": "ux-scene-sequencing",
+  "status": "active",
+  "relatedCode": [
+    "rdd-ux/SKILL.md",
+    "rdd-ux/references/execution-strategy.md",
+    "rdd-ux/references/self-check.md",
+    "rdd-ux/references/mockup-generation.md"
+  ],
+  "testCode": [
+    ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1",
+    ".rdd/tests/ux-scene-sequencing/scene-adapter.ps1"
+  ],
+  "lastChange": "2026-12-11-ux-flow-sequencing-gates",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "主导面判定表四类齐全：交互优先 / 布局优先 / 视觉优先 / 混合（需求信号 → 判定 → 推进顺序）",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:206",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "rdd-ux 需求解读段已交付主导面判定表",
+      "steps": [
+        "解析 UX 文档中的 Markdown 表格，按表头「需求信号 / 判定 / 推进顺序」定位判定表",
+        "校验四类判定标签齐备"
+      ],
+      "expected": "判定表在盘且覆盖四类主导面，每类有对应推进顺序"
+    },
+    {
+      "id": "TC-002",
+      "title": "交互优先推进顺序：交互方案（步骤/状态/反馈/异常）→ 用户确认 → 视觉稿，且交互信号集覆盖 ≥5/6",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:217",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "判定表含「交互优先」行",
+      "steps": [
+        "解析交互优先行的推进顺序文本",
+        "校验步骤/状态/反馈/异常四要素与「确认先于视觉稿」的次序",
+        "统计文档中六类交互信号（流程步骤/导航路径/状态机/表单校验/操作反馈/失败恢复）命中数"
+      ],
+      "expected": "交互优先 = 先交含四要素的交互方案，经用户确认后才出视觉稿；信号集不窄于需求口径"
+    },
+    {
+      "id": "TC-003",
+      "title": "判定透明：判定结论附 1-2 句依据，随需求解读一起呈现并经用户确认",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:227",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位「依据 + 1-2 句」判定透明表述",
+        "校验与「需求解读」同段共现",
+        "校验判定经用户确认后开工"
+      ],
+      "expected": "解读消息中可读到判定与 1-2 句依据，且确认后才进入后续阶段"
+    },
+    {
+      "id": "TC-004",
+      "title": "用户推翻判定：按用户指定顺序推进并在交付/决议留痕中体现，判定让位于用户指令",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1.5",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:239",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位「推翻 / 用户指定顺序」规则",
+        "校验留痕要求与「以用户为准 / 让位」表述"
+      ],
+      "expected": "用户可随时推翻判定并指定顺序，判定不改写用户指令，且留痕可查"
+    },
+    {
+      "id": "TC-005",
+      "title": "交互优先硬约束：交互方案经用户确认前，不产出视觉稿、不派遣视觉子代理",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:251",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "precondition": "交互优先派发前置约束已交付",
+      "steps": [
+        "定位「确认前」与「视觉稿」共现的禁令句",
+        "定位「确认前」与「视觉子代理」共现的禁令句"
+      ],
+      "expected": "两条禁令都在角色卡/派遣流程中显式成句，缺任一即不满足验收 1"
+    },
+    {
+      "id": "TC-006",
+      "title": "派遣段流程分叉：视觉子代理派遣以交互方案确认为前置条件可见",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:261",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-dispatch-brief"],
+      "steps": [
+        "定位派遣 / fork-join 段",
+        "校验该段同时出现「交互方案」与「确认」作为派遣前置"
+      ],
+      "expected": "派遣段可见「交互方案确认 → 才派遣视觉子代理」的流程分叉，而非仅收尾自检口头约束"
+    },
+    {
+      "id": "TC-007",
+      "title": "视觉优先：直接进入视觉方向对比，不额外插入交互确认轮次，且沿用现有对比机制",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1.2",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:270",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-comparison-mode"],
+      "precondition": "判定表含「视觉优先」行",
+      "steps": [
+        "校验视觉优先行含「直接」语义且不要求交互方案确认",
+        "校验文档仍引用现有视觉方向对比机制"
+      ],
+      "expected": "纯视觉需求不被无谓交互确认环节拖慢，复用既有对比机制"
+    },
+    {
+      "id": "TC-008",
+      "title": "视觉优先边界：既有交互规则作硬约束，交互与信息架构不变",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-1.2",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:282",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位「既有交互规则 + 硬约束」表述",
+        "校验视觉优先前提为交互与信息架构不变"
+      ],
+      "expected": "视觉任务不得因追求视觉表现破坏既有交互规则"
+    },
+    {
+      "id": "TC-009",
+      "title": "布局优先：先交布局方案并触发排版决策门，未取得排版决策不得进入视觉定稿",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1.3",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:292",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-layout-decision-gate"],
+      "precondition": "#1 判定表的布局优先行与 #2 排版决策门门序均已交付",
+      "steps": [
+        "校验布局优先 = 布局方案 → 排版决策 → 视觉稿的门序",
+        "校验定稿产物（final.html / final-index）生成于决策之后"
+      ],
+      "expected": "布局/结构级改动不得跳过布局与决策环节"
+    },
+    {
+      "id": "TC-010",
+      "title": "跨需求口径一致：排版决策门触发范围与 #1 布局优先信号集逐项对应（无收窄/另立分类）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1.3",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:304",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-layout-decision-gate"],
+      "precondition": "#2 门触发范围产物已交付（否则 skip）",
+      "steps": [
+        "从门侧产物提取触发信号（新增页面/整页改版/页面骨架/区块划分/跨区块重排）",
+        "与 #1 布局优先信号集逐项比对"
+      ],
+      "expected": "同一判定单一口径：门不窄于/不宽于 #1 布局优先信号集，不另立分类"
+    },
+    {
+      "id": "TC-011",
+      "title": "混合需求：按「交互 → 布局 → 视觉」推进，每阶段有用户确认点",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1.4",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:315",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-layout-decision-gate"],
+      "steps": [
+        "定位混合行的三段顺序与「逐段确认」表述"
+      ],
+      "expected": "混合场景顺序固定为交互→布局→视觉，且阶段间有用户确认，不在解读中隐身"
+    },
+    {
+      "id": "TC-012",
+      "title": "判定歧义：既改交互又主要改视觉时按混合处理，不得静默归为视觉优先",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1.4",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:324",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位「歧义 → 混合」规则",
+        "校验含「不得静默」约束"
+      ],
+      "expected": "歧义场景不得被静默降级为视觉优先（避免绕过交互确认）"
+    },
+    {
+      "id": "TC-013",
+      "title": "交互优先交付含可用性判据检查记录：核心任务可完成 + 关键状态/反馈/异常齐全",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-1.6",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:333",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "self-check 已增交互优先可用性检查项",
+      "steps": [
+        "校验「核心任务可完成」与「状态 / 反馈 / 异常」同时出现在自检段",
+        "校验该检查项进入交付前自检清单（可复核）"
+      ],
+      "expected": "交互优先任务验收面含可用性判据检查记录，而非仅视觉质量"
+    },
+    {
+      "id": "TC-014",
+      "title": "验收面负向：不得以「好看」为唯一或主要验收面",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-1.6",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:345",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位「好看 / 美观」与「验收」共现的禁令句"
+      ],
+      "expected": "文档显式禁止以视觉美观替代可用性验收"
+    },
+    {
+      "id": "TC-015",
+      "title": "交互方案形态边界：文字清单/流程图/可点低模由复杂度选择，但须可判断可完成性",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:354",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "定位交互方案形态口径"
+      ],
+      "expected": "形态可随复杂度变化，不锁死单一实现；判定依据仍是任务可完成性与状态/反馈齐全"
+    },
+    {
+      "id": "TC-016",
+      "title": "演练·交互类需求（三步下单流程调整）：解读含「交互优先」+ 依据，确认前无视觉稿、无视觉子代理派遣",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:392",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY / 集成期提供归一化 UX 会话记录 interaction-first.md（-DrillTranscriptDir）",
+      "steps": [
+        "以交互类需求发起一次 UX 解读演练",
+        "归一化记录（UX:/用户: 行）后由分析器核验判定、依据、确认与出稿顺序"
+      ],
+      "expected": "判定与依据可见；交互方案用户确认之前无「已生成视觉稿」「已派遣视觉子代理」事件"
+    },
+    {
+      "id": "TC-017",
+      "title": "演练·组件换肤需求：判「视觉优先」+ 依据，直接出方向稿，不额外插入交互确认轮次",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1.2",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:396",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-comparison-mode"],
+      "precondition": "VERIFY / 集成期提供归一化 UX 会话记录 visual-first.md",
+      "steps": [
+        "以组件换肤需求发起一次 UX 解读演练",
+        "核验判定与依据、方向稿产出、无交互确认轮与无交互变更指令"
+      ],
+      "expected": "视觉优先路径不绕交互确认；既有交互规则未被改动"
+    },
+    {
+      "id": "TC-018",
+      "title": "演练·混合场景：交互 → 布局 → 视觉逐段确认，顺序在记录中可见",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1.4",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:400",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-layout-decision-gate"],
+      "precondition": "VERIFY / 集成期提供归一化 UX 会话记录 mixed.md",
+      "steps": [
+        "以混合需求发起演练",
+        "核验 交互方案 < 交互确认 < 布局方案 < 排版决策 < 视觉稿"
+      ],
+      "expected": "三段顺序正确且每段有用户确认事件"
+    },
+    {
+      "id": "TC-019",
+      "title": "演练·用户推翻判定：按用户指定顺序推进，UX 确认并在交付/决议留痕中体现",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-1.5",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:404",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY / 集成期提供归一化 UX 会话记录 user-override.md",
+      "steps": [
+        "在演练中由用户推翻判定并指定顺序",
+        "核验 UX 接受指令、实际顺序遵从、留痕可查"
+      ],
+      "expected": "判定让位于用户指令，不再次征询、不改写用户顺序"
+    },
+    {
+      "id": "TC-020",
+      "title": "回归护网：既有执行骨架（需求解读/Stage 1-3/收尾）与自检清单 9 维未被本批改动破坏",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-1.1",
+      "codeRef": ".rdd/tests/ux-scene-sequencing/ux-scene-sequencing-qa-verify.ps1:411",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-skill-policy"],
+      "steps": [
+        "扫描 UX 角色卡四段骨架与执行策略需求解读段",
+        "扫描自检清单 1-9 维标题"
+      ],
+      "expected": "新增场景判定不删除/不改写既有阶段骨架与自检维度（增量演进）"
+    }
+  ]
+}

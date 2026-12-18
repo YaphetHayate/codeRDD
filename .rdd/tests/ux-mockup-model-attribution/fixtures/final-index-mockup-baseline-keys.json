@@ -1,0 +1,4 @@
+{
+  "comment": "改动前 final-index.json mockups schema 键并集（#4 实现前冻结）。模型留痕只可可选新增。",
+  "keys": ["file", "requirement", "title", "spec", "status", "notes", "skill"]
+}

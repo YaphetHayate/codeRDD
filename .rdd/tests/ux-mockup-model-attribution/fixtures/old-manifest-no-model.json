@@ -1,0 +1,36 @@
+{
+  "title": "旧 schema 方案对比（改动前形态：无模型留痕）",
+  "hint": "选择最满意的方案后，在会话中告知 UX",
+  "variants": [
+    {
+      "id": "a",
+      "name": "A · 信息优先",
+      "desc": "高密度信息组织，工具感配色",
+      "type": "html",
+      "src": "direction-a-shop-card.html",
+      "focus": "info-density",
+      "base": "base/shop-16x9.png",
+      "skill": {
+        "during_generation": "frontend-design",
+        "pre_brief": "ui-ux-pro-max",
+        "rulesets": { "frontend-design": "1.0.0@c82f95bc9d46711013adb11f692bcd915f559ce0" },
+        "source": "policy"
+      }
+    },
+    {
+      "id": "a-control",
+      "name": "A · 对照（无 skill）",
+      "desc": "同一方向简报，仅剥去两段注入",
+      "type": "html",
+      "src": "control-a-shop-card.html",
+      "focus": "对照",
+      "pair": "a",
+      "skill": {
+        "during_generation": "",
+        "pre_brief": "",
+        "rulesets": {},
+        "source": "control"
+      }
+    }
+  ]
+}

@@ -1,0 +1,431 @@
+{
+    "feature":  "ux-mockup-model-attribution",
+    "status":  "active",
+    "relatedCode":  [
+                        "rdd-ux/references/mockup-generation.md",
+                        "rdd-ux/SKILL.md",
+                        "rdd-ux/references/execution-strategy.md",
+                        "rdd-ux/references/self-check.md",
+                        "rdd-ux/templates/mockup-gallery.html",
+                        "rdd-ux/ux_subagent.json"
+                    ],
+    "testCode":  [
+                     ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1",
+                     ".rdd/tests/ux-mockup-model-attribution/model-attribution-adapter.ps1",
+                     ".rdd/tests/ux-mockup-model-attribution/gallery-model-render.mjs"
+                 ],
+    "lastChange":  "2026-12-11-ux-flow-sequencing-gates",
+    "cases":  [
+                  {
+                      "id":  "TC-001",
+                      "title":  "manifest variants 每稿带模型留痕（provider/model-id），可选且语义声明与派遣路由一致",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.3",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:299",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-dispatch-brief"
+                                       ],
+                      "precondition":  "manifest.json variants schema 出现模型留痕键（gating 锚，未交付则 skip）",
+                      "steps":  [
+                                    "解析 mockup-generation.md 的 manifest.json schema 示例，定位 variant 记录内的模型留痕键（不预设键名：键名命中 / 对象含 provider+model / provider/model-id 字符串三选一）",
+                                    "校验留痕值可归一化为 provider + model（或显式未知）",
+                                    "校验留痕字段标注为可选",
+                                    "校验 manifest 段声明留痕语义（记录产出该稿的模型，与派遣路由一致）"
+                                ],
+                      "expected":  "manifest variants 每稿有可解析的模型留痕，可选、向后兼容，语义锚定实际派遣路由"
+                  },
+                  {
+                      "id":  "TC-002",
+                      "title":  "final-index mockups 每条带模型留痕，与 manifest 同源同值（归档后仍可追溯）",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.3",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:318",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-dispatch-brief"
+                                       ],
+                      "precondition":  "final-index.json mockups schema 出现模型留痕键（gating 锚，未交付则 skip）",
+                      "steps":  [
+                                    "解析 final-index.json schema 示例的 mockups 记录，定位模型留痕键",
+                                    "校验留痕内容可解析（provider/model-id 或显式未知）",
+                                    "校验留痕为可选字段",
+                                    "校验段落声明与 manifest 同源同值（原值拷贝）"
+                                ],
+                      "expected":  "定稿索引逐稿保留模型留痕，归档后可按稿追溯产出模型"
+                  },
+                  {
+                      "id":  "TC-003",
+                      "title":  "旧 schema（无模型留痕）记录仍含全部基线键、可解析；模型留痕不成为必填",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.3",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:206",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-dispatch-brief"
+                                       ],
+                      "precondition":  "冻结夹具 old-manifest-no-model.json / old-final-index-no-model.json（#4 改动前形态）",
+                      "steps":  [
+                                    "解析两份旧夹具",
+                                    "校验 manifest variants（9 键）与 final-index mockups（7 键）基线键集全部仍在",
+                                    "校验旧记录不含模型留痕且仍可被消费方解析",
+                                    "若 schema 已引入留痕键，校验其标注为可选"
+                                ],
+                      "expected":  "历史归档与旧消费方零感知，模型留痕只可选新增"
+                  },
+                  {
+                      "id":  "TC-004",
+                      "title":  "对比页每张卡片可见模型徽标（provider/model-id），与派遣路由一致",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.1",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:340",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "manifest 模型留痕 schema 已交付；模板经 gallery-model-render.mjs 在桩 DOM 真实执行（无浏览器）",
+                      "steps":  [
+                                    "按探测到的 schema 形状生成 3 稿 3 模型（deepseek-official/deepseek-v4-pro、moonshot/kimi-k2、openrouter/qwen3-max）的 manifest",
+                                    "用真实 gallery 模板渲染，取回每张卡的 badge 文本",
+                                    "逐卡校验徽标包含该稿自己的 provider 与 model"
+                                ],
+                      "expected":  "对比页每卡可见模型标注，值等于该稿 manifest 留痕（抽样核对不编造）"
+                  },
+                  {
+                      "id":  "TC-005",
+                      "title":  "多稿混合时各卡只标各自模型（不张冠李戴）；模板无硬编码模型字面量",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.1",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:227",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "冻结断言：模板不得内联任何具体 provider/model 字面量",
+                      "steps":  [
+                                    "扫描 mockup-gallery.html 是否出现 deepseek / kimi / qwen / gpt- / claude / gemini 等模型字面量",
+                                    "用 3 稿 3 模型 fixture 渲染，逐卡校验不出现其他稿的 provider/model"
+                                ],
+                      "expected":  "模型值只能来自每稿留痕，卡与模型一一对应，无跨稿串号/共享常量兜底"
+                  },
+                  {
+                      "id":  "TC-006",
+                      "title":  "无模型留痕的旧 manifest 渲染零残留：卡片照常渲染、无模型徽标、无运行时泄漏、对照卡不破",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.1",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:257",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "夹具 old-manifest-no-model.json（含带 skill 的方向稿 + 对照稿，均无模型字段）",
+                      "steps":  [
+                                    "用旧夹具真实渲染对比页",
+                                    "校验两张卡都渲染、无 null/undefined/[object Object] 泄漏",
+                                    "校验不出现模型徽标或「未知」占位（不凭空编造）",
+                                    "校验对照卡虚线徽标「对照 · 无 skill」仍在"
+                                ],
+                      "expected":  "off / 旧 schema 渲染路径与升级前逐字一致（零残留），对照判定不被模型留痕实现破坏"
+                  },
+                  {
+                      "id":  "TC-007",
+                      "title":  "会话交付消息给出「稿 → 模型」对照，粒度为逐稿一行",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.2",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:368",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "交付面 rdd-ux/SKILL.md 与 references/execution-strategy.md 已声明交付消息契约（gating 锚）",
+                      "steps":  [
+                                    "在交付面定位「稿 → 模型」/模型对照声明",
+                                    "校验声明要求逐稿粒度（每稿一行，而非整批一句话）"
+                                ],
+                      "expected":  "用户不打开文件即可看出每份稿出自哪个模型"
+                  },
+                  {
+                      "id":  "TC-008",
+                      "title":  "交付对照覆盖全部经派遣稿类（方向稿/对照稿/布局稿/迭代稿），且与留痕同源同值",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.2",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:380",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "交付「稿 → 模型」契约已交付（gating 锚）",
+                      "steps":  [
+                                    "校验交付段点名四类经派遣产物",
+                                    "校验声明交付对照与 manifest/final-index 留痕同源同值"
+                                ],
+                      "expected":  "凡经派遣产出的稿都在交付对照里，不出现两套模型口径"
+                  },
+                  {
+                      "id":  "TC-009",
+                      "title":  "交付前自检清单含模型标注检查项（交付动作可逐项复核）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.2",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:392",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "交付「稿 → 模型」契约已交付（gating 锚）；架构约定把模型标注检查项归 #4 self-check.md",
+                      "steps":  [
+                                    "在 rdd-ux/references/self-check.md 的检查表行中定位含「模型 + 标注/徽标/留痕」的检查项"
+                                ],
+                      "expected":  "模型标注有机械可复核的交付前检查项，不依赖 UX 自觉"
+                  },
+                  {
+                      "id":  "TC-010",
+                      "title":  "模型不可得时显式「未知（运行时未暴露）」：不编造、不静默缺失；未知稿渲染显示未知",
+                      "type":  "negative",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:404",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "模型留痕实现已交付（gating 锚）；模板含未知分支",
+                      "steps":  [
+                                    "校验文档声明「未知（运行时未暴露）」口径 + 不得编造 + 不得静默缺失",
+                                    "用一稿可解析 + 一稿不可解析的 fixture 渲染",
+                                    "校验未知稿卡片显示「未知」，可解析稿照常显示自己的模型"
+                                ],
+                      "expected":  "模型信息不可得时如实写未知，绝不编造或空缺"
+                  },
+                  {
+                      "id":  "TC-011",
+                      "title":  "混合可解析/不可解析批次逐稿如实标注，不整批降级为未知（渲染验证）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:433",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "留痕实现与模板未知分支已交付（gating 锚）",
+                      "steps":  [
+                                    "校验文档「逐稿标注 / 不整批降级」声明",
+                                    "用混合 fixture 渲染，校验可解析稿显示自己的模型、未知稿显示未知且不继承可解析稿的模型"
+                                ],
+                      "expected":  "逐稿如实，不因部分不可解析而整批降级（反过来也不整批冒用）"
+                  },
+                  {
+                      "id":  "TC-012",
+                      "title":  "对照稿与配对稿模型一致：文档口径 + 对比页并排卡片模型徽标逐字一致",
+                      "type":  "positive",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:457",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "留痕 schema 已交付（gating 锚）；对照稿 skill.source=control + pair 指向配对稿",
+                      "steps":  [
+                                    "校验文档声明对照稿与配对稿同模型（差异只来自 skill 注入）",
+                                    "用 a / a-control 同模型 fixture 渲染",
+                                    "校验两张卡承载的模型徽标文本一致"
+                                ],
+                      "expected":  "对照结论不被模型差异污染，用户不会误判差异来源"
+                  },
+                  {
+                      "id":  "TC-013",
+                      "title":  "迭代稿以该轮实际模型为准（不沿用上一轮留痕）",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:490",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "模型留痕实现已交付（gating 锚）",
+                      "steps":  [
+                                    "校验文档声明迭代轮重新派遣时留痕更新为该轮实际模型"
+                                ],
+                      "expected":  "迭代稿模型不陈旧、不冒用首轮模型"
+                  },
+                  {
+                      "id":  "TC-014",
+                      "title":  "UX 自行整合的派生稿标「UX 整合（源稿模型 X）」",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:500",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "模型留痕实现已交付（gating 锚）",
+                      "steps":  [
+                                    "校验文档声明 UX 整合派生稿标注口径（源稿模型 X，不冒充独立派遣产出）"
+                                ],
+                      "expected":  "派生稿的模型来源可辨，不张冠李戴"
+                  },
+                  {
+                      "id":  "TC-015",
+                      "title":  "同批全部同模型时也如实标注（不省略/不折叠），每卡仍显示模型徽标",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:510",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "留痕 schema 已交付（gating 锚）",
+                      "steps":  [
+                                    "校验文档「同批同模型仍如实标注」声明",
+                                    "用 3 稿同模型 fixture 渲染，校验三张卡都显示模型"
+                                ],
+                      "expected":  "同模型批次不被去重省略（用户仍知道确为同模型）"
+                  },
+                  {
+                      "id":  "TC-016",
+                      "title":  "inherit 模式标注实际模型或显式「跟随会话模型」",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:535",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "模型留痕实现已交付（gating 锚）",
+                      "steps":  [
+                                    "校验文档声明 inherit（全部跟随会话模型）的标注口径"
+                                ],
+                      "expected":  "inherit 批次不出现空标注或不实标注"
+                  },
+                  {
+                      "id":  "TC-017",
+                      "title":  "模型策略机制零改动：mode 值域 / 各 mode 派遣语义 / 策略文件结构 / pinned 成对结构 / provider+model 成对通道",
+                      "type":  "boundary",
+                      "priority":  "P0",
+                      "acceptance":  "AC-4.5",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:275",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-dispatch-brief"
+                                       ],
+                      "precondition":  "冻结夹具 model-policy-baseline.json（改动前机制基线）",
+                      "steps":  [
+                                    "校验 uninitialized/inherit/random/pinned 仍被文档声明",
+                                    "校验各 mode 语义关键句仍在",
+                                    "校验 ux_subagent.json 基线键集与 mode 值域、pinned 条目形状不变",
+                                    "校验派遣通道「provider 与 model 必须成对」约束仍在"
+                                ],
+                      "expected":  "只新增结果标注，分配逻辑与派遣机制零改动"
+                  },
+                  {
+                      "id":  "TC-018",
+                      "title":  "派遣计数与留痕时序不变：仍 2-3 路 + 对照额外 1 路；留痕只在实际派遣后发生",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.5",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:284",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-comparison-mode"
+                                       ],
+                      "precondition":  "留痕实现未交付时仅跑计数断言；交付后追加时序断言",
+                      "steps":  [
+                                    "校验 fork-join 仍声明一次性派发 2-3 个子代理",
+                                    "校验对照模式仍额外派出 1 路对照稿",
+                                    "留痕交付后：校验留痕声明发生在视觉稿实际派遣之后"
+                                ],
+                      "expected":  "不为「先留痕」提前派遣，不改变派遣面与 #1 交互优先硬约束"
+                  },
+                  {
+                      "id":  "TC-019",
+                      "title":  "留痕一律可选、不新增必填字段、不改成本口径（token 阈值与对照不计入仍在）",
+                      "type":  "boundary",
+                      "priority":  "P2",
+                      "acceptance":  "AC-4.5",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:613",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+                                           "ux-dispatch-brief"
+                                       ],
+                      "precondition":  "模型留痕实现已交付（gating 锚）",
+                      "steps":  [
+                                    "校验 manifest / final-index 留痕键均为可选",
+                                    "校验 token 增幅阈值与对照不计入口径未被留痕改写"
+                                ],
+                      "expected":  "标注是零成本的旁路记录，不改变预算与交付约定"
+                  },
+                  {
+                      "id":  "TC-020",
+                      "title":  "UX 整合派生稿在对比页显示「UX 整合（源稿模型 X）」并列出全部源稿模型，不冒充独立派遣产出",
+                      "type":  "positive",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:548",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "manifest 模型留痕 schema 与模板派生分支已交付（gating 锚）",
+                      "steps":  [
+                                    "构造 source=derived、derived_from 含两个源稿模型的 variant",
+                                    "用真实 gallery 模板渲染",
+                                    "校验卡片文本出现「UX 整合」与全部源稿模型标识、且不落「未知」"
+                                ],
+                      "expected":  "派生稿的模型来源可辨、多源逐条列出，不冒充独立派遣产出"
+                  },
+                  {
+                      "id":  "TC-021",
+                      "title":  "inherit 模式：未暴露具体路由显示「跟随会话模型」（不空不编造），路由可读时标实际模型",
+                      "type":  "boundary",
+                      "priority":  "P1",
+                      "acceptance":  "AC-4.4",
+                      "codeRef":  ".rdd/tests/ux-mockup-model-attribution/ux-mockup-model-attribution-qa-verify.ps1:578",
+                      "sourceChange":  "2026-12-11-ux-flow-sequencing-gates",
+                      "status":  "active",
+                      "crossFeature":  [
+
+                                       ],
+                      "precondition":  "manifest 模型留痕 schema 与模板「跟随会话模型」分支已交付（gating 锚）",
+                      "steps":  [
+                                    "构造 source=inherit 且 provider/model 为空的一稿 + source=inherit 且带实际路由的一稿",
+                                    "用真实 gallery 模板渲染",
+                                    "校验前者显示「跟随会话模型」且不落未知、后者显示实际 provider/model"
+                                ],
+                      "expected":  "inherit 两种口径都如实展示：无路由不空缺不编造，有路由标实际模型"
+                  }
+              ]
+}

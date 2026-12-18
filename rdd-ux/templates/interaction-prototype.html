@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交互方案低模 · 去风格化模板</title>
+<!--
+  交互方案可点低模 · 固定模板（rdd-ux/templates/interaction-prototype.html）
+  用法：整份复制到 .rdd/changes/archive/<归档>/design/prototypes/<slug>.html，
+        只替换各 data-state 区块的「内容区」文案并把状态集合对齐需求解读声明的状态，
+        框架（定位声明 / 状态区块 / 状态切换面板 / 反馈区 / 返回路径 / 灰阶 Token）不重写。
+  约束：单文件、内联样式与脚本、零外部资源、零构建、零本地服务，浏览器直接打开即可点。
+  定位：交互确认阶段的过程产物（去风格化灰阶线框），不是视觉稿——不表达品牌配色、质感与插画，
+        不进 manifest.json / final-index.json / 对比页，不作为视觉定稿候选，不做模型标注。
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1f1f1f;
+    --ink-2: #555;
+    --ink-3: #6f6f6f;
+    --line: #8f8f8f;
+    --line-soft: #c6c6c6;
+    --bg: #f2f2f2;
+    --surface: #ffffff;
+    --surface-2: #ececec;
+    --surface-3: #dedede;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 560px; margin: 24px auto 56px; padding: 0 16px; }
+  .scope {
+    margin: 0 0 8px;
+    padding: 8px 10px;
+    border: 1px dashed var(--line);
+    background: var(--surface);
+    color: var(--ink-2);
+    font-size: 12px;
+  }
+  .hint { margin: 0 0 14px; color: var(--ink-3); font-size: 12px; }
+  .feedback {
+    margin-bottom: 14px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--focus, var(--ink));
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .panel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 8px;
+    border: 1px solid var(--line-soft);
+    background: var(--surface);
+  }
+  .panel-label { width: 100%; color: var(--ink-3); font-size: 12px; }
+  .chip {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--ink);
+    padding: 5px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .chip:hover { background: var(--surface-3); }
+  .screen {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 16px;
+    min-height: 260px;
+  }
+  [data-state] { display: none; }
+  [data-state].on { display: block; }
+  h2 { margin: 0 0 12px; font-size: 15px; }
+  h3 { margin: 14px 0 8px; font-size: 14px; }
+  .row { margin: 10px 0; }
+  .field {
+    border: 1px solid var(--line-soft);
+    background: var(--surface-2);
+    padding: 8px;
+  }
+  .muted { color: var(--ink-3); font-size: 13px; }
+  .notice {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    padding: 10px;
+  }
+  .notice.strong { border-width: 2px; }
+  ul { margin: 8px 0; padding-left: 20px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn {
+    border: 1px solid var(--ink);
+    background: var(--surface-2);
+    color: var(--ink);
+    padding: 8px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .btn:hover { background: var(--surface-3); }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--surface-3); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="scope">交互方案阶段过程产物 · 去风格化线框 · 不代表视觉风格（可点低模，不是视觉稿）</p>
+  <p class="hint">替换说明：把下方各状态区块的标题、字段、按钮与文案换成本次需求的真实内容；状态集合按需求解读声明的增删，保留「加载中 / 操作失败 / 失败恢复后」三类与每态的返回路径。</p>
+
+  <div class="feedback" id="feedback" role="status" aria-live="polite">提示：点击上方状态按钮可直达任一状态；每次操作的结果都会在这里给出反馈。</div>
+
+  <nav class="panel" aria-label="状态切换面板（任何关键状态一键到达）">
+    <span class="panel-label">状态切换面板</span>
+    <button type="button" class="chip" data-goto="default" onclick="showState('default')">默认</button>
+    <button type="button" class="chip" data-goto="loading" onclick="showState('loading')">加载中</button>
+    <button type="button" class="chip" data-goto="invalid" onclick="showState('invalid')">校验失败</button>
+    <button type="button" class="chip" data-goto="failure" onclick="showState('failure')">操作失败</button>
+    <button type="button" class="chip" data-goto="retrying" onclick="showState('retrying')">失败恢复中</button>
+    <button type="button" class="chip" data-goto="success" onclick="showState('success')">成功</button>
+  </nav>
+
+  <main class="screen">
+    <section data-state="default" class="on">
+      <h2>默认态 · 核心任务入口</h2>
+      <div class="row"><strong>步骤名（替换为本次需求第一步）</strong></div>
+      <div class="row"><span class="field">关键字段 1：取自需求或现有页面的真实文案</span></div>
+      <div class="row"><span class="field">关键字段 2：合并同屏时在此并列展示</span></div>
+      <div class="row muted">摘要行：金额 / 数量 / 当前选择等会影响判断的信息。</div>
+      <div class="actions">
+        <button type="button" class="btn primary" onclick="submitTask()">主操作（如「确认并支付」）</button>
+        <button type="button" class="btn" onclick="showState('default', '已返回上一步，已填信息保留。')">返回上一步</button>
+      </div>
+    </section>
+
+    <section data-state="loading">
+      <h2>加载中 · 操作处理中</h2>
+      <div class="row notice" role="status">处理中：正在提交，请稍候（主操作按钮已禁用，防重复提交）。</div>
+      <div class="row muted">此态保留上一步已填信息，不要求用户重填。</div>
+      <div class="actions">
+        <button type="button" class="btn" disabled>主操作</button>
+        <button type="button" class="btn" onclick="showState('default', '已返回上一步，可修改后重新提交。')">返回上一步</button>
+      </div>
+    </section>
+
+    <section data-state="invalid">
+      <h2>校验失败 · 输入不合法</h2>
+      <div class="row notice strong" role="alert">失败原因：必填项缺失（或格式不合法）。请修改后重试，已填的其他信息保留。</div>
+      <ul>
+        <li>出错字段定位到具体表单项，不用笼统提示。</li>
+        <li>一次只提示需要用户行动的信息。</li>
+      </ul>
+      <div class="actions">
+        <button type="button" class="btn" onclick="showState('default', '已返回表单，已填信息保留。')">返回修改</button>
+        <button type="button" class="btn" onclick="showState('failure', '已切换到操作失败状态供演示。')">查看操作失败</button>
+      </div>
+    </section>
+
+    <section data-state="failure">
+      <h2>操作失败 · 异常与失败恢复入口</h2>
+      <div class="row notice strong" role="alert">失败原因：业务拒绝（如余额不足 / 超时 / 网络中断）。已填信息与进行中的任务已保留，可直接重试或换方式。</div>
+      <div class="row muted">失败原因按需求点名的分档列出，不暴露内部错误码。</div>
+      <div class="actions">
+        <button type="button" class="btn primary" onclick="retryTask()">重试</button>
+        <button type="button" class="btn" onclick="showState('default', '已返回上一步，可更换方式后重新提交。')">更换方式</button>
+        <button type="button" class="btn" onclick="showState('default', '已返回上一步，已填信息保留。')">返回上一步</button>
+      </div>
+    </section>
+
+    <section data-state="retrying">
+      <h2>失败恢复中 · 重试处理中</h2>
+      <div class="row notice" role="status">处理中：正在重试，请稍候（重试按钮已禁用）。</div>
+      <div class="actions">
+        <button type="button" class="btn" disabled>重试</button>
+        <button type="button" class="btn" onclick="showState('default', '已返回上一步，可修改后重新提交。')">返回上一步</button>
+      </div>
+    </section>
+
+    <section data-state="success">
+      <h2>成功态 · 任务完成</h2>
+      <div class="row notice" role="status">反馈：任务已完成（重试成功后带「重试成功」标记）。</div>
+      <div class="row muted">成功态给出明确的完成信号与下一步入口，不留悬念。</div>
+      <div class="actions">
+        <button type="button" class="btn" onclick="showState('default', '已回到起点，可再次演示。')">返回起点</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  var current = 'default';
+
+  function setFeedback(text) {
+    if (!text) { return; }
+    document.getElementById('feedback').textContent = text;
+  }
+
+  function showState(name, text) {
+    var nodes = document.querySelectorAll('[data-state]');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      var cls = (' ' + node.className + ' ').replace(/\s+/g, ' ');
+      node.className = cls.replace(' on ', ' ').replace(/^\s+|\s+$/g, '');
+      if (node.getAttribute('data-state') === name) {
+        node.className = (node.className + ' on').replace(/^\s+|\s+$/g, '');
+      }
+    }
+    current = name;
+    if (name === 'default') { setFeedback(text || '提示：已回到默认态，已填信息保留。'); }
+    else if (name === 'loading') { setFeedback(text || '提示：处理中，主操作按钮已禁用防止重复提交。'); }
+    else if (name === 'invalid') { setFeedback(text || '提示：校验未通过，请按提示修改后重试。'); }
+    else if (name === 'failure') { setFeedback(text || '提示：操作失败，已保留已填信息与进行中的任务。'); }
+    else if (name === 'retrying') { setFeedback(text || '提示：正在重试，请稍候。'); }
+    else { setFeedback(text || '提示：任务已完成。'); }
+  }
+
+  function submitTask() {
+    showState('loading', '提示：正在提交，请稍候。');
+    window.setTimeout(function () { showState('failure', '提示：提交失败（示例），可重试或更换方式。'); }, 500);
+  }
+
+  function retryTask() {
+    showState('retrying', '提示：正在重试。');
+    window.setTimeout(function () { showState('success', '提示：重试成功，任务已完成。'); }, 500);
+  }
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (target && target.getAttribute && target.getAttribute('data-goto')) {
+      showState(target.getAttribute('data-goto'));
+    }
+  });
+
+  showState('default');
+</script>
+</body>
+</html>

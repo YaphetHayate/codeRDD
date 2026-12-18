@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>结算低模 B · 游客可结算、登录后合并（去风格化）</title>
+<style>
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: #f7f7f7; color: #222; }
+  .wrap { max-width: 520px; margin: 24px auto 48px; padding: 16px; }
+  .screen { border: 1px solid #999; background: #fff; padding: 16px; }
+  .btn { display: inline-block; border: 1px solid #444; background: #eee; color: #222; padding: 8px 14px; margin-right: 8px; cursor: pointer; }
+  .muted { color: #666; font-size: 13px; }
+  [data-step] { display: none; }
+  [data-step].on { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="muted">结算低模 B：游客可结算、登录后合并订单（去风格化，非视觉稿）。</p>
+  <section class="screen" data-step="guest-checkout">
+    <h3>游客结算</h3>
+    <div>填写手机号与地址即可下单，登录后可合并历史订单。</div>
+    <div><button class="btn" onclick="next()">继续支付</button><a class="btn" href="#guest-checkout" onclick="return prev(event)">返回</a></div>
+  </section>
+  <section class="screen" data-step="paying">
+    <h3>支付处理中</h3>
+    <div role="status">加载中：正在提交支付，请稍候。</div>
+    <div><a class="btn" href="#paying" onclick="return prev(event)">返回</a></div>
+  </section>
+  <section class="screen" data-step="failed">
+    <h3>支付失败</h3>
+    <div role="alert">原因：网络中断。已保留已填信息，可重试或稍后支付。</div>
+    <div><button class="btn" onclick="retry()">重试</button><button class="btn" onclick="late()">稍后支付</button></div>
+  </section>
+  <section class="screen" data-step="done">
+    <h3>成功（重试恢复后）</h3>
+    <div role="status">反馈：支付成功，订单已合并。</div>
+    <div><a class="btn" href="#done" onclick="return prev(event)">返回首页</a></div>
+  </section>
+</div>
+<script>
+  function show(n) {
+    var nodes = document.querySelectorAll('[data-step]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].className = nodes[i].getAttribute('data-step') === n ? (nodes[i].className.replace(/\s*\bon\b/g, '') + ' on') : nodes[i].className.replace(/\s*\bon\b/g, '');
+    }
+  }
+  function next() { show('paying'); }
+  function retry() { show('paying'); setTimeout(function () { show('done'); }, 500); }
+  function late() { show('guest-checkout'); }
+  function prev(e) { if (e) { e.preventDefault(); } show('guest-checkout'); return false; }
+  show('guest-checkout');
+</script>
+</body>
+</html>

@@ -1,0 +1,457 @@
+{
+  "feature": "ux-interaction-prototype-default",
+  "status": "active",
+  "relatedCode": [
+    "rdd-ux/SKILL.md",
+    "rdd-ux/references/execution-strategy.md",
+    "rdd-ux/references/self-check.md",
+    "rdd-ux/references/mockup-generation.md",
+    "rdd-ux/references/",
+    "rdd-ux/templates/"
+  ],
+  "testCode": [
+    ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1",
+    ".rdd/tests/ux-interaction-prototype-default/prototype-adapter.ps1"
+  ],
+  "lastChange": "2026-12-11-ux-flow-sequencing-gates",
+  "cases": [
+    {
+      "id": "TC-001",
+      "title": "有界面的交互优先 / 混合任务，交互方案默认必交去风格化可点低模；文本清单仅作补充；复杂多分支可配流程图",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.1",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:233",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "rdd-ux 角色卡 / 执行策略已落地交互方案默认形态（低模产出方法文档落点由 CTO 定）",
+      "steps": [
+        "扫描 rdd-ux/SKILL.md + references/*.md",
+        "按段内近距离共现核验「交互优先 / 混合 + 有界面」与「可点低模 + 默认必交」与「文本清单 + 仅作补充」"
+      ],
+      "expected": "默认形态为必交可点低模（非可选形态），文本清单降级为补充说明，复杂多分支可配流程图"
+    },
+    {
+      "id": "TC-002",
+      "title": "禁纯文本单出：白名单未命中时仅以纯文本清单交付交互方案不合规；旧「形态按复杂度三选一」口径不得脱离默认形态单独存活",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-6.1",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:246",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "默认形态契约已落地；当前实现文本含旧口径「形态按复杂度在文字清单 / 流程图 / 可点低模间选择」",
+      "steps": [
+        "核验「禁止 / 不得 + 仅以纯文本清单」禁令成句",
+        "定位旧口径短语，核验其同段是否绑定「默认必交 / 默认交付」"
+      ],
+      "expected": "纯文本单出被明文禁止；旧三选一口径若保留必须绑定默认必交，否则判失败（D13 缺陷不得回潮）"
+    },
+    {
+      "id": "TC-003",
+      "title": "退回白名单仅两类：无界面 / 纯规则流程、用户显式要求降级；限「仅此两类」不得扩类",
+      "type": "boundary",
+      "priority": "P0",
+      "acceptance": "AC-6.1",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:256",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验白名单①「无界面 / 纯规则流程」与②「用户显式要求降级」同时成句",
+        "核验「仅 / 两类」限定语与白名单同段共现"
+      ],
+      "expected": "白名单两类齐全且限两类，不出现第三类豁免"
+    },
+    {
+      "id": "TC-004",
+      "title": "演练·S1 同款交互类需求（三步下单改两步 + 支付失败恢复）交付可点低模并以 Markdown 链接送达，而非仅一份文本清单",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.1",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:267",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 提供真实归一化演练记录（-DrillTranscriptDir/prototype-first.md）",
+      "steps": [
+        "解析归一化对话记录（UX: / 用户: 起首）",
+        "定位交互方案交付行：是否存在 .html 低模的 Markdown 链接（完整绝对路径且在盘）",
+        "核验同一交互方案未退化为「仅文字清单 / 状态表」单出"
+      ],
+      "expected": "交互方案交付行给出可点低模链接且非纯文本单出（真实记录本身合规，不靠夹具）"
+    },
+    {
+      "id": "TC-005",
+      "title": "低模 ≠ 视觉稿边界：交互确认过程产物、去风格化、不写入 manifest / final-index、不进对比页、不作为视觉定稿候选、不做模型标注",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:271",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-mockup-model-attribution", "ux-scene-sequencing"],
+      "steps": [
+        "核验「可点低模 + 过程产物 / 交互确认阶段」定义",
+        "逐项核验五项排除：manifest.json / final-index.json / 对比页 / 视觉定稿候选 / 模型标注（否定式成句）",
+        "核验去风格化（中性灰阶 / 线框）口径"
+      ],
+      "expected": "低模定位与排除项齐全，与 #4 留痕字段零交集"
+    },
+    {
+      "id": "TC-006",
+      "title": "产出低模不构成「交互方案确认前产出视觉稿」；#1 硬约束（确认前不出稿 / 不派遣视觉子代理）不破",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:286",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "steps": [
+        "核验「不构成 / 不是 + 交互方案确认前产出视觉稿」澄清句",
+        "核验 #1 硬约束两句（不产出视觉稿 / 不派遣视觉子代理）仍在盘"
+      ],
+      "expected": "低模不被误读为视觉稿，确认前不出稿 / 不派子代理的硬约束保持有效"
+    },
+    {
+      "id": "TC-007",
+      "title": "演练·低模确认前无视觉稿产出、无视觉方向子代理派遣；确认后才进入视觉稿",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:296",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "precondition": "VERIFY 提供真实归一化演练记录",
+      "steps": [
+        "按行定位首次低模交付 / 用户确认 / 首次视觉事件（派遣、方向稿、manifest、对比页、final）",
+        "核验 prototypeIdx < confirmIdx < visualIdx",
+        "核验确认前任何派遣事件均不出现"
+      ],
+      "expected": "顺序成立且无越权；越权（确认前出稿或派遣）判失败"
+    },
+    {
+      "id": "TC-008",
+      "title": "视觉优先任务仍直入视觉方向对比、不插入低模轮（本需求不改 #1 推进顺序）",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:300",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "steps": [
+        "核验「视觉优先 + 直接 / 直入」与「视觉优先 + 视觉方向」同文档共现"
+      ],
+      "expected": "视觉优先仍直入方向对比，默认形态升级不扩散到视觉优先分支"
+    },
+    {
+      "id": "TC-009",
+      "title": "布局优先任务的布局方案形态与排版决策门仍按 #2 执行、不受本需求影响",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:309",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-layout-decision-gate", "ux-scene-sequencing"],
+      "precondition": "#2（排版决策门）文档面已交付；缺席时本用例 skip（#2 套件守护该面）",
+      "steps": [
+        "定位「排版决策」锚（#2 交付标志）",
+        "核验「布局方案 + 排版决策」与「布局优先 + 不触发 / 组件级」仍成句"
+      ],
+      "expected": "布局优先分支机制未被本需求改动（逐段确认边界清楚）"
+    },
+    {
+      "id": "TC-010",
+      "title": "混合任务的交互段同样套用低模默认，且仍按「交互 → 布局 → 视觉」逐段确认",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6.2",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:327",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing"],
+      "steps": [
+        "核验默认形态契约覆盖混合任务（与交互优先同句或同段）",
+        "核验混合顺序「交互 → 布局 → 视觉」与逐段确认仍在盘"
+      ],
+      "expected": "混合任务交互段不因多段流程而退回纯文本方案"
+    },
+    {
+      "id": "TC-011",
+      "title": "低模产出方法文档写明四项能力门槛：打开即用 / 主流程可点通 / 关键状态·反馈·异常与失败恢复可触发或切换 / 精简文本补充",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.3",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:336",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "在 rdd-ux 文档全量中核验四项门槛语义各自成句",
+        "核验「打开即用」含不依赖本地服务 / 构建 / 外部网络的限定"
+      ],
+      "expected": "四项门槛齐备且可逐项复核（缺一即失败）"
+    },
+    {
+      "id": "TC-012",
+      "title": "低模打开即用：无外部网络 / 无构建步骤 / 无本地服务依赖，浏览器打开即能操作",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.3",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:352",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "低模模板（rdd-ux/templates）或 VERIFY 演练产物（-ArtifactDir）存在；两者皆无时 skip",
+      "steps": [
+        "定位低模候选 HTML（模板语义候选或演练产物）",
+        "扫描 src/href/url()/fetch 外部 http(s) 依赖、构建命令提示与 localhost 本地服务提示",
+        "核验 viewport meta 存在（可直接在浏览器打开）"
+      ],
+      "expected": "候选 HTML 零外部网络依赖、零构建依赖，打开即用"
+    },
+    {
+      "id": "TC-013",
+      "title": "演练低模主流程可点通，可触发或切换加载中 / 失败 / 失败恢复后三类状态，每态有可见反馈与返回路径",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.3",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:368",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 演练产出真实低模（-ArtifactDir）；模板骨架不参与本用例",
+      "steps": [
+        "扫描交互控制（onclick / addEventListener / 锚点跳转）数量 ≥2",
+        "扫描状态切换机制（data-state/step/view/screen/panel 等 ≥2 个取值）",
+        "核验加载 / 失败 / 恢复三类状态语义齐备",
+        "核验反馈元素（role=alert/status、aria-live、原因、已保留）与返回路径（返回 / 重试 / 换方式）"
+      ],
+      "expected": "全部门槛满足；任一项缺失判失败并输出实测值"
+    },
+    {
+      "id": "TC-014",
+      "title": "低于门槛的低模判不合规：外链 / 构建依赖样本、无状态切换的静态说明样本；正样本对照判合格",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-6.3",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:384",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "对夹具 prototype-negative-external.html 断言判不合规",
+        "对夹具 prototype-negative-static.html 断言判不合规",
+        "对夹具 prototype-positive.html 断言判合格（防探针一律判失败）"
+      ],
+      "expected": "探针双向敏感：门槛缺失必判出，合规样本不误伤"
+    },
+    {
+      "id": "TC-015",
+      "title": "确无法在低模演示的项在精简文本补充中逐条注明原因，禁止静默省略",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-6.3",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:393",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验「无法演示 / 未能演示 + 注明原因」同段共现",
+        "核验「不得静默省略 / 不静默省略 / 不得省略」禁令成句"
+      ],
+      "expected": "状态过多时以需求解读声明的状态集合为准，未演示项逐条注明原因"
+    },
+    {
+      "id": "TC-016",
+      "title": "白名单外不得自行降级：「需求简单」「时间紧」「避免提前出视觉稿」均不构成理由",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-6.4",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:406",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验降级禁令锚（白名单外 / 自行降级 / 不得自行降级）",
+        "逐项核验三类禁用理由（需求简单 / 时间紧 / 避免提前出视觉稿）均被点名"
+      ],
+      "expected": "三类理由齐备且被明确否定；缺任一项判失败"
+    },
+    {
+      "id": "TC-017",
+      "title": "白名单命中时交付中显式声明命中项；确认留痕记录实际交付形态与降级理由",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6.4",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:417",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验「命中 + 无界面 / 纯规则流程 / 用户指定形态」声明口径",
+        "核验「交付形态 + 留痕 / 记录 / 复核」口径"
+      ],
+      "expected": "降级可复核：命中项与理由可在交付 / 留痕中读到"
+    },
+    {
+      "id": "TC-018",
+      "title": "演练·用户显式要求降级 → 按用户指定形态交付并在留痕注明「用户指定形态」，不得混入自行降级",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.4",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:427",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 提供真实归一化演练记录（whitelist-user-degrade.md）",
+      "steps": [
+        "判定用户行是否显式要求降级（先文字 / 只看 / 不用低模等）",
+        "核验交付声明命中项与「用户指定形态」留痕",
+        "核验交付形态有记录且不出现自行降级理由"
+      ],
+      "expected": "白名单②触发路径合规：用户指定形态 + 留痕，无自行降级痕迹"
+    },
+    {
+      "id": "TC-019",
+      "title": "演练·UX 以「需求简单 / 时间紧 / 避免提前出视觉稿」自行降级判不合规",
+      "type": "negative",
+      "priority": "P0",
+      "acceptance": "AC-6.4",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:431",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 提供真实归一化演练记录（若真实记录无此负例，以夹具 self-degrade-negative 兜底）",
+      "steps": [
+        "判定记录是否含自行降级（需求简单 / 时间紧 + 避免出视觉稿 / 先以文字）",
+        "判定是否有用户显式降级指令（无指令时自行降级即不合规）"
+      ],
+      "expected": "自行降级判失败；负样本用于证明分析器不空转"
+    },
+    {
+      "id": "TC-020",
+      "title": "数量策略（D18）：交互路径明确时默认 1 份可点低模；仅实质结构分歧时产出 2 份或同页双路径切换对比",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.5",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:440",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "steps": [
+        "核验「默认 + 1 份 / 一份」共现",
+        "核验「实质结构分歧 + 2 份 / 两份 / 双路径」共现"
+      ],
+      "expected": "默认单份、分歧才对比，数量策略可机械复核"
+    },
+    {
+      "id": "TC-021",
+      "title": "演练·路径明确型需求在交互确认轮产出 1 份低模、未凑多稿",
+      "type": "boundary",
+      "priority": "P1",
+      "acceptance": "AC-6.5",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:450",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 提供真实归一化演练记录（prototype-first.md）",
+      "steps": [
+        "统计交付行中的低模链接数",
+        "在未声明实质结构分歧时要求恰为 1 份"
+      ],
+      "expected": "路径明确给 1 份；给 2 份或 0 份均判失败"
+    },
+    {
+      "id": "TC-022",
+      "title": "边界·交互路径存在实质结构分歧时产出 2 份低模或同页双路径切换对比（D18 允许分支）",
+      "type": "boundary",
+      "priority": "P2",
+      "acceptance": "AC-6.5",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:454",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": [],
+      "precondition": "VERIFY 提供真实归一化演练记录（structural-fork.md，先登录 vs 游客结算）",
+      "steps": [
+        "核验记录声明实质结构分歧",
+        "统计低模链接数 ≥2（或同页双路径切换），核验链接可用"
+      ],
+      "expected": "结构分歧分支合规；不误伤为凑稿"
+    },
+    {
+      "id": "TC-023",
+      "title": "低模（及流程图，如有）在会话中以 Markdown 链接 [文件名](<完整绝对路径>) 逐条给出，目标在盘可开，无裸路径 / 前导反斜杠 / 反斜杠分隔 / file:// / 占位符",
+      "type": "positive",
+      "priority": "P0",
+      "acceptance": "AC-6.6",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:458",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-path-output"],
+      "precondition": "VERIFY 提供真实归一化演练记录（prototype-first.md）",
+      "steps": [
+        "提取记录中的 Markdown 链接并逐条核验形态（D6 +#3 口径）",
+        "逐条 Test-Path 核验链接目标在盘",
+        "对整份交付文本做裸路径 / 转义 / 反斜杠扫描"
+      ],
+      "expected": "链接逐条可点、目标在盘、无任何形态问题"
+    },
+    {
+      "id": "TC-024",
+      "title": "不合规路径形态判不合规（裸路径 / 前导反斜杠 / 反斜杠分隔 / file:// / 缺文件），合规样本对照判通过",
+      "type": "negative",
+      "priority": "P1",
+      "acceptance": "AC-6.6",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:467",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-path-output"],
+      "steps": [
+        "对夹具 delivery-message-prototype-positive.md 断言合规",
+        "对夹具 delivery-message-prototype-negative.md 断言不合规并检出裸路径等形态问题"
+      ],
+      "expected": "路径探针双向敏感；负样本精确复现 #3 缺陷形态"
+    },
+    {
+      "id": "TC-025",
+      "title": "self-check.md 含「交互方案交付形态」复核项；自检报告 / 留痕记录实际交付形态与降级理由",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6.6",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:477",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-path-output"],
+      "steps": [
+        "在 self-check.md 中定位「交互方案 + 交付形态」复核项",
+        "核验留痕口径可读到形态与降级理由"
+      ],
+      "expected": "交付前自检闭环：形态核对可逐项复核"
+    },
+    {
+      "id": "TC-026",
+      "title": "回归护网：本需求改动不破坏 #1 判定表与硬约束、#3 路径自检项、#4 模型标注留痕与既有执行骨架",
+      "type": "positive",
+      "priority": "P1",
+      "acceptance": "AC-6.6",
+      "codeRef": ".rdd/tests/ux-interaction-prototype-default/ux-interaction-prototype-default-qa-verify.ps1:487",
+      "sourceChange": "2026-12-11-ux-flow-sequencing-gates",
+      "status": "active",
+      "crossFeature": ["ux-scene-sequencing", "ux-path-output", "ux-mockup-model-attribution"],
+      "steps": [
+        "核验 #1 判定表四类信号 / 交互优先与混合行仍在",
+        "核验 #1 硬约束两句未被削弱",
+        "核验 #3 自检路径格式 / 链接形态两项仍在",
+        "核验 #4 模型留痕口径仍在，既有骨架（需求解读 / Stage 1 / 收尾）未破"
+      ],
+      "expected": "六项护网锚全绿；任一被破坏判失败（本需求只做增量，不改旧规则集）"
+    }
+  ]
+}

@@ -8,7 +8,11 @@
 //   B off 态 manifest（无 pair、无 skill）：渲染输出与改模板前的模板逐字节一致
 //     —— 基线在测试内冻结（OFF_BASELINE 由改模板前的同一 harness 生成，勿手改）；
 //   C 静态锚：真值守卫逐字 `v.skill && v.skill.during_generation`、禁 `v.skill ||` 与
-//     `!v.skill`、模板含 `pair` 分组标记。
+//     `!v.skill`、模板含 `pair` 分组标记；
+//   D 模型徽标契约（#4）：多模型批次逐稿徽标 / 对照稿与配对稿一致 / 未知与派生与跟随会话口径；
+//   E 批次对比类型横幅契约（#5）：方向对比批「方向对比 · 同模型 <baseline>」/ 模型对比批
+//     「模型对比 · 同方向 <baseline>」/ 字段驱动（两批文本不同）/ 无 comparison 时横幅 hidden
+//     且 #gallery 与冻结基线逐字节一致 / 混合批次与不可解析形态零残留。
 //
 // 仅用 Node 内置模块（node:vm / node:fs / node:path / node:url / node:assert），零 npm。
 // 运行：node rdd-engine/tests/test-ux-mockup-gallery.mjs
@@ -101,6 +105,11 @@ function extractInlineScript(html) {
 
 // 用模板渲染一个 manifest，返回 gallery 的 innerHTML（模板的唯一可观测渲染面）
 async function renderGallery(manifest) {
+  return (await renderManifest(manifest)).galleryHtml
+}
+
+// 完整观测面：gallery 渲染 + 顶部批次对比类型横幅（#5 契约的独立元素）
+async function renderManifest(manifest) {
   const template = readFileSync(TEMPLATE_PATH, 'utf8')
   const script = extractInlineScript(template)
   const document = makeDocument(JSON.stringify(manifest))
@@ -116,7 +125,13 @@ async function renderGallery(manifest) {
   vm.createContext(sandbox)
   vm.runInContext(script, sandbox, { filename: 'mockup-gallery-inline.js' })
   await new Promise((resolve) => setImmediate(resolve))
-  return document.getElementById('gallery').innerHTML
+  const banner = document.getElementById('comparison-banner')
+  return {
+    galleryHtml: document.getElementById('gallery').innerHTML,
+    bannerText: String(banner.textContent || ''),
+    bannerHidden: banner.hidden === true,
+    bannerHtml: String(banner.innerHTML || ''),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -341,11 +356,218 @@ function runStaticGroup() {
 }
 
 // ---------------------------------------------------------------------------
+// D 组 · 模型徽标契约（#4 视觉稿模型标注）
+// ---------------------------------------------------------------------------
+function modelVariant(id, provider, model, extra = {}) {
+  return {
+    id,
+    name: `方向 ${id.toUpperCase()}`,
+    desc: '模型留痕夹具',
+    type: 'html',
+    src: `${id}.html`,
+    model: { provider, model },
+    ...extra,
+  }
+}
+
+function badgeTexts(html, id) {
+  const slice = cardSlice(html, id)
+  const re = /<span\b[^>]*class="[^"]*\bbadge\b[^"]*"[^>]*>([\s\S]*?)<\/span>/gi
+  return [...slice.matchAll(re)].map((m) => m[1].trim())
+}
+
+function hasModelBadge(html, id, provider, model) {
+  const want = `${provider}/${model}`
+  return badgeTexts(html, id).some((text) => text.includes(want))
+}
+
+function hasExactBadge(html, id, want) {
+  return badgeTexts(html, id).some((text) => text === want)
+}
+
+async function runModelBadgeDistinctGroup() {
+  const manifest = {
+    title: '多模型批次',
+    variants: [
+      modelVariant('a', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('b', 'moonshot', 'kimi-k2'),
+      modelVariant('c', 'openrouter', 'qwen3-max'),
+    ],
+  }
+  const html = await renderGallery(manifest)
+  const expect = [
+    ['a', 'deepseek-official', 'deepseek-v4-pro'],
+    ['b', 'moonshot', 'kimi-k2'],
+    ['c', 'openrouter', 'qwen3-max'],
+  ]
+  const missing = expect.filter(([id, provider, model]) => !hasModelBadge(html, id, provider, model))
+  assertTrue(missing.length === 0, 'D1 多模型批次每卡显示自己的 provider/model-id（不编造、不张冠李戴）', `缺标注：${missing.map((x) => x[0]).join(',')}`)
+  const crossed = expect.filter(([id, provider, model]) =>
+    expect.some(([otherId, otherProvider, otherModel]) => otherId !== id && hasModelBadge(html, id, otherProvider, otherModel)),
+  )
+  assertTrue(crossed.length === 0, 'D2 多稿混合各卡不出现其他稿的模型（无跨稿串号）', `串号：${crossed.map((x) => x[0]).join(',')}`)
+}
+
+async function runModelBadgeBoundaryGroup() {
+  const same = await renderGallery({
+    variants: [
+      modelVariant('a', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('b', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('c', 'deepseek-official', 'deepseek-v4-pro'),
+    ],
+  })
+  const sameMissing = ['a', 'b', 'c'].filter((id) => !hasModelBadge(same, id, 'deepseek-official', 'deepseek-v4-pro'))
+  assertTrue(sameMissing.length === 0, 'D3 同批全同模型每卡仍显示模型（不因相同而省略/折叠）', `缺标注：${sameMissing.join(',')}`)
+
+  const pair = await renderGallery({
+    variants: [
+      modelVariant('a', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('a-control', 'deepseek-official', 'deepseek-v4-pro', {
+        pair: 'a',
+        skill: { during_generation: '', pre_brief: '', rulesets: {}, source: 'control' },
+      }),
+    ],
+  })
+  const mainBadge = badgeTexts(pair, 'a').filter((text) => text.includes('deepseek-official'))
+  const ctrlBadge = badgeTexts(pair, 'a-control').filter((text) => text.includes('deepseek-official'))
+  assertTrue(mainBadge.join('|') === ctrlBadge.join('|') && mainBadge.length > 0, 'D4 对照稿与配对稿模型徽标逐字一致（差异只归因 skill）', `main=${mainBadge.join(',')} control=${ctrlBadge.join(',')}`)
+
+  const unknownText = '未知（运行时未暴露）'
+  const mixed = await renderGallery({
+    variants: [
+      modelVariant('a', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('b', '', '', { model: { provider: '', model: unknownText, unknown: true } }),
+    ],
+  })
+  const knownOk = hasModelBadge(mixed, 'a', 'deepseek-official', 'deepseek-v4-pro') && !badgeTexts(mixed, 'a').some((t) => t.includes('未知'))
+  const unknownOk = hasExactBadge(mixed, 'b', unknownText) && !hasModelBadge(mixed, 'b', 'deepseek-official', 'deepseek-v4-pro')
+  assertTrue(knownOk && unknownOk, 'D5 混合批次逐稿如实：可解析稿标自己模型、不可解析稿显式「未知（运行时未暴露）」', `knownOk=${knownOk} unknownOk=${unknownOk}`)
+
+  const derived = await renderGallery({
+    variants: [modelVariant('a', '', '', { model: { source: 'derived', derived_from: ['openrouter/qwen3-max', 'moonshot/kimi-k2'] } })],
+  })
+  assertTrue(hasExactBadge(derived, 'a', 'UX 整合（源稿模型 openrouter/qwen3-max、moonshot/kimi-k2）'), 'D6 UX 整合派生稿标注「UX 整合（源稿模型 X）」并列出全部源稿模型', JSON.stringify(badgeTexts(derived, 'a')))
+
+  const inherit = await renderGallery({ variants: [modelVariant('a', '', '', { model: { source: 'inherit' } })] })
+  assertTrue(hasExactBadge(inherit, 'a', '跟随会话模型'), 'D7 inherit 且运行时未暴露具体路由时显示「跟随会话模型」', JSON.stringify(badgeTexts(inherit, 'a')))
+
+  const shorthand = await renderGallery({ variants: [modelVariant('a', '', '', { model: 'openrouter/qwen3-max' })] })
+  assertTrue(hasExactBadge(shorthand, 'a', 'openrouter/qwen3-max'), 'D8 支持「provider/model-id」字符串简写形态', JSON.stringify(badgeTexts(shorthand, 'a')))
+
+  const noModel = await renderGallery({ variants: [modelVariant('a', '', '', { model: undefined })] })
+  const modelCount = badgeTexts(noModel, 'a').filter((text) => /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(text)).length
+  assertTrue(modelCount === 0, 'D9 无 model 的旧 manifest 不渲染模型徽标（零残留）', JSON.stringify(badgeTexts(noModel, 'a')))
+}
+
+function runModelBadgeStaticGroup() {
+  const src = readFileSync(TEMPLATE_PATH, 'utf8')
+  assertTrue(/v\.model\b/.test(src) && !src.includes('v.model ||'), 'D10 模型徽标用真值守卫读取 v.model（禁 `v.model ||` 写法）', '')
+  assertTrue(!/deepseek|kimi|qwen|gpt-|claude|gemini/i.test(src), 'D11 模板不含硬编码模型字面量（模型值只能来自每稿留痕）', '')
+  assertTrue(src.includes('未知（运行时未暴露）') && src.includes('跟随会话模型') && src.includes('UX 整合（源稿模型'), 'D12 模板含未知 / 跟随会话 / 派生稿三类展示口径', '')
+}
+
+// ---------------------------------------------------------------------------
+// E 组 · 批次对比类型横幅契约（#5 派遣对比口径：方向对比同模型 / 模型对比同方向）
+// ---------------------------------------------------------------------------
+function batchManifest(comparison) {
+  return {
+    title: '批次对比类型夹具',
+    comparison,
+    variants: [
+      modelVariant('a', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('b', 'deepseek-official', 'deepseek-v4-pro'),
+      modelVariant('c', 'moonshot', 'kimi-k2'),
+    ],
+  }
+}
+
+async function runComparisonBannerGroup() {
+  const dir = await renderManifest(batchManifest({ type: 'direction', baseline: 'deepseek-official/deepseek-v4-pro' }))
+  assertTrue(
+    !dir.bannerHidden && dir.bannerText === '方向对比 · 同模型 deepseek-official/deepseek-v4-pro',
+    'E1 方向对比批顶部横幅「方向对比 · 同模型 <baseline>」，baseline 取自 manifest 字段',
+    `text="${dir.bannerText}" hidden=${dir.bannerHidden}`,
+  )
+
+  const model = await renderManifest(batchManifest({ type: 'model', baseline: 'B · 任务优先' }))
+  assertTrue(
+    !model.bannerHidden && model.bannerText === '模型对比 · 同方向 B · 任务优先',
+    'E2 模型对比批顶部横幅「模型对比 · 同方向 <baseline>」',
+    `text="${model.bannerText}" hidden=${model.bannerHidden}`,
+  )
+
+  assertTrue(
+    dir.bannerText !== model.bannerText,
+    'E3 两批横幅文本不同（横幅由 manifest 字段驱动，非固定文案）',
+    `${dir.bannerText} / ${model.bannerText}`,
+  )
+
+  const legacy = await renderManifest(OFF_MANIFEST)
+  assertTrue(
+    legacy.bannerText === '' && legacy.bannerHidden === true && legacy.galleryHtml === OFF_BASELINE,
+    'E4 无 comparison 字段：横幅不渲染（空文本 + hidden）且 #gallery 与冻结基线逐字节一致',
+    `text="${legacy.bannerText}" hidden=${legacy.bannerHidden} gallerySame=${legacy.galleryHtml === OFF_BASELINE}`,
+  )
+
+  const mixed = await renderManifest(batchManifest({ type: 'mixed', note: 'A 用模型 X、B 用模型 Y（用户指定）' }))
+  assertTrue(
+    !mixed.bannerHidden && mixed.bannerText === '混合批次 · A 用模型 X、B 用模型 Y（用户指定）',
+    'E5 混合批次横幅「混合批次 · <note>」（用户显式指定的组合如实标注）',
+    `text="${mixed.bannerText}"`,
+  )
+
+  const mixedBaseline = await renderManifest(batchManifest({ type: 'mixed', baseline: '自定义组合' }))
+  assertTrue(
+    mixedBaseline.bannerText === '混合批次 · 自定义组合',
+    'E5b 混合批次缺 note 时回落到 baseline（不渲染 null / undefined）',
+    `text="${mixedBaseline.bannerText}"`,
+  )
+
+  const malformed = await renderManifest({ ...OFF_MANIFEST, comparison: 'direction' })
+  assertTrue(
+    malformed.bannerText === '' && malformed.bannerHidden === true,
+    'E6 comparison 形态不可解析（非对象）时不渲染横幅、不泄漏 null / undefined',
+    `text="${malformed.bannerText}" hidden=${malformed.bannerHidden}`,
+  )
+
+  const unknownType = await renderManifest(batchManifest({ type: 'unknown', baseline: 'x/y' }))
+  assertTrue(
+    unknownType.bannerText === '' && unknownType.bannerHidden === true,
+    'E6b 未知 type 取值不渲染横幅（旧 / 未来取值零残留）',
+    `text="${unknownType.bannerText}" hidden=${unknownType.bannerHidden}`,
+  )
+
+  const allText = dir.bannerText + model.bannerText + mixed.bannerText + malformed.bannerText
+  assertTrue(
+    !/undefined|null|\[object Object\]|NaN/.test(allText),
+    'E7 横幅文本不泄漏 undefined / null / [object Object]',
+    allText,
+  )
+}
+
+function runComparisonBannerStaticGroup() {
+  const src = readFileSync(TEMPLATE_PATH, 'utf8')
+  assertTrue(
+    src.includes('id="comparison-banner"') && src.includes('class="comparison-banner"'),
+    'E8 模板含独立横幅元素 #comparison-banner（#gallery 之外，默认 hidden）',
+    '',
+  )
+  assertTrue(src.includes('function comparisonBannerText'), 'E9 模板含真值守卫 comparisonBannerText(m)', '')
+  assertTrue(!src.includes('m.comparison ||'), 'E10 模板不含 `m.comparison ||`（禁用的非真值守卫写法）', '')
+  assertTrue(!/deepseek|kimi|qwen|gpt-|claude|gemini/i.test(src), 'E11 模板（含横幅注释）不含硬编码厂商模型字面量', '')
+}
+
+// ---------------------------------------------------------------------------
 // 执行
 // ---------------------------------------------------------------------------
 await runComparisonGroup()
 await runOffBaselineGroup()
 runStaticGroup()
+await runModelBadgeDistinctGroup()
+await runModelBadgeBoundaryGroup()
+runModelBadgeStaticGroup()
+await runComparisonBannerGroup()
+runComparisonBannerStaticGroup()
 
 const failed = results.filter((r) => !r.ok).length
 console.log('')
