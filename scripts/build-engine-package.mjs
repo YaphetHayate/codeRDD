@@ -149,8 +149,13 @@ try {
     const abs = join(repoRoot, scope)
     return existsSync(abs) ? walkFiles(abs).map(f => join(scope, f)) : []
   }).concat(['README.md'])
+  const snippet = readFileSync(join(engineDir, 'references', 'engine-location.md'), 'utf8')
+    .split(/\r?\n/).find(line => line.startsWith('$rdd = & {'))
+  if (!snippet) fail('引擎定位规范缺少单行示例')
   for (const f of scanFiles.filter(f => /\.(md|yml)$/.test(f))) {
-    if (readFileSync(join(repoRoot, f), 'utf8').includes(LEGACY_SNIPPET)) {
+    const content = readFileSync(join(repoRoot, f), 'utf8')
+    const rest = content.replaceAll(snippet, '')
+    if (rest.includes(LEGACY_SNIPPET) || rest.includes('Get-ChildItem $t -Recurse') || rest.includes('function Find-RddEngine(')) {
       fail(`旧定位 snippet 残留: ${f}（须替换为 engine-location.md 规范单行 snippet）`)
     }
   }

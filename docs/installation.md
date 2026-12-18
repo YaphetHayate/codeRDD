@@ -6,44 +6,41 @@
 
 | 形态 | 适用人群 | 一句话入口 | 章节 |
 |------|---------|-----------|------|
-| **DSH 一体化安装**(主入口) | 标准 DSH 用户,一条命令装齐三组件 | `install-rdd.ps1` 统一安装器 | [下文](#一体化安装dsh-用户主入口) |
+| **DSH 一体化安装**(主入口) | Windows + DSH Web 用户，安装全部四件 | `install-rdd.ps1` 统一安装器 | [下文](#一体化安装dsh-用户主入口) |
 | **源码安装**(推荐) | 开发者 / 贡献者,改源码即时生效 | `npm run register` → `coderdd init .` | [下文](#方式一源码安装推荐) |
 | **npm 安装**(规划中) | 待发布 | `npm i -g coderdd` | [下文](#方式二npm-安装规划中) |
 | 引擎 CLI 独立安装 | 只要 rdd-engine 命令行(技能已由其他渠道安装) | `rdd-engine.tgz` + `install-rdd-engine.ps1` | [下文](#引擎-cli-独立安装rdd-enginetgz免克隆-coderdd) |
-| 角色体系用户级安装 | 只要 9 个技能 + 9 组 DSH presets | `rdd-skills.tgz` + `install-rdd-skills.ps1` | [下文](#角色体系用户级安装rdd-skillstgz) |
-
-无需克隆本仓库的通道只有后两种组件级安装;普通用户优先走一体化安装。
+| 角色体系用户级安装 | 单独安装 9 个技能 | `rdd-skills.tgz` + `install-rdd-skills.ps1` | [下文](#角色体系用户级安装rdd-skillstgz) |
 
 ## 一体化安装（DSH 用户主入口）
 
-目标用户是**标准 DSH 用户**：一条命令装齐三组件（rdd-engine CLI → rdd-explore 插件 → 角色技能 + presets），并保证三件来自同一个 release。发布渠道为 GitHub Release（三 tarball 固定名 + `install-rdd.ps1` 统一安装器，不用 npm）。
+**推荐使用 ZIP**。从含完整包的 GitHub Release 下载 `coderdd-dsh-windows.zip`，核对同一发布的 `SHA256SUMS`，解压，双击 `install.cmd`。默认安装到当前用户的 `web` profile，结束后保存工作、重启 DSH 并新建 RDD-PLANNER 会话。v1.0.1 不具备这个安装入口。开发者可按本文末尾步骤构建完整包。
 
-**前置**：Windows 10 1803+（自带 `tar.exe`）、PowerShell 5.1+、git（可选，见[运行时依赖](#运行时依赖)）、标准 DSH（`dsh` 与 `pnpm` 在 PATH）。
+**让助手代装**时，提供 [LLM 安装手册](./dsh-install-llm.md) 和完整包。手册内有给用户复制的提示词、下载校验、迁移注意事项及验收步骤。
 
-```powershell
-# 一条命令（latest release：下载统一安装器并执行）
-powershell -ExecutionPolicy Bypass -Command `
-  "Invoke-RestMethod https://raw.githubusercontent.com/YaphetHayate/codeRDD/master/scripts/install-rdd.ps1 -OutFile $env:TEMP\install-rdd.ps1; & $env:TEMP\install-rdd.ps1"
+要求 Windows 10/11、PowerShell 5.1+、tar.exe、Node.js 22.19+、pnpm、与 Web 使用同一数据目录的 dsh 命令。插件声明 DSH ≥ 0.2.3-alpha.2。安装器使用 `DSH_HOME` 或默认的 `~\.dsh`。源码启动的 DSH 可在当前终端将 `$env:CODERDD_DSH_CLI` 设为已构建的 `apps/cli/lib/bin.js` 绝对路径，在同一终端执行下方命令。
 
-# 离线安装：三 tarball 已备好（如 dist/release/ 或手动下载）时
-powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Offline <dir>
-```
-
-安装顺序编排为 **engine → plugin → skills**（硬编码：preset 挂载依赖插件、技能装后自检依赖引擎定位链）；两步下载（先解析 latest → 具体 tag，再从该 tag 目录取三件）消除发布替换瞬间的版本撕裂；装完统一回填 `releaseTag` 到两个账本（`~\.rdd\engine\manifest.json`、`~\.rdd\skills\manifest.json`）。任一组件失败时打印已完成组件与续装指引（组件安装器幂等，重跑即续装），不做自动回滚。
+在解压目录中也可以使用以下命令。指定其他 Web profile 时，每条命令都要传入相同的 `-Profile`。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Status           # 版本对账：三组件 version / releaseTag / 一致性判定
-powershell -ExecutionPolicy Bypass -File install-rdd.ps1                   # 升级到 latest
-powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Release v1.0.0   # 降级 / 钉住旧版
-powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Remove           # 卸载（尽力删 + 残留汇总报告）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-rdd.ps1 -Offline . -Profile web
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-rdd.ps1 -Status -Profile web
 ```
 
-- **插件装完需重启 profile**（重开 `dsh web` / 新会话），bundle 层在启动时组合；skills / presets 热生效无需重启
-- **首次安装会生成预设模型推荐映射**（`install-dsh-plugin.ps1` 组件安装器）：`~/.rdd/preset-models.json` **不存在时**写入一份——PM / CTO / PLANNER / AUDITOR → `deepseek/deepseek-v4-pro`（强），UX / DEV / QA / EVAL / PSE + 探索 worker → `deepseek/deepseek-v4-flash`（快）；**已存在绝不覆盖**（手改过的映射在升级 / 降级 / 重装中原样保留），安装输出会打印路径。该推荐值假定第一方 DeepSeek 路由：若本机部署不服务这些路由，自动拉起会按配置语义**明确报错而非静默跑默认**——按报错提示改文件即可（格式、项目级覆盖、`"default"` 回落、`fallback` 降级与排障见 [DSH 适配 · 预设默认模型](./dsh-integration.md#预设默认模型强快场景)）
-- **升级 / 卸载只动用户级落点**（`~\.rdd\engine`、`$DSH_HOME\skills` 与 `.agent-presets`、profile 依赖行），项目内 `.rdd/` 数据零触碰
-- **项目内旧数据兼容**：`task.json` v1、探索缓存（`.rdd/exploration/` 只读格式）、`goal-trees` 状态文件均向后兼容——用户级安装与其并存，互不改动
-- 组件级细节见各组件文档与 [dsh/dsh-rdd-explore/README.md](../dsh/dsh-rdd-explore/README.md)、[DSH 适配](./dsh-integration.md)
-- **可选：goal-tree 状态条插件**——仓库内还有第二个 DSH 插件 [dsh/rdd-goal-tree](../dsh/rdd-goal-tree/)（`@coderrdd/dsh-rdd-goal-tree`），把 goal-tree 运行状态渲染为 dsh 输入框上方的只读状态条，同时承载引擎交接的 `/rdd-api` 载体（`start-role` 的会话创建 / 徽章 / 投递；**预设默认模型的钉住只在该载体生效**，未安装时拉起输出会带"回显缺失"告警）。**独立构建与分发，不在一体化 release 三组件内**：`node scripts/build-dsh-goal-tree.mjs` 产出 `dist/plugin/dsh-rdd-goal-tree.tgz`，`dsh plugin --profile web add dsh-rdd-goal-tree.tgz` 安装，功能详见 [DSH 适配](./dsh-integration.md)
+已有本仓新版 CLI 时，下面的命令调用同一个安装器。在线模式要求目标 Release 提供四个固定名 tgz、带预设补丁的 rdd-skills 1.1.0+ 和 SHA256SUMS。默认先将 latest 解析为具体标签，也可以用 `--release vX.Y.Z` 固定版本。
+
+```powershell
+coderdd dsh install --offline . --profile web
+coderdd dsh status --profile web
+# 完整发布上线后可以使用在线模式
+coderdd dsh install --profile web
+```
+
+- **安装范围**包括用户引擎、9 个技能、Explore、Goal Tree 和 8 个默认角色预设。三个 bundle 由 DSH 统一登记，预设随 profile 生效。项目级 `coderdd init .` 独立使用，项目内同名技能优先。
+- **升级**时用新版包重跑。安装器会替换同名技能，保留已有模型映射，不自动写入特定提供商。预先备份手改文件。若遇到 home 或 profile 补丁中已有 `preset-rdd-*` 插入行，先备份、对照并迁移重复行，保留其他设置。不要覆盖整份用户补丁。
+- **排障**时先看第一个错误。校验失败或旧包缺少 bundle 时会在注册前停止。部分安装后可以重跑。保留 `~\.rdd\skills\packages` 下的包供 pnpm 使用。`-Offline` 仅表示从本地读取 codeRDD 发行文件，pnpm 的其他依赖可能需要联网。
+- **卸载**时在解压目录执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-rdd.ps1 -Remove -Profile web`。同一 DSH_HOME 的其他 profile 仍引用组件时保留共享文件。安装包缓存、模型配置和项目数据保留。
+- **检查边界**见 [DSH 适配](./dsh-integration.md)。`-Status` 会核对账本、落盘文件、profile 登记和实际组合配置。模型路由与跨会话投递需要启动宿主另测。
 
 ## 方式一：源码安装（推荐）
 
@@ -67,9 +64,8 @@ coderdd init . --roles pm,cto,dev --yes       # 只装部分角色（engine 必�
 
 register 的行为与约定：
 
-- **改源码即时生效**：全局命令始终执行本仓 `dist/`，`npm run build` 后所有目标项目即用新版
-- **更新后一键本地构建**：`git pull` 后跑 `npm run build:local`——依赖刷新 + coderdd CLI（tsc）+ 三组件发布产物（engine/插件/skills tarball，内含 preset 再生成）+ 跟踪态 preset 产物漂移检查一次完成（`--commit` 自动提交漂移产物，防「改卡忘重建」；`--with-goal-tree` 附带 goal-tree 插件 tarball）
-- **升级**：源仓 `git pull && npm run build:local` → 目标项目里 `coderdd update .`（多项目批量：源仓跑 `scripts\update-projects.ps1`，自动发现同级受管项目一键全更）
+- 在目标项目根运行 `coderdd update`。源码链接版先编译 CLI，再按需构建和安装已有组件。编译失败时停止更新。预览和帮助使用上次编译的 CLI。
+- 只有制作完整发行包时才需要 `node scripts/build-release.mjs`。多项目批量更新可在源仓运行 `scripts\update-projects.ps1`。
 - **移除全局命令**：仓根 `npm run unregister`
 - **源仓移动/重命名后链接失效**：回仓根重新 `npm run register`
 - 与 `npm i -g coderdd` 占用同一命令槽位，后装者覆盖；历史命令名 `coderrdd` 保留为 bin 别名（等价 `coderdd`）
@@ -126,11 +122,20 @@ Windows 下链接为 junction（无需管理员权限），macOS/Linux 为相对
 ## 更新与卸载
 
 ```bash
-coderdd update .     # 按清单（.rdd/install.json）非交互更新受管理文件
+coderdd update .                # 按组件更新，项目级优先，用户级兜底
+coderdd update --dry-run        # 预览目录、角色和插件，不构建、不写入
+coderdd update --project-only   # 仅按项目清单更新
+coderdd update --profile web --offline D:\release  # 用户组件使用指定发行包
 coderdd uninstall .  # 删链接/薄文件/角色目录，还原合并配置；保留 .rdd 运行时数据
 ```
 
-多项目一键批量更新（在源仓执行；显式列表或自动发现同级受管项目，永远走本仓 `dist/` 构建——不吃陈旧的全局链接）：
+在目标项目根运行。项目有 `.rdd/install.json` 时，沿用已选客户端和角色，直接复制当前 CLI 所在仓库的引擎与技能，包含尚未提交的改动。项目级引擎和同名角色优先，用户目录中对应副本保留。仅当项目内找不到可用引擎时，才尝试 `RDD_ENGINE_HOME` 指定的用户目录。该目录无效时继续尝试 `~/.rdd/engine/current`。项目清单损坏时先修复清单。
+
+Windows 下还会根据用户安装账本刷新项目未覆盖的技能。无项目清单时只更新已有用户组件，包括账本登记的用户引擎。DSH 插件和内嵌角色正文的预设由 profile 加载，项目已安装同名角色时仍会更新这些共享组件。默认检查 `$env:DSH_HOME`（未设置时为 `~/.dsh`）和 `web`，只更新已登记的插件与预设。旧版生成的标准八角色 home 补丁会先备份再刷新。手写补丁需自行维护。更新影响共用这些组件的其他项目，重启 DSH 并开新会话加载。
+
+若未设置 `DSH_HOME` 且 `~/.dsh` 不存在，更新会沿用技能账本登记的现有目录。构建插件需要已编译的 DSH 源码，优先使用 `DSH_CHECKOUT` 或 `RDD_DSH_CHECKOUT`，也会从 codeRDD 源仓依次查找 `../dsh/deepseek-harness` 和 `../dsh/deepseek-harness-master`。可用 `CODERDD_DSH_CLI` 指定 DSH CLI。使用不含构建脚本的 CLI 时，用 `--offline` 指定已解压的发行目录。用户级更新失败会返回非零，已完成的项目更新保留，修复后可重跑。首次安装仍用 `init` 或 `dsh install`。
+
+多项目一键批量更新只处理项目清单，避免反复更新共享组件（在源仓执行；显式列表或自动发现同级受管项目，永远走本仓 `dist/` 构建——不吃陈旧的全局链接）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\update-projects.ps1              # 自动发现：源仓父目录下 3 层内带 .rdd\install.json 的项目
@@ -174,39 +179,38 @@ powershell -ExecutionPolicy Bypass -File install-rdd-engine.ps1 -Tarball .\rdd-e
 & "$HOME\.rdd\engine\current\scripts\rdd-flow.cmd" -Command version
 ```
 
-安装后，技能 / 文档中的 `$rdd` 三级定位链 snippet 在任意项目自动命中引擎（`RDD_ENGINE_HOME` 覆盖 → 项目内 `rdd-engine` → `~\.rdd\engine\current`），无需手工配置路径；链序 / 判据 / 失败语义的协议单源见 [`rdd-engine/references/engine-location.md`](../rdd-engine/references/engine-location.md)（随 tarball 与脚本同版本分发）。
+安装后，技能 / 文档中的 `$rdd` 三级定位链 snippet 在任意项目自动命中引擎（项目内 `rdd-engine` → `RDD_ENGINE_HOME` → `~\.rdd\engine\current`），无需手工配置路径；链序 / 判据 / 失败语义的协议单源见 [`rdd-engine/references/engine-location.md`](../rdd-engine/references/engine-location.md)（随 tarball 与脚本同版本分发）。
 
 - **升级**：对新版本 tarball 重跑安装器（`current` junction 原子翻转，多版本目录共存）
 - **回滚**：对旧版本 tarball 重跑安装器
 - **卸载**：删除 `~\.rdd\engine\`（含 `current` junction 与 `manifest.json` 账本）
 - **PATH shim**：`-AddToPath` 开关 opt-in 把 `current\scripts` 加入用户 PATH，仅为人类终端便利——PATH 变更不影响运行中的会话，技能定位始终走文件系统定位链（确定性）
-- **junction 失败的降级**（OneDrive 重定向等特殊 profile）：安装器会打印 `setx RDD_ENGINE_HOME "<版本目录>"` 指引，定位链候选① 即命中
+- **junction 失败的降级**（OneDrive 重定向等特殊 profile）：安装器会打印 `setx RDD_ENGINE_HOME "<版本目录>"` 指引，新会话在项目引擎缺失时会尝试该目录
 - **适用边界**：`start-role` 的 Plus 后端仅定制环境生效（标准 DSH 环境自动降级 CLI 后端，交接主载体是 handoff/start 输出）；`sync-ux-subagents` 为 opencode 流专用（标准 DSH 惰性）
 - **构建（维护者）**：仓根 `node scripts/build-engine-package.mjs` 产出 `dist/engine/rdd-engine.tgz`（固定名）+ `dist/engine/rdd-engine-<版本>.tgz`（带版本名归档）双产物；`--check` 为 CI 校验模式（含旧定位 snippet 残留零容忍检查）
 
 ## 角色体系用户级安装（rdd-skills.tgz）
 
-把 9 个 RDD 技能（8 角色 + `rdd-engine` 能力卡）+ 9 组 DSH presets（8 角色 + `rdd-planner` 引导 preset）装到**用户级**，装一次后该用户的所有 DSH 项目可用，无需克隆 codeRDD。与一体化安装的关系：本节是组件级高级通道（只装技能体系）；普通用户走**一体化安装**主入口，不要重复执行本节。曾装过旧版（`rdd-manager` preset）的环境可手动删除 `$DSH_HOME\.agent-presets\rdd-manager\` 残留——新链路预检只认 `rdd-planner`。
-
-```powershell
-Invoke-WebRequest https://github.com/YaphetHayate/codeRDD/releases/latest/download/rdd-skills.tgz -OutFile .\rdd-skills.tgz
-powershell -ExecutionPolicy Bypass -File scripts\install-rdd-skills.ps1 -Tarball .\rdd-skills.tgz
-```
-
-- **落点与生效**：skills → `$DSH_HOME\skills\rdd-*`（DSH user-dsh 发现层，watcher 热失效）；presets → `$DSH_HOME\.agent-presets\rdd-*`（user 信任层，发现每次调用重读）——**安装后无需重启 DSH**
-- **项目级优先**：项目 `.agents\skills\` 下的同名技能自动覆盖用户级同名技能（DSH 分层发现机制原生提供，零配置）；`coderdd init` 装出的项目布局与用户级安装并存不冲突
-- **装后自检**：① 引擎三级定位链探测（miss 时 WARN 并输出安装指引，不阻断）；② rdd-explore 插件缺失 WARN（rdd-* presets 的探索委派依赖该插件，未装则挂载 broken）——推荐先装引擎与插件（或直接走一体化安装）
-- **升级 / 降级**：对新（旧）版本 tarball 重跑安装器；分发前清落点 `rdd-*` 再拷，升级不留旧文件残留
-- **卸载**：`install-rdd-skills.ps1 -Remove`——删两落点 `rdd-*` 与 `~\.rdd\skills\manifest.json` 版本账本；项目内 `.rdd/` 数据零触碰
-- **包内结构**：`skills/`（9 技能；`rdd-engine` 仅 SKILL.md——协议文档经引擎三级定位链解析到引擎侧，与脚本同版本，不随包重复）+ `presets/`（9 组生成物，含 `rdd-planner`——规划者（PLANNER）为引擎编排形态非角色卡，preset 为自举指针），子树边界 = 安装器分发边界；v1 coderrdd 项目布局（`.rdd/skills/rdd-engine`）经定位链候选② 命中，与用户级安装互不影响
-- **构建（维护者）**：仓根 `node scripts/build-skills-package.mjs` 产出 `dist/skills/rdd-skills.tgz` 双产物（先自动再生成 presets 保证新鲜；junction 技能源 fail-loud；`--check` 为 CI 模式）
+独立脚本 `scripts/install-rdd-skills.ps1 -Tarball .\rdd-skills.tgz` 会把 9 个技能放到 `$DSH_HOME\skills` 并保留旧版 `.agent-presets` 文件布局。DSH 0.2 起，预设需通过补丁层注册，单独运行此脚本无法激活预设。完整安装器会将同一个技能包作为 `@coderrdd/rdd-skills` bundle 注册，并跳过旧目录。包内的 `rdd-engine` 技能仅提供 SKILL.md，脚本和协议文档由独立引擎包提供。
 
 ## 一体化发布（维护者）
 
+在 Windows 下准备已安装依赖并构建好类型声明的兼容 DSH 源码。两个历史构建脚本读取不同的变量，指向同一份源码。普通使用者不需要 DSH 源码。
+
 ```powershell
-node scripts\build-release.mjs            # 串联三组件构建 → dist/release/（6 tarball + SHA256SUMS + release-notes 模板）
-node scripts\build-release.mjs --check    # CI：委托三组件 --check + SHA256SUMS 一致性复核
-gh release create vX.Y.Z dist/release/*.tgz dist/release/SHA256SUMS dist/release/release-notes.md --notes-file dist/release/release-notes.md
+$env:DSH_CHECKOUT = (Resolve-Path ..\dsh\deepseek-harness).Path
+$env:RDD_DSH_CHECKOUT = $env:DSH_CHECKOUT
+npm run build
+node scripts\build-release.mjs
+node scripts\build-release.mjs --check
+# 使用全新测试目录执行 ZIP、CLI、配置冲突、校验失败和卸载测试
+./scripts/test-dsh-install.ps1
 ```
 
-release tag 统一 `vX.Y.Z`（仓库主版本，起步 v1.0.0，`--tag` 覆盖）；三 tarball 内部版本各自独立线（notes 模板携带组件版本对照表）。发布动作手动执行（CI 自动化留作演进）。
+默认标签来自根 package.json，另可指定 `--tag vX.Y.Z`。用隔离 profile 验证 ZIP 后，将 `dist/release` 下的 8 个 tgz（四个固定名与四个带版本名）、`coderdd-dsh-windows.zip` 和 `SHA256SUMS` 一起上传到同一个 GitHub Release，正文使用 `release-notes.md`。根 npm 包只带安装脚本，在线安装仍依赖 GitHub 资产。发布前请检查本地未提交文件是否应该进入发布包。
+
+### DSH 市场的分发边界
+
+[官方索引格式](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/plugin-market.md) 的来源是 npm 或固定 Git 提交，可指定子目录。GitHub Release 的 tgz URL 可用于手工安装插件，不能直接用作该索引的 source。根包 `coderdd` 是 CLI，两个插件目录依赖本地 DSH 类型声明，Git 中未跟踪 `lib/`。将仓库根地址填进市场无法得到完整运行环境。
+
+建议先分发 ZIP。若要接入市场，发布预编译的 Web bundle，组合两个插件和八个预设，并保留客户端入口。引擎和角色引用目前仍依赖用户目录，下一步可以把它们打进包并调整路径解析，或提供用户明确触发的初始化命令。用干净 profile 验证升级、卸载、模型路由和交接，再按实际发布的 npm 版本或 Git 提交生成索引。当前这一版没有发布市场条目。

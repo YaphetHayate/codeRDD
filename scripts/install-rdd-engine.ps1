@@ -8,8 +8,8 @@
     records the manifest.json version ledger, and self-checks via `rdd-flow.cmd -Command version`.
 
     Location chain (protocol single source: rdd-engine/references/engine-location.md):
-      1. %RDD_ENGINE_HOME%           explicit override (may point at a concrete version dir)
-      2. project-local rdd-engine    git toplevel recursive depth-3 lookup (codeRDD / v1 coderrdd layouts)
+      1. project-local rdd-engine    known paths, then a bounded search for legacy layouts
+      2. %RDD_ENGINE_HOME%           custom user fallback (may point at a concrete version dir)
       3. ~\.rdd\engine\current       user-level default installed by this script
 
     User side has ZERO node/npm dependency: extraction is done by tar.exe (Win10 1803+).
@@ -134,7 +134,7 @@ try {
 catch {
     # Degraded profiles (OneDrive redirection / roaming): keep the install usable via env override.
     Write-Warning "Junction flip failed: $($_.Exception.Message)"
-    Write-Host "[FALLBACK] Point RDD_ENGINE_HOME at the concrete version dir instead (location chain candidate #1):" -ForegroundColor Yellow
+    Write-Host "[FALLBACK] Set RDD_ENGINE_HOME to the version directory for projects without a local engine:" -ForegroundColor Yellow
     Write-Host "           setx RDD_ENGINE_HOME `"$target`"" -ForegroundColor Yellow
     Write-Host "           then open a NEW terminal so the variable takes effect." -ForegroundColor Yellow
 }
@@ -198,7 +198,7 @@ Write-Host "rdd-engine v$version installed." -ForegroundColor Green
 Write-Host "  engine home : $EngineHome"
 Write-Host "  current     : $current"
 Write-Host "  verify      : & `"$current\scripts\rdd-flow.cmd`" -Command version"
-Write-Host "  locate chain: RDD_ENGINE_HOME -> project-local rdd-engine -> ~\.rdd\engine\current"
+Write-Host "  locate chain: project-local rdd-engine -> RDD_ENGINE_HOME -> ~\.rdd\engine\current"
 Write-Host "  protocol    : references\engine-location.md (shipped inside the tarball)"
 Write-Host "  upgrade     : re-run this installer with a newer tarball (junction flip is atomic)"
 Write-Host "  rollback    : re-run this installer with an older tarball"

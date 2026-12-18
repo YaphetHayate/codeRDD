@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Batch-update every coderdd-managed target project from this source repo.
 
@@ -7,7 +7,7 @@
     build reaches all targets in one shot:
 
       source repo:  git pull && npm run build:local
-      this script:  updates ALL target projects (what `coderdd update .`
+      this script:  updates ALL target projects (what `coderdd update . --project-only`
                     does per project, without the per-project legwork)
 
     Target resolution:
@@ -16,7 +16,7 @@
         directory) of subdirectories carrying .rdd\install.json;
       - the codeRDD source repo itself is always excluded.
 
-    The CLI is invoked as `node <repo>\bin\coderdd.js update <target>` on
+    The CLI is invoked as `node <repo>\bin\coderdd.js update <target> --project-only` on
     purpose: it always runs THIS repo's dist/ build, so a stale global
     `coderdd` link (repo moved / re-registered elsewhere) can never leak an
     old version into the update. Requires `npm run build:local` to have run
@@ -117,7 +117,7 @@ foreach ($target in $targets) {
     }
     if ($ListOnly) { Write-Host "[LIST] $resolved"; continue }
     Write-Host "=== update: $resolved"
-    & node $cli update $resolved
+    & node $cli update $resolved --project-only
     if ($LASTEXITCODE -eq 0) { $ok++ } else { $failed += $resolved }
 }
 

@@ -59,7 +59,7 @@ const SKILL_ROLES = ['rdd-pm', 'rdd-cto', 'rdd-ux', 'rdd-dev', 'rdd-qa', 'rdd-ev
 /** 8 组 preset 生成物（7 流程角色 + rdd-planner 引导 preset；engine 职能由 rdd-explore 插件 + CLI 承接，无 preset）。rdd-auditor 退出默认产品面（auditor-subagent-review 设计 #8：评审内生于规划者会话），强形态独立会话 preset 按需经 build-dsh-presets.mjs --with-auditor 重建（不入包）。 */
 const PRESET_ROLES = ['rdd-pm', 'rdd-cto', 'rdd-ux', 'rdd-dev', 'rdd-qa', 'rdd-eval', 'rdd-pse', 'rdd-planner']
 
-const SKILLS_VERSION = '1.0.0'
+const SKILLS_VERSION = '1.1.0'
 const PKG_NAME = '@coderrdd/rdd-skills'
 
 /**
@@ -232,7 +232,9 @@ mkdirSync(join(stagingRoot, 'presets'), { recursive: true })
 writeFileSync(join(stagingRoot, 'package.json'), JSON.stringify({
   name: PKG_NAME,
   version: SKILLS_VERSION,
-  description: 'RDD role skills (8) + dsh agent presets (8, incl. the rdd-planner bootstrap preset) as one user-level distribution: install once via install-rdd-skills.ps1 into $DSH_HOME/skills and $DSH_HOME/.agent-presets, available to every project',
+  description: 'codeRDD skills and eight DSH presets. Requires the codeRDD engine and exploration bundle.',
+  engines: { node: '>=22.19', dsh: '>=0.2.3-alpha.2' },
+  dsh: { bundle: { patch: './presets/cordis.patch.yml' } },
   files: ['skills/', 'presets/'],
   repository: { type: 'git', url: 'git+https://github.com/YaphetHayate/codeRDD.git' },
   license: 'MIT',
@@ -256,6 +258,9 @@ for (const role of SKILL_ROLES) {
 }
 if (!existsSync(PRESET_PATCH)) fail('preset 单源缺失: dsh/presets/dsh-agent-presets.patch.yml（先 node scripts/build-dsh-presets.mjs 生成）')
 const presetEntries = parsePresetPatch(readFileSync(PRESET_PATCH, 'utf8'))
+// DSH 0.2 loads this layer from the selected profile. Keep the old directories
+// below for standalone consumers, without rewriting the user's home patch.
+copyFileSync(PRESET_PATCH, join(stagingRoot, 'presets', 'cordis.patch.yml'))
 for (const role of PRESET_ROLES) {
   const entry = presetEntries.get(role)
   if (entry === undefined) fail(`dsh/presets/dsh-agent-presets.patch.yml 缺少 preset-${role} 行——preset 生成物的角色集与本次打包不一致`)
@@ -295,7 +300,7 @@ for (const role of PRESET_ROLES) {
 // staging 结构完整性（两种模式共用）
 {
   const skillsDirs = readdirSync(join(stagingRoot, 'skills'))
-  const presetDirs = readdirSync(join(stagingRoot, 'presets'))
+  const presetDirs = readdirSync(join(stagingRoot, 'presets'), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)
   if (skillsDirs.length !== 9 || !SKILL_ROLES.every(r => skillsDirs.includes(r))) fail(`staging skills/ 子树不完整: ${skillsDirs.join(', ')}`)
   if (presetDirs.length !== 8 || !PRESET_ROLES.every(r => presetDirs.includes(r))) fail(`staging presets/ 子树不完整: ${presetDirs.join(', ')}`)
   const engineSubtree = readdirSync(join(stagingRoot, 'skills', 'rdd-engine'))

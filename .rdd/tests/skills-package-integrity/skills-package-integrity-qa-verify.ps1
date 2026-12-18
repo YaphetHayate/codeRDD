@@ -8,7 +8,7 @@
     TC-010  --check 不落盘（border）       —— CI 模式零副产物、不重写已产出 tarball
     TC-001  全量构建退 0（AC1 pos）        —— node scripts/build-skills-package.mjs
     TC-002  staging 含四个漏包文件（AC1 pos）—— CTO 两模板 + UX 配置/资产
-    TC-003  源 → staging 全量一致（AC2 pos）—— 8 流程角色 68 件逐字节 + engine 仅 SKILL.md
+    TC-003  源 → staging 全量一致（AC2 pos）—— 8 流程角色 70 件逐字节 + engine 仅 SKILL.md
     TC-004  tarball 成员覆盖（AC4 pos）    —— 四个目标文件在 tarball 内
     TC-005  S5 防回归闸（AC3 neg）         —— 拷贝规则被收窄 → 退 1 并点名缺失文件
     TC-006  S4 成员校验闸（AC4 neg）       —— tarball 漏成员 → 退 1 并点名
@@ -204,7 +204,7 @@ foreach ($role in $script:ProcessRoles) {
     }
     foreach ($rel in $stagingFiles) { if ($repoFiles -notcontains $rel) { $extraInStaging += ($role + '/' + $rel) } }
 }
-Assert-True ($totalSource -eq 68) 'TC-003.a 8 流程角色源文件 68 件（基线口径）' ('total=' + $totalSource)
+Assert-True ($totalSource -eq 70) 'TC-003.a 8 流程角色源文件 70 件（基线口径）' ('total=' + $totalSource)
 Assert-True ($missingInStaging.Count -eq 0) 'TC-003.b 源有 → staging 有（零缺失）' ($missingInStaging -join ', ')
 Assert-True ($differingStaging.Count -eq 0) 'TC-003.c 源与 staging 逐字节一致' ($differingStaging -join ', ')
 Assert-True ($extraInStaging.Count -eq 0) 'TC-003.d staging 无源外多余文件（排除集之外）' ($extraInStaging -join ', ')

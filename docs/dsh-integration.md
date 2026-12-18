@@ -6,22 +6,24 @@
 
 | 组件 | 形态 | 提供的能力 |
 |------|------|-----------|
-| [dsh-rdd-explore](../dsh/dsh-rdd-explore/) 插件 | DSH 插件（一体化三组件之一） | 模型工具 `rdd_explore`（缓存优先探索）+ `rdd_models`（活模型目录）；探索缓存的 TS 字面镜像 |
-| [dsh-rdd-goal-tree](../dsh/rdd-goal-tree/) 插件 | DSH 插件（独立分发，可选） | goal-tree 只读状态条 + 规划者回调自动唤醒 + 引擎交接的 `/rdd-api` 载体（会话创建 / 徽章 / 重命名 / 投递；`session.create` 的**预设默认模型**钉住在此落地） |
-| rdd presets ×9 | `$DSH_HOME\.agent-presets\rdd-*` 或一体化安装落点 | 按角色绑定的会话 preset（8 角色 + `rdd-planner` 引导） |
+| [dsh-rdd-explore](../dsh/dsh-rdd-explore/) 插件 | DSH 插件（完整安装默认包含） | 模型工具 `rdd_explore`（缓存优先探索）+ `rdd_models`（活模型目录）；探索缓存的 TS 字面镜像 |
+| [dsh-rdd-goal-tree](../dsh/rdd-goal-tree/) 插件 | DSH 插件（完整安装默认包含） | goal-tree 只读状态条 + 规划者回调自动唤醒 + 引擎交接的 `/rdd-api` 载体（会话创建 / 徽章 / 重命名 / 投递；`session.create` 的**预设默认模型**钉住在此落地） |
+| rdd presets ×8 | `@coderrdd/rdd-skills` profile bundle | 7 个角色与 `rdd-planner`，独立 auditor 预设按需生成 |
 
 ## rdd-explore 插件
 
-一体化安装的第二组件（engine → **plugin** → skills 顺序居中——preset 挂载依赖插件）。功能语义见[探索缓存](./exploration-cache.md)，DSH 侧形态：
+全套安装时，DSH 在同一个 profile 中加载探索插件和依赖它的角色预设。探索语义见[探索缓存](./exploration-cache.md)。
 
 - **模型工具 `rdd_explore`**：两分支工具（命中读摘要 / 未命中派 worker），worker 为最小权限纯研究者（toolFilter 只放行 read / read_image / glob / grep 四读工具），结构化输出六字段由插件代写代注册
 - **模型工具 `rdd_models`**：枚举 `ctx.llm` 注册路由的可服务模型，条目 `{provider,id}` 与派遣覆盖一一对应——规划者派发前用它选模型，避免硬编码模型名落错路由
 - **探索 worker 的模型**：每次未命中派遣前按[预设默认模型](#预设默认模型强快场景)的 `rdd-explore-worker` 条目解析（主 → 显式降级），命中则 `startActivation({ agentOptions })` 让 worker 首轮即落在配置模型上；均不可用则工具返回可操作错误且不派遣
 - **周期维护**：维护定时器（默认 60 分钟）做双区新鲜度清理 + 热区 sweep（仅插件有定时器；引擎 PS CLI 调用驱动）
 - **engineRoot 六级候选链**：config → `.rdd/skills/rdd-engine` → `.agents/skills/rdd-engine` → `rdd-engine` → 包内 vendored `assets/rdd-engine`（任意项目开箱即用）→ `~/.rdd/engine/current`
-- **插件装完需重启 profile**（bundle 层启动时组合）；skills / presets 则热生效
+- **插件装完需重启 profile**（bundle 层启动时组合），其中包括预设补丁
 
 ## rdd-goal-tree 状态条插件
+
+宿主插件也会为桥接任务采集[文件变更记录](../rdd-engine/references/task-changes.md)。采集在文件工具执行期间进行，使用当前会话绑定的认领信息。状态条 HTTP 查询仍为只读。需要关闭采集时将插件配置 captureTaskChanges 设为 false。
 
 goal-tree 的 DSH 呈现层，**独立构建与分发**（`node scripts/build-dsh-goal-tree.mjs` → `dsh plugin --profile web add dsh-rdd-goal-tree.tgz`），功能语义见 [goal-tree](./goal-tree.md)。双半边结构：
 
@@ -31,12 +33,12 @@ goal-tree 的 DSH 呈现层，**独立构建与分发**（`node scripts/build-ds
 
 ## presets 体系
 
-`scripts/build-dsh-presets.mjs` 从各角色 `SKILL.md` 生成 `dsh/presets/rdd-{pm,cto,ux,dev,qa,eval,pse,planner}/`（各含 `preset.yml` + `agent.cordis.yml`，跟踪态生成物，`build:local` 做漂移检查）。生成规则核心：
+`scripts/build-dsh-presets.mjs` 从角色技能与规划者引导生成 `dsh/presets/dsh-agent-presets.patch.yml`。构建时将它原样放入 `rdd-skills.tgz` 的 `presets/cordis.patch.yml`。完整安装通过 DSH 的 `dsh.bundle.patch` 加载该文件，保留用户的 home 和 profile 补丁。旧的 `.agent-presets` 目录只为兼容保留。
 
 - **移除裸 tool-subagent 工具行、替换为 rdd-explore 工具行**——装配层保证不存在绕过探索缓存的派遣路径
 - **persona 内联 SKILL.md 正文**（含 dsh 环境适配节：路径基准 / rdd_explore 探索 / write 白名单 / start-role 交接）
 - **forbiddenSkills 硬拒 rdd-\* 经 skill 工具加载**——角色卡只经 preset 装配，防双重人格
-- `rdd-planner` 是第 9 组引导 preset：规划者（PLANNER）为引擎编排形态非角色卡，preset 仅作自举指针；`rdd-auditor` 默认退出产品面（评审内生于规划者会话，`--with-auditor` 按需重建）
+- `rdd-planner` 是第 8 组引导 preset：规划者（PLANNER）为引擎编排形态非角色卡，preset 仅作自举指针；`rdd-auditor` 默认退出产品面（评审内生于规划者会话，`--with-auditor` 按需重建）
 
 **分层发现**：项目 `.agents\skills\` 同名技能自动覆盖用户级（DSH 原生机制，零配置）——`coderdd init` 项目布局与用户级安装并存不冲突。
 
@@ -52,7 +54,7 @@ codeRDD 自动拉起的角色会话（`start-role` / delivery-bridge / goal-tree
 
 | 层级 | 路径 | 说明 |
 |------|------|------|
-| 用户级 | `~/.rdd/preset-models.json` | 首次安装插件时自动写入推荐映射；已存在绝不覆盖 |
+| 用户级 | `~/.rdd/preset-models.json` | 完整安装沿用部署默认值，保留已有文件。单独使用旧的 `install-dsh-plugin.ps1` 时会在首次安装写入推荐值 |
 | 项目级 | `<仓库根>/.rdd/preset-models.json` | 仓库根取会话 workspace 的目录；默认随仓库走（团队共享），想私有化自行 `.gitignore` |
 
 文件或条目**缺失** → 跟随部署默认（与未安装本功能时逐字节一致）。**每次创建/派遣现读文件**，改完即生效，无需重启 DSH。
@@ -134,6 +136,6 @@ goal-tree 场景的扩展参数：`-GoalTreeRun` / `-GoalTreeNode`（桥接回�
 
 ## 相关安装形态
 
-- **一体化安装**（主入口，三组件同 release）：见[安装指南 · 一体化安装](./installation.md#一体化安装dsh-用户主入口)
-- **角色体系用户级安装**（只要技能 + presets）：见[安装指南 · 角色体系用户级安装](./installation.md#角色体系用户级安装rdd-skillstgz)
-- **goal-tree 状态条插件**（可选独立分发）：见[安装指南 · 一体化安装](./installation.md#一体化安装dsh-用户主入口)末尾
+- **一体化安装**（主入口，四件同 release）：见[安装指南 · 一体化安装](./installation.md#一体化安装dsh-用户主入口)
+- **角色体系用户级安装**（单独部署技能文件）：见[安装指南 · 角色体系用户级安装](./installation.md#角色体系用户级安装rdd-skillstgz)
+- **goal-tree 状态条插件**（完整安装自带，也可独立分发）：见[安装指南 · 一体化安装](./installation.md#一体化安装dsh-用户主入口)末尾

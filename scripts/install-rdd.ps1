@@ -1,330 +1,317 @@
-<#
+﻿<#
 .SYNOPSIS
-    Unified RDD installer: engine + explore plugin + role skills from ONE release.
-
-.DESCRIPTION
-    Orchestrates the three component installers so a user installs everything
-    from a single GitHub release with version-consistent components. The
-    orchestration layer only downloads, orders, backfills, and reports - zero
-    component-install logic is duplicated (each component installer stays
-    independently runnable).
-
-    Install order is HARDCODED: engine -> plugin -> skills
-      (presets delegate to the plugin; the skills self-check uses the engine
-       location chain - see the role-skills design constraints).
-
-    Version consistency: the two-step download resolves 'latest' to a concrete
-    tag FIRST, then fetches all three fixed-name assets from that tag's
-    directory - no torn mix across a release replacement. After installing,
-    the orchestrator backfills releaseTag into both manifests
-    (~\.rdd\engine\manifest.json, ~\.rdd\skills\manifest.json) itself.
-
-    Failure semantics: component installers are idempotent (re-run = safe
-    resume). On failure this script prints the completed components and how to
-    resume; no automatic rollback (component-level junction flips are atomic
-    and clean-overwrite installs make rollback complexity not worth it).
-
-    Component installers are located beside this script (repo scripts/ or the
-    release attachment bundle), else downloaded from the tag's raw source.
-
-.PARAMETER Release
-    Release tag. Default 'latest' (resolved to a concrete tag before any
-    download). Pinning an older tag = downgrade.
-
-.PARAMETER Offline
-    Directory that already contains the three tarballs (+ component installers).
-    Skips all network access.
-
-.PARAMETER Remove
-    Uninstall everything: ~\.rdd\engine, skills installer -Remove, and
-    'dsh plugin remove' per profile that carries the plugin. Best effort:
-    component failures do not block the rest; a residual summary is printed.
-
-.PARAMETER Status
-    Version reconciliation: reads both manifests (releaseTag) plus the plugin
-    dependency in profiles, prints the three components and a consistency verdict.
-
-.PARAMETER Profile
-    dsh profile for the plugin component. Default 'web'.
-
-.PARAMETER EngineHome / DshHome / LedgerHome
-    Passthrough overrides for testing / release orchestration (default
-    ~\.rdd\engine, $env:DSH_HOME or ~\.dsh, ~\.rdd\skills).
-
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File install-rdd.ps1
-
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Release v1.0.0
-
-.NOTES
-    Exit codes: 0 = success; 1 = actionable failure.
+    Install the codeRDD engine, two DSH plugins, role presets and user skills.
+    Use -Offline <dir> with four release tarballs and SHA256SUMS, or -Release
+    <tag> (default latest). -Status checks the selected profile without
+    printing its configuration. -Remove targets this profile, retaining shared
+    assets if another profile needs them. Re-run after a partial failure.
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Online')]
 param(
+    [Parameter(ParameterSetName='Online')]
+    [ValidatePattern('^(latest|v\d+\.\d+\.\d+(-[\w.-]+)?)$')]
     [string]$Release = 'latest',
-    [string]$Offline,
-    [switch]$Remove,
-    [switch]$Status,
-    [string]$Profile = 'web',
-    [string]$EngineHome,
-    [string]$DshHome,
-    [string]$LedgerHome
+    [Parameter(Mandatory,ParameterSetName='Local')][string]$Offline,
+    [Parameter(ParameterSetName='Local')][string]$UpdateParts,
+    [Parameter(ParameterSetName='Local')][string]$SkillNames,
+    [Parameter(Mandatory,ParameterSetName='Remove')][switch]$Remove,
+    [Parameter(Mandatory,ParameterSetName='Status')][switch]$Status,
+    [ValidatePattern('^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')][string]$Profile = 'web',
+    [string]$EngineHome = (Join-Path $HOME '.rdd\engine'),
+    [string]$DshHome = $(if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' }),
+    [string]$LedgerHome = (Join-Path $HOME '.rdd\skills')
 )
-
 $ErrorActionPreference = 'Stop'
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-
+# npm and cmd shims can pass PowerShell 7 modules into a Windows PowerShell
+# process. Prefer the current host's own Get-FileHash and JSON commands.
+$env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Repo = 'YaphetHayate/codeRDD'
-$PluginPackage = '@coderrdd/dsh-rdd-explore'
-
-function Fail {
-    param([string]$Message, [int]$Code = 1)
-    Write-Host "[ERROR] $Message" -ForegroundColor Red
-    exit $Code
-}
-
-function Info {
-    param([string]$Message)
-    Write-Host $Message
-}
-
-if (-not $EngineHome) { $EngineHome = Join-Path $HOME '.rdd\engine' }
-if (-not $DshHome) { $DshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $HOME '.dsh' } }
-if (-not $LedgerHome) { $LedgerHome = Join-Path $HOME '.rdd\skills' }
-$engineManifestPath = Join-Path $EngineHome 'manifest.json'
-$skillsLedgerPath = Join-Path $LedgerHome 'manifest.json'
-
-# DSH home must be visible to child processes (dsh + the plugin installer read it)
+$DshHome = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DshHome)
 $env:DSH_HOME = $DshHome
-
-$componentInstallers = [ordered]@{
-    engine = 'install-rdd-engine.ps1'
-    plugin = 'install-dsh-plugin.ps1'
-    skills = 'install-rdd-skills.ps1'
+$profileRoot = Join-Path $DshHome "profiles\$Profile"
+$profileFile = Join-Path $profileRoot 'package.json'
+$engineFile = Join-Path $EngineHome 'manifest.json'
+$skillsFile = Join-Path $LedgerHome 'manifest.json'
+$engineInstaller = Join-Path $PSScriptRoot 'install-rdd-engine.ps1'
+$skillsInstaller = Join-Path $PSScriptRoot 'install-rdd-skills.ps1'
+$packages = [ordered]@{
+    'rdd-engine.tgz' = '@coderrdd/rdd-engine'
+    'dsh-rdd-explore.tgz' = '@coderrdd/dsh-rdd-explore'
+    'dsh-rdd-goal-tree.tgz' = '@coderrdd/dsh-rdd-goal-tree'
+    'rdd-skills.tgz' = '@coderrdd/rdd-skills'
 }
-$assetNames = [ordered]@{
-    engine = 'rdd-engine.tgz'
-    plugin = 'dsh-rdd-explore.tgz'
-    skills = 'rdd-skills.tgz'
+$bundles = @($packages.Values | Where-Object { $_ -ne '@coderrdd/rdd-engine' })
+$roles = @('pm','cto','ux','dev','qa','eval','pse')
+$presetIds = @($roles + 'planner' | ForEach-Object { "preset-rdd-$_" })
+
+# Only coderdd update selects individual components. Fresh installs retain
+# the full release validation and status check.
+$parts = $UpdateParts -split ','
+$selectedBundles = @($bundles | Where-Object { !$UpdateParts -or ($_.Split('/')[-1] -in $parts) })
+$needEngine = !$UpdateParts -or 'engine' -in $parts
+$needSkills = !$UpdateParts -or 'skills' -in $parts
+$needPatch = 'patch' -in $parts
+$patchFile = Join-Path $DshHome 'cordis.patch.yml'
+
+function Invoke-DshCli {
+    # Source distributions can have a built CLI but no global dsh shim.
+    if ($env:CODERDD_DSH_CLI) { & node $env:CODERDD_DSH_CLI @args }
+    else { & dsh @args }
 }
 
-function Read-JsonProperty {
-    param([string]$Path, [string]$Name)
-    if (-not (Test-Path -LiteralPath $Path)) { return $null }
-    try { return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json).$Name } catch { return $null }
+function Read-Manifest($Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json)
+    }
 }
 
-# ---------------------------------------------------------------------------
-# -Status: version reconciliation
-# ---------------------------------------------------------------------------
-function OrDash {
-    param($Value)
-    if ($null -ne $Value -and "$Value" -ne '') { return $Value }
-    return '-'
-}
-
-if ($Status) {
-    $engineVersion = Read-JsonProperty $engineManifestPath 'current'
-    $engineTag = Read-JsonProperty $engineManifestPath 'releaseTag'
-    $skillsVersion = Read-JsonProperty $skillsLedgerPath 'version'
-    $skillsTag = Read-JsonProperty $skillsLedgerPath 'releaseTag'
-    $pluginInfo = $null
-    $profilesDir = Join-Path $DshHome 'profiles'
-    if (Test-Path -LiteralPath $profilesDir) {
-        foreach ($m in Get-ChildItem -LiteralPath $profilesDir -Recurse -Filter 'package.json' -Depth 1 -ErrorAction SilentlyContinue) {
-            try {
-                $dep = (Get-Content -LiteralPath $m.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).dependencies.$PluginPackage
-                if ($dep) { $pluginInfo = "present ($dep) in $(Split-Path -Leaf (Split-Path -Parent $m.FullName))"; break }
-            } catch { }
+function Test-Installation {
+    $engine = Read-Manifest $engineFile
+    $skills = Read-Manifest $skillsFile
+    $manifest = Read-Manifest $profileFile
+    Write-Host "DSH profile '$Profile' at $profileRoot"
+    Write-Host "Engine $($engine.current) [$($engine.releaseTag)] / skills $($skills.version) [$($skills.releaseTag)]"
+    $issues = @()
+    if (-not $engine.releaseTag -or $engine.releaseTag -ne $skills.releaseTag -or $skills.dshHome -ne $DshHome) {
+        $issues += 'Missing or inconsistent release ledgers'
+    }
+    foreach ($file in 'scripts\rdd-flow.cmd','scripts\start-role.cmd','references\planner-guide.md') {
+        if (-not (Test-Path -LiteralPath (Join-Path $EngineHome "current\$file") -PathType Leaf)) { $issues += "Missing engine/current/$file" }
+    }
+    foreach ($role in $roles + 'engine' + 'auditor') {
+        if (-not (Test-Path -LiteralPath (Join-Path $DshHome "skills\rdd-$role\SKILL.md") -PathType Leaf)) { $issues += "Missing skill rdd-$role" }
+    }
+    foreach ($name in $bundles) {
+        $expected = $skills.bundleHashes.$name
+        if (-not $manifest.dependencies.$name -or $name -notin $manifest.dsh.profile.bundles) {
+            $issues += "Bundle missing from profile: $name"
+        } elseif (-not $expected -or -not $manifest.dependencies.$name.Contains($expected.Substring(0,16))) {
+            $issues += "Profile dependency differs from the installed release: $name"
+        } else {
+            Write-Host "  $name $($manifest.dependencies.$name)"
         }
     }
-    Write-Host "RDD component status (engine home $EngineHome / dsh home $DshHome):"
-    Write-Host ("  engine : v{0}  releaseTag={1}" -f (OrDash $engineVersion), (OrDash $engineTag))
-    Write-Host ("  plugin : {0}" -f (OrDash $pluginInfo))
-    Write-Host ("  skills : v{0}  releaseTag={1}" -f (OrDash $skillsVersion), (OrDash $skillsTag))
-    $tags = @($engineTag, $skillsTag) | Where-Object { $_ }
-    $consistent = ($tags.Count -eq 2 -and ($tags | Select-Object -Unique).Count -eq 1 -and $pluginInfo)
-    if (-not (Test-Path -LiteralPath $engineManifestPath) -and -not (Test-Path -LiteralPath $skillsLedgerPath) -and -not $pluginInfo) {
-        Write-Host '  verdict: nothing installed' -ForegroundColor Yellow
+    if ($manifest) {
+        # Never print the dump: it can contain private application configuration.
+        $dump = @(Invoke-DshCli --profile $Profile --dump-config)
+        if ($LASTEXITCODE -ne 0) { $issues += "DSH --dump-config failed ($LASTEXITCODE)" }
+        foreach ($id in @('rdd-explore','rdd-goal-tree') + $presetIds) {
+            if (-not ($dump -cmatch "^-\s+id:\s+$id\s*$")) { $issues += "Missing DSH row: $id" }
+        }
     }
-    elseif ($consistent) {
-        Write-Host "  verdict: consistent (all from $($tags[0]))" -ForegroundColor Green
+    if ($issues.Count) {
+        foreach ($issue in $issues) { Write-Host "[missing] $issue" }
+        throw "Incomplete installation for '$Profile'. Re-run the same install command to repair."
     }
-    else {
-        Write-Host '  verdict: INCONSISTENT - components come from different releases (or the plugin is missing).' -ForegroundColor Yellow
-        Write-Host '          Re-run install-rdd.ps1 (optionally -Release <tag>) to realign.' -ForegroundColor Yellow
-    }
-    exit 0
+    Write-Host 'OK: engine, 9 skills, both DSH plugins and 8 preset rows. Runtime and model access require a live session.'
 }
 
-# ---------------------------------------------------------------------------
-# -Remove: best-effort uninstall with residual summary
-# ---------------------------------------------------------------------------
-if ($Remove) {
-    $residual = @()
+function Invoke-Component([string]$ScriptPath, [string[]]$Arguments) {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$ScriptPath failed ($LASTEXITCODE). Re-run the same command to resume." }
+}
 
-    # 1. engine home
-    if (Test-Path -LiteralPath $EngineHome) {
-        try { Remove-Item -LiteralPath $EngineHome -Recurse -Force; Info "[1/3] removed $EngineHome" }
-        catch { $residual += "engine home $EngineHome ($($_.Exception.Message))" }
+function Remove-Installation {
+    $manifest = Read-Manifest $profileFile
+    $installed = @($bundles | Where-Object { $manifest.dependencies.$_ })
+    if ($installed.Count) {
+        Invoke-DshCli plugin --profile $Profile remove @installed
+        if ($LASTEXITCODE -ne 0) { throw 'DSH removal failed. Shared files retained.' }
     }
-    else { Info '[1/3] engine home not present (nothing to do)' }
+    foreach ($dir in Get-ChildItem -LiteralPath (Join-Path $DshHome 'profiles') -Directory -ErrorAction SilentlyContinue) {
+        $other = Read-Manifest (Join-Path $dir.FullName 'package.json')
+        foreach ($name in $bundles) {
+            if ($other.dependencies.$name) {
+                Write-Host "Shared files retained: $($dir.Name) uses $name"
+                return
+            }
+        }
+    }
+    $skills = Read-Manifest $skillsFile
+    if ($skills.dshHome -ne $DshHome -or $skills.component -ne 'rdd-skills') {
+        Write-Host 'No matching skills ledger. Shared files retained.'
+        return
+    }
+    Invoke-Component $skillsInstaller @('-Remove','-DshHome',$DshHome,'-LedgerHome',$LedgerHome)
+    $engine = Read-Manifest $engineFile
+    if ($engine.current -and $engine.releaseTag -eq $skills.releaseTag) {
+        $current = Join-Path $EngineHome 'current'
+        $pointer = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
+        if ($pointer.LinkType -eq 'Junction') { $pointer.Delete() }
+        foreach ($version in $engine.installed.PSObject.Properties.Name) {
+            if ($version -notmatch '^\d+\.\d+\.\d+(-[\w.-]+)?$') { continue }
+            $dir = Join-Path $EngineHome $version
+            if ((Read-Manifest (Join-Path $dir 'package.json')).name -eq '@coderrdd/rdd-engine' -and
+                -not (Get-Item -LiteralPath $dir -Force).LinkType) {
+                Remove-Item -LiteralPath $dir -Recurse -Force
+            }
+        }
+        Remove-Item -LiteralPath $engineFile -Force
+    }
+    Write-Host "Removed managed components. Package cache, model configuration and project data retained."
+}
 
-    # 2. skills (component installer owns the clean-up semantics)
-    $skillsInstaller = @($PSScriptRoot, (Join-Path $PSScriptRoot 'scripts')) |
-        ForEach-Object { Join-Path $_ $componentInstallers.skills } |
-        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if ($skillsInstaller) {
-        $args_ = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $skillsInstaller, '-Remove', '-DshHome', $DshHome, '-LedgerHome', $LedgerHome)
-        & powershell @args_
-        if ($LASTEXITCODE -ne 0) { $residual += "skills removal failed (exit $LASTEXITCODE) - re-run: powershell -File $skillsInstaller -Remove" }
-        else { Info '[2/3] skills removed' }
+function Install-Release($Source, $Tag) {
+    $sums = Get-Content -LiteralPath (Join-Path $Source 'SHA256SUMS') -Encoding UTF8
+    $verified = @{}
+    $hashes = @{}
+    foreach ($file in $packages.Keys) {
+        if ($packages[$file] -notin $selectedBundles -and
+            !($needEngine -and $file -eq 'rdd-engine.tgz') -and
+            !(($needSkills -or $needPatch) -and $file -eq 'rdd-skills.tgz')) { continue }
+        $path = Join-Path $Source $file
+        $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        if (-not ($sums -match "^$hash\s+$([regex]::Escape($file))$")) { throw "SHA256SUMS mismatch: $file" }
+        $raw = & tar.exe -xOf $path 'package/package.json'
+        if ($LASTEXITCODE -ne 0) { throw "Cannot read $file" }
+        $pkg = ($raw -join [Environment]::NewLine) | ConvertFrom-Json
+        if ($pkg.name -ne $packages[$file] -or $pkg.version -notmatch '^\d+\.\d+\.\d+(-[\w.-]+)?$') { throw "Invalid package: $file" }
+        if ($pkg.name -in $bundles -and -not $pkg.dsh.bundle.patch) {
+            throw "$file has no DSH bundle. Use a full codeRDD release with preset support (rdd-skills >= 1.1.0)."
+        }
+        $hashes[$file] = $hash
+        $verified[$file] = $path
+        Write-Host "Verified $file v$($pkg.version)"
     }
-    else {
-        $residual += "skills installer not found - remove manually: $DshHome\skills\rdd-*, $DshHome\.agent-presets\rdd-*, $skillsLedgerPath"
+    foreach ($patch in @((Join-Path $DshHome 'cordis.patch.yml'), (Join-Path $profileRoot 'cordis.patch.yml'))) {
+        if ('@coderrdd/rdd-skills' -notin $selectedBundles) { break }
+        if ((Test-Path -LiteralPath $patch) -and (Select-String -LiteralPath $patch -Pattern '^\s*-\s+id:\s+([^a-zA-Z0-9])?preset-rdd-' -Quiet)) {
+            throw "Existing codeRDD preset rows in $patch. Back up and migrate those rows first. No patch was overwritten."
+        }
     }
-
-    # 3. plugin (only profiles that actually carry the dependency)
-    $removedPlugin = $false
-    $profilesDir = Join-Path $DshHome 'profiles'
-    if ((Test-Path -LiteralPath $profilesDir) -and (Get-Command dsh -ErrorAction SilentlyContinue)) {
-        foreach ($m in Get-ChildItem -LiteralPath $profilesDir -Recurse -Filter 'package.json' -Depth 1 -ErrorAction SilentlyContinue) {
-            try {
-                $manifest = Get-Content -LiteralPath $m.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($manifest.dependencies -and $manifest.dependencies.$PluginPackage) {
-                    $profileName = Split-Path -Leaf (Split-Path -Parent $m.FullName)
-                    & dsh plugin --profile $profileName remove $PluginPackage
-                    if ($LASTEXITCODE -eq 0) { $removedPlugin = $true; Info "[3/3] plugin removed from profile '$profileName'" }
-                    else { $residual += "plugin removal from profile '$profileName' failed (exit $LASTEXITCODE)" }
+    if ($needPatch) {
+        $oldPatch = [IO.File]::ReadAllText($patchFile)
+        $marker = '# Generated by scripts/build-dsh-presets.mjs — do not edit by hand.'
+        $rows = @($oldPatch -split '\r?\n' | Where-Object { $_ -match '^(?: {0,4})[^ #\s]' })
+        $expectedRows = @('- insert:') + @($presetIds | ForEach-Object { "    - id: $_" })
+        if (!$oldPatch.StartsWith($marker) -or ($rows -join '|') -cne ($expectedRows -join '|') -or
+            (Get-Item -LiteralPath $patchFile -Force).LinkType) {
+            throw "Custom preset patch at $patchFile. Migrate it before updating."
+        }
+        $newPatch = (& tar.exe -xOf $verified['rdd-skills.tgz'] 'package/presets/cordis.patch.yml') -join "`n"
+        if ($LASTEXITCODE -or !$newPatch.StartsWith($marker)) { throw 'Invalid preset patch' }
+    }
+    # pnpm stores file: references. A temporary download path breaks future
+    # profile installs, and reusing paths can reuse a stale lockfile entry.
+    $paths = @()
+    $bundleHashes = @{}
+    foreach ($file in $packages.Keys) {
+        if ($packages[$file] -notin $selectedBundles) { continue }
+        $bundleHashes[$packages[$file]] = $hashes[$file]
+        $cache = Join-Path $LedgerHome "packages\$($hashes[$file].Substring(0,16))"
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        $dst = Join-Path $cache $file
+        if (-not (Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $verified[$file] -Destination $dst }
+        if ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash -ne $hashes[$file]) { throw "Package cache mismatch: $dst" }
+        $paths += (Resolve-Path -LiteralPath $dst).Path
+    }
+    if ($paths.Count) {
+        Write-Host "Installing DSH bundles into '$Profile'"
+        Invoke-DshCli plugin --profile $Profile add @paths
+        if ($LASTEXITCODE -ne 0) { throw "DSH plugin installation failed ($LASTEXITCODE). Check DSH compatibility and pnpm." }
+    }
+    if ($needEngine) {
+        Invoke-Component $engineInstaller @('-Tarball',$verified['rdd-engine.tgz'],'-EngineHome',$EngineHome)
+        $engine = Read-Manifest $engineFile
+        $engine | Add-Member -NotePropertyName releaseTag -NotePropertyValue $Tag -Force
+        $engine | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $engineFile -Encoding UTF8
+    }
+    if ($needSkills) {
+        $options = @('-Tarball',$verified['rdd-skills.tgz'],'-DshHome',$DshHome,'-LedgerHome',$LedgerHome,'-BundlePresets')
+        if ($SkillNames) { $options += @('-SkillNames',$SkillNames) }
+        Invoke-Component $skillsInstaller $options
+    }
+    if ($needPatch -and $newPatch.TrimEnd() -cne ($oldPatch -replace '\r\n',"`n").TrimEnd()) {
+        Copy-Item -LiteralPath $patchFile -Destination "$patchFile.$([guid]::NewGuid().ToString('N')).bak"
+        [IO.File]::WriteAllText($patchFile, $newPatch + "`n")
+        Write-Host "Updated managed presets at $patchFile (backup saved alongside)"
+    }
+    $ledger = if ($needSkills -or $bundleHashes.Count) { Read-Manifest $skillsFile }
+    if ($ledger -and $ledger.dshHome -eq $DshHome -and $ledger.component -eq 'rdd-skills') {
+        if (!$UpdateParts -or ($needEngine -and $needSkills -and ($SkillNames -split ',').Count -eq $ledger.skillDirs.Count)) {
+            $ledger | Add-Member -NotePropertyName releaseTag -NotePropertyValue $Tag -Force
+        }
+        if ($bundleHashes.Count) {
+            if (!$ledger.bundleHashes) { $ledger | Add-Member -NotePropertyName bundleHashes -NotePropertyValue ([pscustomobject]@{}) -Force }
+            foreach ($name in $bundleHashes.Keys) {
+                $ledger.bundleHashes | Add-Member -NotePropertyName $name -NotePropertyValue $bundleHashes[$name] -Force
+            }
+        }
+        if ($needSkills -or $bundleHashes.Count) {
+            $ledger | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $skillsFile -Encoding UTF8
+        }
+    }
+    if ($UpdateParts) {
+        if ($paths.Count) {
+            $manifest = Read-Manifest $profileFile
+            $dump = @(Invoke-DshCli --profile $Profile --dump-config)
+            if ($LASTEXITCODE) { throw "DSH --dump-config failed ($LASTEXITCODE)" }
+            if ($needPatch) {
+                foreach ($id in $presetIds) {
+                    if (!($dump -cmatch "^-\s+id:\s+$id\s*$")) { throw "Missing preset: $id" }
                 }
-            } catch { }
+            }
+            foreach ($name in $selectedBundles) {
+                if (!$manifest.dependencies.$name -or !$manifest.dependencies.$name.Contains($bundleHashes[$name].Substring(0,16)) -or
+                    $name -notin $manifest.dsh.profile.bundles) { throw "Profile did not load $name" }
+                $ids = switch ($name) {
+                    '@coderrdd/dsh-rdd-explore' { 'rdd-explore' }
+                    '@coderrdd/dsh-rdd-goal-tree' { 'rdd-goal-tree' }
+                    '@coderrdd/rdd-skills' { $presetIds }
+                }
+                foreach ($id in $ids) {
+                    if (!($dump -cmatch "^-\s+id:\s+$id\s*$")) { throw "Missing DSH row: $id" }
+                }
+            }
         }
+        Write-Host "Updated: $UpdateParts. Restart DSH and open a new session to reload."
+        return
     }
-    if (-not $removedPlugin) {
-        Info '[3/3] plugin not found in any profile (nothing to do)'
-    }
-    if (-not (Get-Command dsh -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $profilesDir)) {
-        $residual += "dsh not on PATH - remove the plugin manually per profile: dsh plugin --profile <name> remove $PluginPackage"
-    }
-
-    Write-Host ''
-    if ($residual.Count -eq 0) {
-        Write-Host 'RDD removed (project-level .rdd/ data untouched).' -ForegroundColor Green
-    }
-    else {
-        Write-Host 'RDD removed with residuals:' -ForegroundColor Yellow
-        $residual | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }
-    }
-    exit 0
+    Test-Installation
+    Write-Host "Restart DSH profile '$Profile' and open RDD-PLANNER. Existing model mappings were left untouched."
 }
 
-# ---------------------------------------------------------------------------
-# Install: resolve assets + installers, run engine -> plugin -> skills, backfill
-# ---------------------------------------------------------------------------
-if ($Offline -and -not (Test-Path -LiteralPath $Offline -PathType Container)) {
-    Fail "-Offline directory not found: $Offline"
-}
-
-$staging = Join-Path $env:TEMP ('rdd-release-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $staging | Out-Null
-$tag = $null
 try {
+    if (!$selectedBundles.Count) {
+        # Standalone engine and skill updates do not require DSH.
+    } elseif ($env:CODERDD_DSH_CLI) {
+        $env:CODERDD_DSH_CLI = (Resolve-Path -LiteralPath $env:CODERDD_DSH_CLI).Path
+    } elseif (-not (Get-Command dsh -ErrorAction SilentlyContinue)) {
+        throw 'dsh not on PATH. Install DeepSeek Harness or set CODERDD_DSH_CLI to its built apps/cli/lib/bin.js.'
+    }
+    if ($Status) { Test-Installation; exit 0 }
+    if ($Remove) { Remove-Installation; exit 0 }
+    $commands = @('node','tar.exe','powershell.exe',$engineInstaller,$skillsInstaller)
+    if ($selectedBundles.Count) { $commands += 'pnpm' }
+    foreach ($cmd in $commands) {
+        if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Missing prerequisite: $cmd" }
+    }
+    if ($selectedBundles.Count -and [version](& node -p 'process.versions.node') -lt [version]'22.19.0') { throw 'Node.js 22.19+ required.' }
     if ($Offline) {
-        # --- offline: everything must already be there ----------------------
-        $tag = "[offline:$(Split-Path -Leaf (Resolve-Path $Offline))]"
-        foreach ($key in @('engine', 'plugin', 'skills')) {
-            $src = Join-Path $Offline $assetNames[$key]
-            if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { Fail "offline dir misses asset: $src" }
-            Copy-Item -LiteralPath $src -Destination (Join-Path $staging $assetNames[$key])
-        }
-    }
-    else {
-        # --- online: two-step download (resolve tag first, no torn mixes) ---
+        $source = (Resolve-Path -LiteralPath $Offline).Path
+        $digest = (Get-FileHash -LiteralPath (Join-Path $source 'SHA256SUMS') -Algorithm SHA256).Hash
+        Install-Release $source "local-$($digest.Substring(0,16))"
+    } else {
+        $tag = $Release
         if ($Release -eq 'latest') {
-            Info 'Resolving latest release tag...'
-            $rel = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest"
-            $tag = $rel.tag_name
-            if (-not $tag) { Fail 'GitHub API returned no tag_name for the latest release.' }
+            $tag = (Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest").tag_name
         }
-        else { $tag = $Release }
-        $base = "https://github.com/$Repo/releases/download/$tag/"
-        foreach ($key in @('engine', 'plugin', 'skills')) {
-            $url = $base + $assetNames[$key]
-            $dst = Join-Path $staging $assetNames[$key]
-            Info "Downloading $url"
-            Invoke-WebRequest $url -OutFile $dst
-            if (-not (Test-Path -LiteralPath $dst -PathType Leaf)) { Fail "download failed: $url" }
-        }
-    }
-    Info "Assets staged for tag $tag (engine -> plugin -> skills)."
-
-    # --- component installers: beside script > repo scripts/ > raw source at tag ---
-    function Resolve-Installer {
-        param([string]$FileName)
-        $local = @($PSScriptRoot, (Join-Path $PSScriptRoot 'scripts')) |
-            ForEach-Object { Join-Path $_ $FileName } |
-            Where-Object { Test-Path -LiteralPath $_ } |
-            Select-Object -First 1
-        if ($local) { return $local }
-        if ($Offline) { Fail "component installer '$FileName' not found beside this script or under -Offline dir" }
-        $url = "https://raw.githubusercontent.com/$Repo/$tag/scripts/$FileName"
-        $dst = Join-Path $staging $FileName
-        Info "Downloading $url"
-        Invoke-WebRequest $url -OutFile $dst
-        return $dst
-    }
-
-    $engineInstaller = Resolve-Installer $componentInstallers.engine
-    $pluginInstaller = Resolve-Installer $componentInstallers.plugin
-    $skillsInstaller = Resolve-Installer $componentInstallers.skills
-
-    # --- 1. engine ---------------------------------------------------------
-    Info ''
-    Info '=== [1/3] rdd-engine ==='
-    $args_ = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $engineInstaller, '-Tarball', (Join-Path $staging $assetNames.engine), '-EngineHome', $EngineHome)
-    & powershell @args_
-    if ($LASTEXITCODE -ne 0) { Fail "engine install failed (exit $LASTEXITCODE). Resume: re-run this script (components are idempotent) or: powershell -File $engineInstaller -Tarball $(Join-Path $staging $assetNames.engine)" }
-
-    # --- 2. plugin ---------------------------------------------------------
-    Info ''
-    Info "=== [2/3] dsh-rdd-explore plugin (profile: $Profile) ==="
-    $args_ = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pluginInstaller, '-Tarball', (Join-Path $staging $assetNames.plugin), '-Profile', $Profile)
-    & powershell @args_
-    if ($LASTEXITCODE -ne 0) { Fail "plugin install failed (exit $LASTEXITCODE). Engine is already installed. Resume: re-run this script, or: powershell -File $pluginInstaller -Tarball $(Join-Path $staging $assetNames.plugin) -Profile $Profile" }
-    Info 'next: RESTART the profile (reopen dsh web / new session) so the new bundle layer composes.'
-
-    # --- 3. skills ---------------------------------------------------------
-    Info ''
-    Info '=== [3/3] rdd-skills (skills + presets) ==='
-    $args_ = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $skillsInstaller, '-Tarball', (Join-Path $staging $assetNames.skills), '-DshHome', $DshHome, '-LedgerHome', $LedgerHome)
-    & powershell @args_
-    if ($LASTEXITCODE -ne 0) { Fail "skills install failed (exit $LASTEXITCODE). Engine + plugin are installed. Resume: re-run this script, or: powershell -File $skillsInstaller -Tarball $(Join-Path $staging $assetNames.skills)" }
-
-    # --- releaseTag backfill (the orchestrator writes what it reads) --------
-    foreach ($pair in @(@($engineManifestPath, 'engine'), @($skillsLedgerPath, 'skills'))) {
-        $path, $label = $pair
-        if (Test-Path -LiteralPath $path) {
-            $json = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($json.PSObject.Properties['releaseTag']) { $json.releaseTag = $tag }
-            else { $json | Add-Member -NotePropertyName releaseTag -NotePropertyValue $tag }
-            $json | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $path -Encoding UTF8
-            Info "backfilled releaseTag=$tag into $label manifest ($path)"
-        }
-        else {
-            Write-Warning "$label manifest not found at $path - releaseTag not backfilled (re-run to fix)."
+        if ($tag -notmatch '^v\d+\.\d+\.\d+(-[\w.-]+)?$') { throw "Invalid release tag: $tag" }
+        $staging = Join-Path $env:TEMP ('rdd-release-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $staging | Out-Null
+        try {
+            foreach ($file in @('SHA256SUMS') + @($packages.Keys)) {
+                Write-Host "Downloading $tag/$file"
+                Invoke-WebRequest -UseBasicParsing "https://github.com/$Repo/releases/download/$tag/$file" -OutFile (Join-Path $staging $file)
+            }
+            Install-Release $staging $tag
+        } finally {
+            Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
+} catch {
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
 }
-finally {
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-}
-
-Write-Host ''
-Write-Host "RDD $tag installed (engine -> plugin -> skills)." -ForegroundColor Green
-Write-Host '  verify  : powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Status'
-Write-Host '  restart : reopen the dsh profile so the plugin bundle layer composes'
-Write-Host '  upgrade : re-run install-rdd.ps1 (latest) or -Release <tag> to downgrade'
-Write-Host '  remove  : powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Remove'
-Write-Host '  data    : project-level .rdd/ data (changes/exploration/goal-trees) is never touched'
 exit 0

@@ -7,8 +7,7 @@
     into the user-level DSH discovery roots:
       skills/   -> <DshHome>\skills\rdd-*        (DSH 'user-dsh' rank; project-level
                   .agents/skills automatically SHADOWS same-name user skills)
-      presets/  -> <DshHome>\.agent-presets\rdd-*  ('user' trust; discovery re-reads
-                  roots on every call - no restart needed)
+      presets/  -> <DshHome>\.agent-presets\rdd-*  (legacy only, skipped with -BundlePresets)
 
     Install semantics: clean-then-copy (target rdd-* dirs are removed before the
     new copy lands, so upgrades never leave stale files behind). Re-running the
@@ -66,6 +65,8 @@ param(
     [string]$Tarball,
     [string]$DshHome,
     [string]$LedgerHome,
+    [switch]$BundlePresets,
+    [string]$SkillNames,
     [switch]$Remove
 )
 
@@ -119,9 +120,14 @@ $ledgerPath = Join-Path $LedgerHome 'manifest.json'
 if ($Remove) {
     Info "[1/2] Removing rdd-* from user-level roots..."
     $keptLinks = @()
+    $managed = @('rdd-engine','rdd-pm','rdd-cto','rdd-ux','rdd-dev','rdd-qa','rdd-eval','rdd-pse','rdd-auditor','rdd-planner')
+    if (-not (Test-Path -LiteralPath $ledgerPath)) { Fail "No skills ledger, refusing to remove directories: $ledgerPath" }
+    $ledger = Get-Content -LiteralPath $ledgerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($ledger.dshHome -ne $DshHome) { Fail "Skills ledger belongs to a different DSH home: $($ledger.dshHome)" }
     foreach ($root in @($skillsRoot, $presetsRoot)) {
+        $names = if ($root -eq $skillsRoot) { $ledger.skillDirs } else { $ledger.presetDirs }
         if (Test-Path -LiteralPath $root) {
-            Get-ChildItem -LiteralPath $root -Directory -Filter 'rdd-*' -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ChildItem -LiteralPath $root -Directory -Filter 'rdd-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -in $managed -and $_.Name -in $names } | ForEach-Object {
                 if (Test-ReparsePoint -Path $_.FullName) {
                     $keptLinks += $_.FullName
                     return
@@ -145,7 +151,7 @@ if ($Remove) {
         Info "  removed ledger $ledgerPath"
     }
     Info "[2/2] RDD skills removed (project-level .rdd/ data untouched)."
-    Info "  note   : DSH skill watcher hot-invalidates; presets are re-discovered per call - no restart needed"
+    Info "  note   : profile bundles are managed separately by dsh plugin"
     Info "  reinstall: re-run this installer with a tarball"
     exit 0
 }
@@ -213,10 +219,23 @@ try {
     $presetEntries = @(Get-ChildItem -LiteralPath $pkgPresets -Directory -Filter 'rdd-*')
     $skillEntries = @(Get-ChildItem -LiteralPath $pkgSkills -Directory -Filter 'rdd-*')
 
+    if ($BundlePresets) { $presetEntries = @() }
+    if ($SkillNames) {
+        $previous = Get-Content -LiteralPath $ledgerPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $names = $SkillNames -split ','
+        if ($previous.component -ne 'rdd-skills' -or $previous.dshHome -ne $DshHome) { Fail 'Skill ledger ownership mismatch' }
+        foreach ($name in $names) {
+            if ($name -notin $previous.skillDirs -or $name -notin $skillEntries.Name) { Fail "Unmanaged or missing skill: $name" }
+        }
+        $skillEntries = @($skillEntries | Where-Object { $_.Name -in $names })
+        $presetEntries = @()
+    }
+
     # Pre-flight: never delete a reparse point, and fail before any root is
     # modified when one does not already carry the package content.
     foreach ($root in @(@($presetsRoot, $presetEntries), @($skillsRoot, $skillEntries))) {
         $targetRoot, $entries = $root
+        if (-not $entries) { continue }
         foreach ($entry in $entries) {
             $dst = Join-Path $targetRoot $entry.Name
             if (-not (Test-Path -LiteralPath $dst)) { continue }
@@ -230,6 +249,7 @@ try {
     Info "[2/5] Distributing into user-level roots (clean-then-copy)..."
     foreach ($root in @(@($presetsRoot, $presetEntries), @($skillsRoot, $skillEntries))) {
         $targetRoot, $entries = $root
+        if (-not $entries) { continue }
         New-Item -ItemType Directory -Path $targetRoot -Force | Out-Null
         foreach ($entry in $entries) {
             $dst = Join-Path $targetRoot $entry.Name
@@ -277,23 +297,29 @@ try {
         installedAt = $now
         releaseTag = $null
         dshHome = $DshHome
-        skillDirs = @(Get-ChildItem -LiteralPath $skillsRoot -Directory -Filter 'rdd-*' | ForEach-Object { $_.Name })
-        presetDirs = @(Get-ChildItem -LiteralPath $presetsRoot -Directory -Filter 'rdd-*' | ForEach-Object { $_.Name })
+        skillDirs = @($skillEntries | ForEach-Object { $_.Name })
+        presetDirs = @($presetEntries | ForEach-Object { $_.Name })
     }
-    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ledgerPath -Encoding UTF8
+    if ($SkillNames) {
+        # A partial refresh must keep ownership of the other skills and presets.
+        $manifest = $previous
+        if ($names.Count -eq $previous.skillDirs.Count) {
+            $manifest.version = $version
+            $manifest.installedAt = $now
+        }
+        $manifest | Add-Member -Force -NotePropertyName lastUpdate -NotePropertyValue @{
+            version = $version; at = $now; skills = $names
+        }
+    }
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ledgerPath -Encoding UTF8
 
     # --- 6. Self-check ①: engine three-tier location chain -------------------
-    $engine = $null
-    $t = $null
-    try { $t = git rev-parse --show-toplevel } catch { }
-    foreach ($c in @($env:RDD_ENGINE_HOME; if ($t) { (Get-ChildItem $t -Recurse -Directory -Depth 3 -Filter 'rdd-engine').FullName }; "$HOME\.rdd\engine\current")) {
-        if ($c -and (Test-Path "$c\scripts\rdd-flow.cmd")) { $engine = $c; break }
-    }
+    $engine = & { $ErrorActionPreference='SilentlyContinue'; function Find-RddEngine($p) { if ($p -and (Test-Path -LiteralPath "$p\scripts\rdd-flow.cmd" -PathType Leaf)) { $p } }; $t=$env:RDD_PROJECT_ROOT; if (!$t) { try { $t=git rev-parse --show-toplevel 2>$null } catch {} }; if (!$t) { $t=$PWD.Path; for ($d=$PWD.Path; $d; $d=Split-Path $d -Parent) { if ((Test-Path -LiteralPath "$d\.rdd") -or (Test-Path -LiteralPath "$d\.git")) { $t=$d; break } } }; foreach ($s in 'rdd-engine','.rdd\skills\rdd-engine','.agents\skills\rdd-engine','.claude\skills\rdd-engine','.opencode\skills\rdd-engine','.zcode\skills\rdd-engine') { if ($x=Find-RddEngine "$t\$s") { return $x } }; if ($t -and (Split-Path $t -Parent)) { $q=@($t); for ($i=0; $i -lt 3 -and $q.Count; $i++) { $next=@(foreach ($d in Get-ChildItem -LiteralPath $q -Directory -ErrorAction SilentlyContinue) { if (!($d.Attributes -band 1024) -and $d.Name -notin 'dist','build','node_modules','outputs','work','vendor','assets','target') { $d.FullName } }); foreach ($p in $next) { if ($x=Find-RddEngine "$p\rdd-engine") { return $x } }; $q=$next } }; if ($x=Find-RddEngine $env:RDD_ENGINE_HOME) { return $x }; Find-RddEngine "$HOME\.rdd\engine\current" }
     if ($engine) {
         Info "[4/5] Engine located via the three-tier chain: $engine"
     }
     else {
-        Write-Warning "[4/5] rdd-engine NOT located (three-tier chain: RDD_ENGINE_HOME -> project-local rdd-engine -> ~\.rdd\engine\current all missed)."
+        Write-Warning "[4/5] rdd-engine NOT located (three-tier chain: project-local rdd-engine -> RDD_ENGINE_HOME -> ~\.rdd\engine\current all missed)."
         Write-Host "       Skills reference engine scripts through that chain. Install it:" -ForegroundColor Yellow
         Write-Host "         Invoke-WebRequest https://github.com/YaphetHayate/codeRDD/releases/latest/download/rdd-engine.tgz -OutFile .\rdd-engine.tgz" -ForegroundColor Yellow
         Write-Host "         powershell -ExecutionPolicy Bypass -File scripts\install-rdd-engine.ps1 -Tarball .\rdd-engine.tgz" -ForegroundColor Yellow
@@ -329,7 +355,7 @@ finally {
 Write-Host ''
 Write-Host "RDD skills v$version installed (user-level)." -ForegroundColor Green
 Write-Host "  skills  : $skillsRoot\rdd-* (project .agents/skills shadows same names - project wins)"
-Write-Host "  presets : $presetsRoot\rdd-* (select them when creating sessions; no restart needed)"
+if ($BundlePresets) { Info "  presets : DSH profile bundle @coderrdd/rdd-skills" } else { Info "  presets : legacy files only. For DSH 0.2+ use install-rdd.ps1." }
 Write-Host "  ledger  : $ledgerPath"
 Write-Host "  upgrade : re-run this installer with a newer tarball (clean overwrite)"
 Write-Host "  rollback: re-run with an older tarball"

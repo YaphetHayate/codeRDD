@@ -44,7 +44,7 @@
     },
     {
       "id": "TC-003",
-      "title": "8 个流程角色源码仓 → staging 全量逐字节一致（68 件，零缺失/零差异/零多余），且 rdd-engine 子树仅 SKILL.md",
+      "title": "8 个流程角色源码仓 → staging 全量逐字节一致（70 件，零缺失/零差异/零多余），且 rdd-engine 子树仅 SKILL.md",
       "type": "positive",
       "priority": "P0",
       "acceptance": "AC-2",
@@ -54,7 +54,7 @@
       "crossFeature": ["role-handoff"],
       "precondition": "同 TC-001；排除集 = .git / node_modules / .DS_Store / Thumbs.db / desktop.ini",
       "steps": ["独立遍历 rdd-<role>/ 源文件（剔除排除集，不复用实现常量）", "逐件 SHA-256 与 staging 比对", "反向检查 staging 无源外文件", "列 staging/skills/rdd-engine 条目"],
-      "expected": "源文件 68 件；缺失 0、差异 0、staging 多余 0；skills/rdd-engine 子树仅 SKILL.md（S2 特例不放松）"
+      "expected": "源文件 70 件；缺失 0、差异 0、staging 多余 0；skills/rdd-engine 子树仅 SKILL.md（S2 特例不放松）"
     },
     {
       "id": "TC-004",

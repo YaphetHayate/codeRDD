@@ -61,3 +61,5 @@ dist/
 .rdd/tmp-crops/
 .rdd/preset-models.json
 *.qa-staged.patch
+# 测试适配器临时目录（每次运行重建，勿入库；如 .rdd/tests/ux-mockup-model-attribution/.tmp/）
+.rdd/tests/**/.tmp/

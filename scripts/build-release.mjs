@@ -1,39 +1,6 @@
 #!/usr/bin/env node
-/**
- * 聚合发布构建（unified-release 需求 4）。
- *
- * 串联四组件构建保证同源，汇聚产物到 dist/release/：
- *   node scripts/build-release.mjs [--tag vX.Y.Z]
- *     1. build-engine-package.mjs   → dist/engine/rdd-engine{,-<v>}.tgz
- *     2. build-dsh-plugin.mjs       → dist/plugin/dsh-rdd-explore{,-<v>}.tgz
- *     3. build-skills-package.mjs   → dist/skills/rdd-skills{,-<v>}.tgz
- *     4. build-dsh-goal-tree.mjs    → dist/plugin/dsh-rdd-goal-tree.tgz
- *                                   + dist/plugin/coderrdd-dsh-rdd-goal-tree-<v>.tgz
- *     5. 汇聚 8 个 tarball 到 dist/release/（固定名 + 带版本名双份）
- *     6. 生成 SHA256SUMS（全部 8 件）+ release-notes.md 模板（编排三组件表 + goal-tree 独立表）
- *
- * 版本方案：release tag 统一 vX.Y.Z（codeRDD 仓库主版本，起步 v1.0.0，--tag 覆盖）；
- * 各 tarball 内部版本各自独立线（notes 模板携带对照表）。
- *
- * 组件分组：engine / plugin / skills 是 install-rdd.ps1 硬编排的三组件（engine →
- * plugin → skills 顺序不可变）；goal-tree 是可选独立分发插件（`dsh plugin --profile
- * web add dsh-rdd-goal-tree.tgz` 自行安装），不进 install-rdd.ps1 编排，但必须随
- * release 发布——awesome-dsh-plugin 条目的固定名 tarball URL（releases/latest/
- * download/dsh-rdd-goal-tree.tgz）只认最新 Release，漏传即市场安装 404。
- *
- * --check（CI）：委托四组件各自 --check；dist/release/ 存在时附加 SHA256SUMS
- * 一致性复核（产物被篡改/过期即失败）。
- *
- * 发布动作（手动，本期非验收项）：
- *   gh release create vX.Y.Z dist/release/*.tgz dist/release/SHA256SUMS dist/release/release-notes.md \
- *     --title "RDD vX.Y.Z" --notes-file dist/release/release-notes.md
- *
- * 环境约束（DSH 沙箱）：node 子进程禁止管道 stdio（EPERM），子进程经 shell 以
- * stdio:inherit 运行。
- * 零依赖：node:fs / node:path / node:child_process / node:crypto。
- * @module coderrdd/build-release
- */
-
+// Build four component tarballs, versioned aliases and the Windows installer.
+// node scripts/build-release.mjs [--tag vX.Y.Z] | --check
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -41,12 +8,13 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+const archive = 'coderdd-dsh-windows.zip'
 const checkMode = process.argv.includes('--check')
 
 const fail = msg => { console.error(`✗ ${msg}`); process.exit(1) }
 
 const tagIndex = process.argv.indexOf('--tag')
-const releaseTag = tagIndex !== -1 && process.argv[tagIndex + 1] ? process.argv[tagIndex + 1] : 'v1.0.0'
+const releaseTag = tagIndex !== -1 && process.argv[tagIndex + 1] ? process.argv[tagIndex + 1] : 'v' + JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version
 
 /** 四组件构建脚本（顺序即依赖顺序：plugin 构建读 rdd-engine 的 vendored guide 源；goal-tree 独立）。 */
 const COMPONENTS = [
@@ -62,7 +30,6 @@ const COMPONENTS = [
     // 与三组件的 `<fixed-stem>-<v>.tgz` 模式不同——override 之。
     versioned: version => `coderrdd-dsh-rdd-goal-tree-${version}.tgz`,
     version: () => JSON.parse(readFileSync(join(repoRoot, 'dsh', 'rdd-goal-tree', 'package.json'), 'utf8')).version,
-    standalone: true,
   },
 ]
 
@@ -84,7 +51,8 @@ if (checkMode) {
   const releaseDir = join(repoRoot, 'dist', 'release')
   const sumsPath = join(releaseDir, 'SHA256SUMS')
   if (existsSync(sumsPath)) {
-    const actual = new Map(readdirSync(releaseDir).filter(f => f.endsWith('.tgz')).map(f => [f, sha256Of(join(releaseDir, f))]))
+    const actual = new Map(readdirSync(releaseDir).filter(f => f.endsWith('.tgz') || f === archive).map(f => [f, sha256Of(join(releaseDir, f))]))
+    if (!actual.has(archive)) fail('Missing Windows installer ZIP')
     for (const line of readFileSync(sumsPath, 'utf8').split(/\r?\n/).filter(Boolean)) {
       const [sum, ...rest] = line.split(/\s+/)
       const file = rest.join(' ')
@@ -120,54 +88,43 @@ for (const comp of COMPONENTS) {
   const versionedName = comp.versioned ? comp.versioned(version) : comp.fixed.replace(/\.tgz$/, `-${version}.tgz`)
   copyFileSync(join(repoRoot, comp.dist, comp.fixed), join(releaseDir, comp.fixed))
   copyFileSync(join(repoRoot, comp.dist, versionedName), join(releaseDir, versionedName))
-  versioned.push({ label: comp.name, fixed: comp.fixed, versionedName, version, standalone: comp.standalone === true })
+  versioned.push({ label: comp.name, fixed: comp.fixed, versionedName, version })
 }
 
 const sums = readdirSync(releaseDir).filter(f => f.endsWith('.tgz')).sort()
   .map(f => `${sha256Of(join(releaseDir, f))}  ${f}`)
 writeFileSync(join(releaseDir, 'SHA256SUMS'), sums.join('\n') + '\n', 'utf8')
 
+const scripts = ['install.cmd', 'install-rdd.ps1', 'install-rdd-engine.ps1', 'install-rdd-skills.ps1']
+const archivePath = join(releaseDir, archive)
+// The ZIP contains checksums of the payload. Its own checksum is external.
+execFileSync('tar.exe', ['-a', '-cf', archivePath,
+  '-C', releaseDir, ...COMPONENTS.map(c => c.fixed), 'SHA256SUMS',
+  '-C', join(repoRoot, 'scripts'), ...scripts,
+  '-C', join(repoRoot, 'docs'), 'dsh-install-llm.md',
+  '-C', repoRoot, 'LICENSE'])
+sums.push(`${sha256Of(archivePath)}  ${archive}`)
+writeFileSync(join(releaseDir, 'SHA256SUMS'), sums.join('\n') + '\n', 'utf8')
+
 const notes = [
-  `# RDD ${releaseTag}`,
+  `# codeRDD ${releaseTag}`,
   '',
-  'Three same-source components (install order engine → plugin → skills is enforced by install-rdd.ps1):',
+  'Windows users with DSH Web, pnpm, Node.js 22.19+, tar.exe and PowerShell 5.1+ on PATH',
   '',
-  '| component | asset (fixed name) | internal version |',
+  `1. Download **${archive}**, compare its SHA-256 with SHA256SUMS, and extract it.`,
+  '2. Run install.cmd for the web profile. For automated setup see dsh-install-llm.md inside the archive.',
+  '3. Restart DSH and choose RDD-PLANNER in a new session.',
+  '',
+  '| component | file | version |',
   '|---|---|---|',
-  ...versioned.filter(v => !v.standalone).map(v => `| ${v.label} | ${v.fixed} | ${v.version} |`),
+  ...versioned.map(v => `| ${v.label} | ${v.fixed} | ${v.version} |`),
   '',
-  'Plus one optional plugin, built and distributed independently (not orchestrated by install-rdd.ps1):',
-  '',
-  '| component | asset (fixed name) | internal version |',
-  '|---|---|---|',
-  ...versioned.filter(v => v.standalone).map(v => `| ${v.label} | ${v.fixed} | ${v.version} |`),
-  '',
-  'Standalone install (per profile):',
+  'Run from the extracted folder to check the installation or upgrade from this release.',
   '',
   '```powershell',
-  ...versioned.filter(v => v.standalone).map(v => `dsh plugin --profile web add ${v.fixed}`),
+  'powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-rdd.ps1 -Status',
+  'powershell -NoProfile -ExecutionPolicy Bypass -File .\\install-rdd.ps1 -Offline .',
   '```',
-  '',
-  '## Install (one command)',
-  '',
-  '```powershell',
-  'powershell -ExecutionPolicy Bypass -File install-rdd.ps1    # latest release; add -Release <tag> to pin/downgrade',
-  '```',
-  '',
-  'Prerequisites: Windows 10 1803+ (tar.exe), PowerShell 5.1+, git, standard DSH (dsh + pnpm on PATH).',
-  '',
-  '## Verify / upgrade / uninstall',
-  '',
-  '```powershell',
-  'powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Status',
-  'powershell -ExecutionPolicy Bypass -File install-rdd.ps1               # upgrade to latest',
-  'powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Release v1.0.0  # downgrade',
-  'powershell -ExecutionPolicy Bypass -File install-rdd.ps1 -Remove',
-  '```',
-  '',
-  'Checksums: SHA256SUMS (beside the assets; covers every tarball above).',
-  '',
-  '> Release notes template generated by scripts/build-release.mjs - edit the body before publishing.',
 ].join('\n') + '\n'
 writeFileSync(join(releaseDir, 'release-notes.md'), notes, 'utf8')
 
@@ -177,5 +134,5 @@ function sha256Of(path) {
 
 console.log(`release staged: dist/release/ (${releaseTag})`)
 for (const v of versioned) console.log(`  ${v.fixed} + ${v.versionedName} (${v.label} v${v.version})`)
-console.log('  SHA256SUMS + release-notes.md')
-console.log('publish: gh release create <tag> dist/release/*.tgz dist/release/SHA256SUMS dist/release/release-notes.md --notes-file dist/release/release-notes.md')
+console.log('  coderdd-dsh-windows.zip + SHA256SUMS + release-notes.md')
+console.log('publish: gh release create <tag> dist/release/*.tgz dist/release/coderdd-dsh-windows.zip dist/release/SHA256SUMS dist/release/release-notes.md --notes-file dist/release/release-notes.md')
