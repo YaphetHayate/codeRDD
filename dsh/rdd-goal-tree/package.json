@@ -1,6 +1,6 @@
 {
   "name": "@coderrdd/dsh-rdd-goal-tree",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "dsh profile bundle: read-only goal-tree run status 鈥?a dock strip above the composer fed by the host half's /rdd-goal-tree endpoint over .rdd/goal-trees state files; worker sessions see their own node with structured goal/doc rows plus UX mockup chips (click-to-open in the Sidebar's document tab), worker reports call back to the Planner session's inbox",
   "type": "module",
   "main": "./lib/index.js",

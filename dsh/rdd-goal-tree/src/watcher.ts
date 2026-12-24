@@ -8,11 +8,9 @@
  *
  * A bounded LRU of served repo roots, rescanned on an interval. Every
  * not-yet-delivered ledger entry / open escalation is delivered ONCE into
- * the run's Planner session via `agent.send(message, 'next-turn', true)`:
- * routed to the same durable next-turn queue the goal-round driver drains
- * AND waking the driver (the F3 ruling, 2026-09-22) — a merely-queued
- * callback leaves an idle planner session forever unaware ("delivered but
- * asleep"), so the wake is part of the delivery contract, not an option.
+ * the run's Planner session. Wake an idle Planner via next-turn. A running
+ * Planner receives waking callbacks together at its next step boundary,
+ * after its current tool calls (including questions) have settled.
  * Exactly-once rests on three layers: the in-memory delivered set, the
  * agent's pending-inbox scan, and a durable per-run marker sidecar
  * (`.callback-delivered.json`, incident 0923 fix).
@@ -376,7 +374,10 @@ class PlannerCallbackWatcher {
         await this.persist(runDir, key, item.marker) // a previous plugin life delivered it: mark and move on
         continue
       }
-      agent.send(item.message, 'next-turn', item.wake ?? true)
+      const wake = item.wake ?? true
+      // Recheck for each notice: the first send in a batch can start a turn.
+      const target = wake && agent.status === 'running' ? 'next-step' : 'next-turn'
+      agent.send(item.message, target, wake)
       await this.persist(runDir, key, item.marker)
       this.ctx.logger.info(`${item.log} → session ${plannerSessionId}`)
     }

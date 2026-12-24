@@ -16,18 +16,21 @@
  */
 
 import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { ArchiveDocs } from './ux-docs.js'
 
 /**
  * One clickable document pointer projected for the worker's structured rows
  * (node-doc-links): `rel` is the archive-relative spelling exactly as it
  * appears inside the node's task text (what the worker reads), `abs` is the
  * resolved absolute path under `.rdd/changes/archive/<归档名>/` (what the
- * browser half feeds `ctx.workspaces.openPath`), and `exists` is a host-side
+ * browser half feeds `ctx.sidebarRight.openResource`), and `exists` is a host-side
  * stat so a not-yet-produced design doc (designDocs[].status=pending) renders
  * as a disabled chip instead of a dead link.
  */
 export interface GoalTreeDocLink {
+  kind?: 'gallery' | 'variant' | 'draft' | 'prototype' | 'flow' | 'branch'
+  label?: string
   rel: string
   abs: string
   exists: boolean
@@ -48,13 +51,7 @@ export interface GoalTreeNodeDocs {
   duty: string | null
   requirement: GoalTreeDocLink | null
   designs: GoalTreeDocLink[]
-  /**
-   * UX visual mockups enumerated from the archive's design/mockups/ directory
-   * (ux-mockup-links): final.html, the gallery page, and the direction
-   * artifacts (*.html / *.png). Unlike designs these never ride the task text
-   * (UX registers only the spec .md in designDocs) — the host lists the
-   * conventional directory instead. Empty when the archive carries none.
-   */
+  /** Task-scoped UX previews or downstream visual references. */
   mockups: GoalTreeDocLink[]
 }
 
@@ -1202,25 +1199,17 @@ function resolveBridgeTreeContainerId(
  * Project the bridge half of one run. Reads only already-loaded state
  * (`bridge.json` + raw tree nodes + the archive task phases + the ledger
  * index); never mutates and never writes.
- * @param bridge - parsed bridge.json, undefined when the run is not a bridge run.
- * @param rawNodes - tree.json's raw node array.
- * @param parentOf - node id → parent id.
- * @param taskPhases - archive task.json id → phase/lifecycle.
- * @param reportByRef - ledger entry id → parsed entry (stage evidence join).
  */
 function buildBridgeView(
-  bridge: Record<string, unknown> | undefined,
+  bridge: Record<string, unknown>,
   rawNodes: readonly Record<string, unknown>[],
   parentOf: ReadonlyMap<string, string | null>,
-  taskPhases: ReadonlyMap<number, GoalTreeTaskPhase>,
+  tasks: BridgeTaskMeta[],
   reportByRef: ReadonlyMap<string, Record<string, unknown>>,
-): GoalTreeBridgeView | undefined {
-  const tasksRaw = bridgeShapedTasks(bridge)
-  if (bridge === undefined || tasksRaw === undefined) return undefined
-  const rawById = indexRawNodes(rawNodes)
+  rawById: Map<string, Record<string, unknown>>,
+  { nodeTask, nodeRole }: ReturnType<typeof mapBridgeNodes>,
+): GoalTreeBridgeView {
   const goalRootId = resolveGoalRootId(bridge, rawNodes)
-  const tasks = readBridgeTasks(tasksRaw, taskPhases)
-  const { nodeTask, nodeRole } = mapBridgeNodes(rawNodes, rawById, tasks, bridge)
   const scope: BridgeTaskScope = {
     rawNodes,
     rawById,
@@ -1295,92 +1284,7 @@ export function parseNodeTask(task: string | null): ParsedNodeTask | null {
   }
 }
 
-/**
- * Resolve one archive-relative doc pointer into a wire link: absolute path
- * under the run's archive root plus a host-side existence stat. Never throws —
- * an unreadable path simply reports exists:false.
- */
-async function toDocLink(archiveRoot: string, rel: string): Promise<GoalTreeDocLink> {
-  const abs = join(archiveRoot, ...rel.split('/'))
-  const exists = await stat(abs).then(() => true, () => false)
-  return { rel, abs, exists }
-}
-
-// --- UX mockup enumeration (ux-mockup-links) ----------------------------------
-//
-// The UX role's Phase 2.5 artifacts (rdd-ux references/mockup-generation.md)
-// land in the task archive's design/mockups/ directory by convention:
-// final.html (the finalized mockup — DEV's primary visual reference),
-// index.html (the gallery page copied from the fixed template), direction
-// artifacts (*.html / *.png), and images/ (image-source references). Only the
-// spec .md is registered in task.json designDocs, so the mockups never appear
-// in the node's task text — the host enumerates the conventional directory
-// instead and the worker view renders the links as an extra chip row. Read-only
-// and convention-based: a missing directory simply yields no chips.
-
-/** Visual-artifact extensions surfaced from design/mockups/. */
-const MOCKUP_EXTS = new Set(['.html', '.png'])
-/** Display priority: the finalized mockup first, then the gallery page. */
-const MOCKUP_PRIORITY = ['final.html', 'index.html']
-/** Chip budget per node — priority files first, then the name-sorted rest. */
-const MOCKUP_CAP = 8
-/** Walk guard: directory entries visited per archive (pathological dirs). */
-const MOCKUP_WALK_CAP = 256
-
-/** Lower-cased extension of one file name ('' when bare). */
-function extOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot === -1 ? '' : name.slice(dot).toLowerCase()
-}
-
-/**
- * Enumerate one task archive's UX mockups — visual artifacts only
- * (manifest.json is the gallery's data source, not something to open).
- * Deterministic order: final.html, index.html, then the name-sorted rest,
- * capped at {@link MOCKUP_CAP}. Never throws: a missing or unreadable
- * design/mockups/ directory yields [].
- * @param archiveRoot - absolute path of `.rdd/changes/archive/<归档名>`.
- */
-async function listMockupLinks(archiveRoot: string): Promise<GoalTreeDocLink[]> {
-  const root = join(archiveRoot, 'design', 'mockups')
-  const found: { rel: string; abs: string }[] = []
-  const walk = async (dir: string, prefix: string, depth: number): Promise<void> => {
-    const dirents = await readdir(dir, { withFileTypes: true }).catch(() => null)
-    if (dirents === null) return
-    for (const dirent of dirents) {
-      if (found.length >= MOCKUP_WALK_CAP) return
-      if (dirent.name.startsWith('.')) continue
-      if (dirent.isDirectory()) {
-        if (depth + 1 > 2) continue // mockups/ + images/ is the whole convention
-        await walk(join(dir, dirent.name), `${prefix}${dirent.name}/`, depth + 1)
-      } else if (dirent.isFile() && MOCKUP_EXTS.has(extOf(dirent.name))) {
-        found.push({ rel: `design/mockups/${prefix}${dirent.name}`, abs: join(dir, dirent.name) })
-      }
-    }
-  }
-  await walk(root, '', 0)
-  const rank = (rel: string): number => {
-    const parts = rel.split('/')
-    const index = MOCKUP_PRIORITY.indexOf(parts[parts.length - 1] ?? '')
-    return index === -1 ? MOCKUP_PRIORITY.length : index
-  }
-  found.sort((a, b) => rank(a.rel) - rank(b.rel) || a.rel.localeCompare(b.rel))
-  return found.slice(0, MOCKUP_CAP).map(f => ({ rel: f.rel, abs: f.abs, exists: true }))
-}
-
-// --- run aggregation cache (plugin-perf L2) ------------------------------------
-//
-// Per-run aggregation cache keyed by an mtime+size fingerprint over the run's
-// state sources (manifest.json / state/tree.json / state/round-log.jsonl /
-// state/planner.json / state/claims/*). A request re-stats only those few
-// files; an unchanged fingerprint reuses the cached view verbatim — zero file
-// re-reads, zero doc-link stats, zero mockup walks. A small TTL floor
-// debounces even the fingerprint stats when the strip poll, liveness probes,
-// and watcher scans land in a burst. Scope: the fingerprint covers run-state
-// files only — archive-side doc/mockup appearance rides along the next
-// tree.json write (every claim/settle/prune/graft rewrites it), never later
-// than that.
-
+// Cache state and document dependencies together, including missing directories.
 /** Debounce floor between fingerprint re-stats of one run (ms). */
 export const RUN_CACHE_TTL_MS = 2_000
 
@@ -1396,6 +1300,8 @@ export function setRunCacheTtlForTests(ms: number): void {
 
 /** One cached run view plus the fingerprint and last-stat time guarding it. */
 interface RunCacheEntry {
+  docPaths: string[]
+  docStamp: string
   fingerprint: string
   checkedAt: number
   /**
@@ -1551,29 +1457,6 @@ function readLedgerJoins(ledgerText: string | null): LedgerJoins {
     bySeg.set(rotate.fromSegment, rotate.reason)
   }
   return { ledgerRotateNote, reportByRef }
-}
-
-// Archive task phases (DESIGN/IMPL/VERIFY) date the QA column and the wait
-// reasons; a missing/unparsable task.json degrades to phase=null (the client
-// then falls back to the node's own ledger evidence, else 阶段未知).
-async function readArchiveTaskPhases(
-  bridge: Record<string, unknown> | undefined,
-  repoRoot: string,
-): Promise<Map<number, GoalTreeTaskPhase>> {
-  const phases = new Map<number, GoalTreeTaskPhase>()
-  const archivePath = str(bridge?.archive)
-  if (archivePath === null) return phases
-  const archiveAbs = isAbsolute(archivePath) ? archivePath : join(repoRoot, archivePath)
-  const flowTasks = await readJson(join(archiveAbs, 'task.json'))
-  if (flowTasks === undefined || !Array.isArray(flowTasks.tasks)) return phases
-  for (const entry of flowTasks.tasks as unknown[]) {
-    if (entry === null || typeof entry !== 'object') continue
-    const task = entry as Record<string, unknown>
-    const taskId = num(task.id, Number.NaN)
-    if (!Number.isFinite(taskId)) continue
-    phases.set(taskId, { phase: str(task.phase), lifecycle: str(task.lifecycle) })
-  }
-  return phases
 }
 
 /** Resolve one report artifact pointer (absolute / .rdd-rooted / archive-relative). */
@@ -1829,44 +1712,6 @@ function buildLineageRows(
   return rows
 }
 
-/** One mockup enumeration per archive per aggregate call (promise-cached). */
-function mockupLinksFor(
-  cache: Map<string, Promise<GoalTreeDocLink[]>>,
-  archiveRoot: string,
-): Promise<GoalTreeDocLink[]> {
-  let pending = cache.get(archiveRoot)
-  if (pending === undefined) {
-    pending = listMockupLinks(archiveRoot)
-    cache.set(archiveRoot, pending)
-  }
-  return pending
-}
-
-/**
- * node-doc-links resolutions for one node: decompose a bridge-shaped task into
- * structured slots (goal sentence + doc pointers). Archive root resolution
- * prefers the template's own 归档 segment, falling back to the frozen
- * deliver-<archive> run-id convention.
- */
-async function resolveNodeDocs(
-  parsed: ParsedNodeTask,
-  archiveRoot: string,
-  mockupCache: Map<string, Promise<GoalTreeDocLink[]>>,
-): Promise<GoalTreeNodeDocs> {
-  const requirement = parsed.reqRel !== null ? toDocLink(archiveRoot, parsed.reqRel) : Promise.resolve(null)
-  const designs = Promise.all(parsed.designRels.map(rel => toDocLink(archiveRoot, rel)))
-  const mockups = mockupLinksFor(mockupCache, archiveRoot)
-  const [requirementLink, designLinks, mockupLinks] = await Promise.all([requirement, designs, mockups])
-  return {
-    goal: parsed.goal,
-    stage: parsed.stage,
-    duty: parsed.duty,
-    requirement: requirementLink,
-    designs: designLinks,
-    mockups: mockupLinks,
-  }
-}
-
 /** Per-node projection inputs shared by the aggregate's node jobs. */
 interface RunNodeContext {
   runId: string
@@ -1877,7 +1722,10 @@ interface RunNodeContext {
   ledgerRotateNote: ReadonlyMap<string, Map<number, string>>
   reportByRef: ReadonlyMap<string, Record<string, unknown>>
   counts: GoalTreeRunView['counts']
-  mockupCache: Map<string, Promise<GoalTreeDocLink[]>>
+  archive: string | undefined
+  docs: ArchiveDocs
+  nodeTask: ReadonlyMap<string, number>
+  single: boolean
   nodes: GoalTreeNodeView[]
   docJobs: Promise<void>[]
   reportJobs: Promise<void>[]
@@ -1949,9 +1797,10 @@ function queueReportJob(nodeView: GoalTreeNodeView, node: Record<string, unknown
 function queueDocJob(nodeView: GoalTreeNodeView, ctx: RunNodeContext): void {
   const parsed = parseNodeTask(nodeView.task)
   if (parsed === null) return
-  const archiveName = parsed.archiveName ?? ctx.runId.replace(/^deliver-/, '')
-  const archiveRoot = join(ctx.repoRoot, '.rdd', 'changes', 'archive', archiveName)
-  ctx.docJobs.push(resolveNodeDocs(parsed, archiveRoot, ctx.mockupCache).then(docs => {
+  const name = parsed.archiveName ?? ctx.runId.replace(/^deliver-/, '')
+  if (!ctx.archive && (!name || /[\\/:]/.test(name) || /^\.+$/.test(name))) return
+  const root = ctx.archive ?? join(ctx.repoRoot, '.rdd', 'changes', 'archive', name)
+  ctx.docJobs.push(ctx.docs.forNode(root, parsed, ctx.nodeTask.get(nodeView.id), ctx.single).then(docs => {
     nodeView.docs = docs
   }))
 }
@@ -2024,7 +1873,7 @@ function buildRunView(manifest: Record<string, unknown>, parts: RunViewParts): G
  * pipeline: a missing manifest skips the run (null), missing pieces degrade
  * to empty.
  */
-async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: string): Promise<GoalTreeRunView | null> {
+async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: string, docs: ArchiveDocs): Promise<GoalTreeRunView | null> {
   const runDir = join(rootDir, dirName)
   const stateDir = join(runDir, 'state')
   const inputs = await readRunInputs(runDir, stateDir)
@@ -2035,8 +1884,20 @@ async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: strin
   const { parentOf, known } = indexTreeNodes(rawNodes)
   const { ledgerRotateNote, reportByRef } = readLedgerJoins(inputs.ledgerText)
   const claimSession = await readClaimSessions(stateDir, inputs.claimDirents)
-  const taskPhases = await readArchiveTaskPhases(inputs.bridge, repoRoot)
-  const bridgeView = buildBridgeView(inputs.bridge, rawNodes, parentOf, taskPhases, reportByRef)
+  const archivePath = str(inputs.bridge?.archive_rel) ?? str(inputs.bridge?.archive)
+  const archive = archivePath ? resolve(repoRoot, archivePath) : undefined
+  const taskPhases = new Map<number, GoalTreeTaskPhase>()
+  for (const task of archive ? await docs.tasks(archive) : []) {
+    if (typeof task.id === 'number') taskPhases.set(task.id, { phase: str(task.phase), lifecycle: str(task.lifecycle) })
+  }
+  const tasksRaw = bridgeShapedTasks(inputs.bridge)
+  const tasks = readBridgeTasks(tasksRaw ?? {}, taskPhases)
+  const rawById = indexRawNodes(rawNodes)
+  const mapping = mapBridgeNodes(rawNodes, rawById, tasks, inputs.bridge ?? {})
+  const bridgeView = inputs.bridge && tasksRaw
+    ? buildBridgeView(inputs.bridge, rawNodes, parentOf, tasks, reportByRef, rawById, mapping)
+    : undefined
+  const requirements = new Set(rawNodes.map(node => parseNodeTask(str(node.task))?.reqRel).filter(Boolean))
   const ctx: RunNodeContext = {
     runId,
     repoRoot,
@@ -2046,7 +1907,8 @@ async function aggregateOneRun(rootDir: string, dirName: string, repoRoot: strin
     ledgerRotateNote,
     reportByRef,
     counts: { pending: 0, claimed: 0, reported: 0, done: 0, pruned: 0 },
-    mockupCache: new Map<string, Promise<GoalTreeDocLink[]>>(),
+    archive, docs, nodeTask: mapping.nodeTask,
+    single: tasks.length <= 1 && new Set(mapping.nodeTask.values()).size <= 1 && requirements.size <= 1,
     nodes: [],
     docJobs: [],
     reportJobs: [],
@@ -2105,13 +1967,25 @@ export async function aggregateGoalTrees(rootDir: string, repoRootOverride?: str
     // stats at all (checkedAt deliberately NOT bumped here so a poll cadence
     // faster than the floor cannot starve the re-stat).
     if (cached !== undefined && Date.now() - cached.checkedAt < runCacheTtlMs) return cached.view
-    const fingerprint = await fingerprintRun(join(rootDir, name))
-    if (cached !== undefined && cached.fingerprint === fingerprint) {
+    const [fingerprint, current] = await Promise.all([
+      fingerprintRun(join(rootDir, name)),
+      Promise.all((cached?.docPaths ?? []).map(stampOf)),
+    ])
+    if (cached !== undefined && cached.fingerprint === fingerprint && cached.docStamp === current.join('|')) {
       cached.checkedAt = Date.now()
       return cached.view
     }
-    const view = await aggregateOneRun(rootDir, name, repoRoot)
-    byName.set(name, { fingerprint, checkedAt: Date.now(), view })
+    // Stamp before reading. A draft written mid-read must invalidate the next poll.
+    const watches = new Map<string, Promise<string>>()
+    const docs = new ArchiveDocs(repoRoot, path => {
+      const stamp = watches.get(path) ?? stampOf(path)
+      watches.set(path, stamp)
+      return stamp
+    })
+    const view = await aggregateOneRun(rootDir, name, repoRoot, docs)
+    const docPaths = [...watches.keys()]
+    const docStamp = (await Promise.all(watches.values())).join('|')
+    byName.set(name, { fingerprint, docPaths, docStamp, checkedAt: Date.now(), view })
     return view
   }))
   // Purge entries of runs that vanished (archived/moved out) and keep the map.

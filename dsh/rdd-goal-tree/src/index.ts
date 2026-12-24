@@ -21,9 +21,8 @@
  * The callback side (see ./watcher.ts) watches ledgers of the repositories
  * the endpoint served. Each NEW ledger report entry / open escalation is
  * delivered once into the CURRENT effective planner session via
- * `agent.send(…, 'next-turn', true)` — the same durable queue boundary the
- * goal round driver drains, plus the wake that makes an idle planner session
- * actually consume it (the F3 ruling): fresh-lease-first target resolution,
+ * `agent.send` with wakeup enabled. Running Planners receive these notices
+ * at the next step, idle Planners start a new turn. Fresh-lease-first target resolution,
  * exactly-once dedupe (repo::run::marker) across plugin lives.
  *
  * The residue side (see ./sweeper.ts) archives lineage Sessions that were

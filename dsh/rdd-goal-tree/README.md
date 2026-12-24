@@ -7,7 +7,7 @@
 
 状态条读接口不写入节点、认领记录或报告账本。宿主插件另行监听文件工具，仅在唯一匹配任务认领时向 `state/changes/` 写入[变更记录](../../rdd-engine/references/task-changes.md)。可通过 `captureTaskChanges: false` 关闭。构建命令自动复制引擎模块，避免从项目工作区动态加载代码。
 
-**大树收敛（始终可达）**：条带卡片限高 `max(260px, 100vh − 200px)`，树体/桥接内容在卡内独立滚动；树工具条（census + 全部收起/展开）在滚动区 `position:sticky` 吸顶，条带头部（收起整树开关）作为卡内固定行——无论树多大、滚到哪，「收起」控制都可见可点。`全部收起` 会真正收起每个分支（此前的 cycle-leftover 兜底会把被折叠子树当成孤儿重新渲染，已修）。
+**大树收敛（始终可达）**：条带卡片限高 `max(260px, 100vh − 200px)`，树体限高 `min(40vh, 400px)`，树体/桥接内容在卡内独立滚动；树工具条（census + 全部收起/展开）在滚动区 `position:sticky` 吸顶，条带头部（收起整树开关）作为卡内固定行——无论树多大、滚到哪，「收起」控制都可见可点。`全部收起` 会真正收起每个分支（此前的 cycle-leftover 兜底会把被折叠子树当成孤儿重新渲染，已修）。
 
 ## Worker 结构化文档行（v0.4.0，node-doc-links）
 
@@ -20,13 +20,21 @@
                { "rel": "design/x-qa.md",  "abs": "…", "exists": false } ] }
 ```
 
-Worker 视图据此渲染**三个独立展示位**——目标句、需求文档、设计文档；文档为可点 chip，点击经 `ctx.workspaces.openPath`（浏览器半边新增 `inject ['workspaces']`）用**宿主 OS 默认应用**打开——与 DSH 会话内文件路径（工具行 / 产物文件）同一通道。未产出的设计文档（`designDocs[].status=pending`，归档下无此文件）渲染为虚线灰 chip 标注“未产出”，不可点。**零退化契约**：任何不匹配模板的 task（普通 goal-tree run、legacy 形态、旧英文签名）`docs` 为 null，Worker 视图回落原有单行任务文本，行为不变。仅升级插件即可（引擎侧零改动——解析的是既有落盘文本）。
+Worker 底栏默认两行。第一行显示角色、节点、标题和状态，右侧有回报与目标树按钮。空间充足时补充项目目标、执行人和轮次。第二行显示任务目标或回报摘要，右侧通常显示三个快捷文件，超宽栏可显示五个并补充节点完成进度。非 UX 节点优先展示需求和关联的 `final.html`。窄栏自动缩减快捷入口和按钮文字。点击文件在当前会话右侧栏预览，未产出的文档不可点。旧任务缺少结构化文档时展示原任务文本。
 
-## UX 视觉稿行（v0.5.0，ux-mockup-links）
+回报命令、节点回报、目标树和文件列表共用展开区，一次只打开一项。文件与回报内容最高占窗口高度的 32%，上限 260px。Planner 在收起时汇总直交任务数和待回调数，展开后可滚动查看各任务结果。
 
-UX 的 Phase 2.5 视觉稿落盘在任务归档的约定目录 `design/mockups/`（`final.html` 定稿 / `index.html` 对比页 / 方向探索素材 / `images/` 参考图），**不注册** task.json designDocs（那里只有规格 `.md`），因此从不在 node.task 文本里。宿主半边在聚合时**按约定枚举**该目录（`listMockupLinks`，`ux-mockup-links`）：只收视觉产物扩展名 `.html` / `.png`（`manifest.json` 是对比页数据源，不收），确定性排序（`final.html` → `index.html` → 其余按名序），每节点 chip 上限 8、目录遍历护栏 256 条，经 wire 的 `nodes[].docs.mockups` 透出；同一归档每次聚合只枚举一次（阶段链 UX→DEV→QA 节点共享缓存）。
+## UX 节点设计稿（v0.14.0）
 
-Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可换行 chip 容器）——chip 点击同样经 `ctx.workspaces.openPath` 打开：`.html` 视觉稿用默认浏览器直接渲染，`.png` 用系统看图器。**零退化契约**沿用：归档无 `design/mockups/` 目录 → `mockups: []` → 不渲染该行；非桥接节点 `docs` 为 null，行为与 v0.4.0 逐字节一致。引擎侧零改动（枚举的是 UX 既有落盘约定）。
+UX 会话标题栏右侧显示设计稿图标、名称和数量。标题行宽度不超过 460px 时只显示图标和数量。打开后，对比页排在最前面，候选稿按清单顺序编号，原型、流程图等标注类型。列表独立滚动，顶部保留当前节点和关闭按钮。提问占用输入区时仍可打开列表，选择文件后收起列表，在当前会话右侧栏预览，保留未提交的答案。按 Esc 可收起列表。交互脚本需要 DSH 开启 Coding Tools。如果对比页的相对路径 iframe 无法加载，可以直接点各候选方案。
+
+底栏优先展示方案对比和候选稿，点击「设计稿」可按可用宽度分列查看全部设计稿。详情浮窗优先展示当前 UX 节点的设计稿。节点卡片、详情浮窗和标题栏使用相同的设计稿列表，按方案对比、候选方案、视觉稿、交互原型、流程图和分支预览分组。需求和本任务的 UX 附件默认折叠。归属优先取 `bridge.json` 的节点任务映射，缺失时按任务容器或唯一匹配的需求路径恢复。无法归属的共享稿不列入 UX 列表。
+
+- 多任务对比页和清单放在 `design/mockups/tasks/<taskId>/` 下。清单只引用同目录 HTML。旧归档兼容 `index-<slug>.html`、`manifest-<slug>.json`、`mockup-<slug>.html` 和匹配 UX 附件的 `taskindex-<slug>.json`。单任务还兼容根目录对比页和清单。
+- 原型按需求文件名精确匹配 `design/prototypes/<slug>.html`、A/B 版本、流程图及补充说明。分支按当前归档和工作区内的任务号关联，只展示有效草稿或已合并分支的 `preview.html`。分支预览可能从应用首页开始，列表显示所属模块。
+- 多任务归档的整体终稿不进入个人候选列表。下游节点根据 `final-index.json` 中的任务关联打开共享 `final.html`，交接资格仍由引擎判断。
+
+构建后运行 `node tests/ux-docs.mjs` 和 `node tests/ux-header.mjs`。后者使用 `DSH_CHECKOUT` 指向的 pnpm 依赖和本机 Edge，可通过 `BROWSER_CHANNEL` 切换浏览器。
 
 > **v0.5.1（头部溢出修复）**：卡片头部行的 `id · 任务标题`（`.rdgt-run`）与轮次/runId 等元信息（`.rdgt-meta`）原为 `flex:none` 不可收缩、无省略号——长任务标题或长 runId 会把内容顶出卡片圆角框。两者改为 `flex:0 1 auto` + `min-width:0` + 单行省略号：空间不足时按需截断（完整任务文本仍在头部悬停 tooltip 里），不再溢出。
 
@@ -34,8 +42,8 @@ Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可�
 
 症状：条带轮询 `GET /rdd-goal-tree/runs` 慢到等不到应答（11 run × ~84 节点 ≈ 300+ 次串行 fs 操作 ≈ 3s/请求，条带 + liveness 探针 + watcher 扫描全都触发全量聚合）。三层修复（产物行为对客户端兼容：字段只增不减语义）：
 
-1. **L1 并行化**（`aggregateOneRun`）：run 之间 `Promise.all`；run 内 manifest/tree/round-log/planner/claims 并发读；全部节点的 doc-link stat 与 mockup 目录游走并发解析（`mockupsByArchive` 缓存 in-flight Promise，阶段链兄弟节点共享同一次游走）。输出与串行管线一致（同视图、同排序、同容错）。
-2. **L2 缓存 + liveness 捷径**：per-run 聚合缓存，键 = `manifest.json`/`state/tree.json`/`state/round-log.jsonl`/`state/planner.json`/`state/claims/*` 的 mtime+size 指纹（任一变化才重聚合），2s TTL 防抖 floor（窗口内直接复用缓存对象，零 stat）；缓存只覆盖 run 状态文件——归档侧文档/视觉稿的出现随下一次 tree.json 写入（claim/settle/prune/graft 必写）生效。节点键 liveness 探针改直读 `state/claims/<node>.json` 副车（不再全量聚合）；`state/ledger.jsonl` 与统一决策账本 `decisions.jsonl` 每次现读（不进指纹，追加即生效）——决策账本自 planner-midrun-derive 起位于**归档根** `.rdd/changes/archive/<归档名>/`（旧 run 目录位置仅作 legacy 兜底），路径经该 run 的 `bridge.json` → `archive_rel` 解析：watcher 必须读引擎实际写入的同一份账本，否则 AutoMode 升级投递会静默断链。
+1. **L1 并行化**（`aggregateOneRun`）：run 之间 `Promise.all`；run 内 manifest/tree/round-log/planner/claims 并发读；节点共享同一次聚合中的目录与清单读取。输出与串行管线一致（同视图、同排序、同容错）。
+2. **L2 缓存 + liveness 捷径**：per-run 聚合缓存，键 = `manifest.json`/`state/tree.json`/`state/round-log.jsonl`/`state/planner.json`/`state/claims/*` 的 mtime+size 指纹（任一变化才重聚合），2s TTL 防抖 floor（窗口内直接复用缓存对象，零 stat）；从 v0.14.0 开始还检查归档任务、清单、工作区和产物目录的变化。点击设计稿时主动请求刷新，正常轮询周期为 15 秒。节点键 liveness 探针改直读 `state/claims/<node>.json` 副车（不再全量聚合）；`state/ledger.jsonl` 与统一决策账本 `decisions.jsonl` 每次现读（不进指纹，追加即生效）——决策账本自 planner-midrun-derive 起位于**归档根** `.rdd/changes/archive/<归档名>/`（旧 run 目录位置仅作 legacy 兜底），路径经该 run 的 `bridge.json` → `archive_rel` 解析：watcher 必须读引擎实际写入的同一份账本，否则 AutoMode 升级投递会静默断链。
 3. **L3 载荷瘦身**：`/runs` 默认只返回摘要——run 级标量全保留（state/census/budget/updatedAt），节点只带 census 字段（`id/title/type/status/claimedBy/claimSessionId/blockedBy/parent/depth/role`，视图门控与树列表所需；`role` 是角色芯片 duty 缺失回退的源，必须随 slim 下发），重字段（task 全文/docs/verdict/confidence）仅「有**活跃** claim 会话的 run」（claim 副车会话在 agents 注册表存活——worker 视图要渲染；历史 claim/死会话的 run 一律 slim）或 `?run=<runId>` 详情表单返回；响应加 `detail: true|false` 标记。**老客户端仍可用**（所读字段全在，slim 节点只是树列表 tooltip 退化到标题）；新客户端对展开的 slim run 经 `&run=` 回填详情（`useRunDetail`，按 runId 校验防串树——旧宿主应答全量列表时安全降级）。
 
 构建环境修复（挂账⑤）：包内 devDependencies 固定 `typescript@5.9.3` + `@types/node`（此前检出链回退到 DSH checkout 的 tsc 6.x，报 `baseUrl` 弃用），host tsconfig 加 `"types": ["node"]`。
@@ -93,7 +101,7 @@ Worker 视图在需求/设计文档行之后渲染**「视觉稿」行**（可�
 
 ## Worker 回调（v0.2.0）
 
-宿主半边带一个 ledger 监视器（默认 5s，仅扫描该端点服务过的仓库，LRU 上限 8 个；扫描互斥——慢扫描（冷缓存/夹具 run 洪峰）超过周期间时丢弃重叠节拍，不并发重入投递臂）：发现**新的 report 账目行**或（纯自动模式 run 的）**open 升级条目**且该 run 绑定了规划者会话时，经 `agent.send(msg, 'next-turn', true)`（goal round driver 同款持久队列边界 **+ 唤醒驱动**）向规划者会话投递一条插件消息——report 为节点/worker/verdict/confidence/账目号 + settle/prune/graft 行动提示；升级为 checkpoint/风险/规则 + 呈用户与 `decide -Kind resolution` 回填指引（`decision <id>` 去重命名空间，与 ledger `L<n>` 天然隔离）。**投递送达即唤醒**：空闲的规划者会话被立即唤醒开轮消费（送达但不唤醒 = 无人值守时回调永久积压，已裁决为交付缺陷）；按 entry 幂等——内存 set + 规划者 pending inbox 扫描（**精确 token 匹配**：`ledger L2` 不再误配 `ledger L21` 的前缀子串）+ run 级 `.callback-delivered.json` 持久 marker（**按 run 串行 + 临时文件原子替换**：并发写不再互相覆盖丢 marker、崩溃不再留下半文件导致重启全量重放）三重去重，插件/宿主重启不重放；共享同一归档账本的多条 run（replan/midrun-derive）对同一升级只投一次（按账本文件去重，首条 run 承载）。
+宿主半边带一个 ledger 监视器（默认 5s，仅扫描该端点服务过的仓库，LRU 上限 8 个；扫描互斥——慢扫描（冷缓存/夹具 run 洪峰）超过周期间时丢弃重叠节拍，不并发重入投递臂）：发现**新的 report 账目行**或（纯自动模式 run 的）**open 升级条目**且该 run 绑定了规划者会话时，唤醒式投递一条插件消息。空闲的 Planner 使用 `next-turn` 开轮，正在运行的 Planner 使用 `next-step`，在当前工具步骤结束后进入下一次推理。等待用户回答时不强行打断当前轮次。report 为节点/worker/verdict/confidence/账目号 + settle/prune/graft 行动提示；升级为 checkpoint/风险/规则 + 呈用户与 `decide -Kind resolution` 回填指引（`decision <id>` 去重命名空间，与 ledger `L<n>` 天然隔离）。**投递送达即唤醒**；按 entry 幂等——内存 set + 规划者 pending inbox 扫描（**精确 token 匹配**：`ledger L2` 不再误配 `ledger L21` 的前缀子串）+ run 级 `.callback-delivered.json` 持久 marker（**按 run 串行 + 临时文件原子替换**：并发写不再互相覆盖丢 marker、崩溃不再留下半文件导致重启全量重放）三重去重，插件/宿主重启不重放；共享同一归档账本的多条 run（replan/midrun-derive）对同一升级只投一次（按账本文件去重，首条 run 承载）。
 
 ## 构建与冒烟（codeRDD 仓）
 

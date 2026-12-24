@@ -27,21 +27,15 @@
  * not-yet-produced doc (design pending) renders disabled.
  * Every non-matching task keeps the legacy single-line rendering.
  *
- * UX mockup chips (ux-mockup-links): the host half additionally enumerates the
- * archive's design/mockups/ directory (final.html / gallery page / direction
- * artifacts) into docs.mockups; the worker view renders them as a wrapped
- * "mockups" chip row — a click opens the visual through the same sidebar
- * channel (an .html mockup renders in the Sidebar's html preview). An archive
- * without mockups simply renders no row.
+ * UX sessions can also reach their designs from the header utilities while
+ * the composer is occupied by a question. Both surfaces share the run feed.
  *
  * Loading, absent, and empty states render nothing at all (the GoalBar
  * posture). All framework imports are type-only except React (baseline module
- * table) — the bundle's runtime requires are exactly `react`, `react/jsx-runtime`,
- * and `@deepseek-ai/dsh-client-ui-primitives`.
+ * table) — the bundle's runtime requires are `react` and `react/jsx-runtime`.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconGoalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the ui-conversation SlotMap merge (the conversation.input.dock seat),
 // the ui-renderer Context merge (ctx.slots), the ui-session standard-kit merge (useSessions
@@ -57,6 +51,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { pickGoalTreeView } from './view-picker.js'
 import { roleLabelOf } from './role-label.js'
 import { SessionBadgeHover, SessionBadgeMark, SessionNodeMark } from './session-badges.js'
+import { UxDesigns, designGroups, DesignMenu, DESIGN_CSS } from './designs.js'
 import { DETAIL_CSS, NODE_DETAIL_KIND, nodeDetailAddress, nodeDetailRect, registerNodeDetailTab } from './node-detail.js'
 
 // Test-facing surface of the detail float (node-detail-float): the address
@@ -103,6 +98,23 @@ const zh = {
   'mine.req': '需求文档',
   'mine.design': '设计文档',
   'mine.mockup': '视觉稿',
+  'ux.title': '设计稿',
+  'ux.close': '关闭设计稿',
+  'dock.command': '回报命令',
+  'dock.report': '节点回报',
+  'dock.files': '文件',
+  'dock.waiting': '等待上游返工',
+  'dock.direct': '直交',
+  'dock.delivered': '已回调',
+  'dock.undelivered': '待回调',
+  'ux.empty': '当前节点还没有可预览的设计稿',
+  'ux.gallery': '方案对比',
+  'ux.variant': '候选方案',
+  'ux.prototype': '交互原型',
+  'ux.branch': '分支预览',
+  'ux.draft': '视觉稿',
+  'ux.flow': '流程图',
+  'ux.refs': '需求与附件',
   'docs.open': '点击打开',
   'docs.missing': '未产出',
   'task.reportNext': '完成后回报：goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -ClaimId <claim_id> -CallbackFile <callback.json>',
@@ -210,7 +222,7 @@ const zh = {
   'nd.notFound': '节点不存在或已随 run 变化',
   'nd.hostUnsupported': '当前宿主不支持节点详情，请升级宿主或插件',
   'nd.loading': '正在获取…',
-  'nd.updated': '已更新 {n} 秒前',
+  'nd.updated': '{n} 秒前更新',
   'nd.autoRefresh': '每 15 秒自动刷新',
   'nd.readonly': '只读',
 } as const
@@ -241,6 +253,23 @@ const en = {
   'mine.req': 'requirement',
   'mine.design': 'design',
   'mine.mockup': 'mockups',
+  'ux.title': 'Designs',
+  'ux.close': 'Close designs',
+  'dock.command': 'Report command',
+  'dock.report': 'Report',
+  'dock.files': 'Files',
+  'dock.waiting': 'Awaiting rework',
+  'dock.direct': 'Direct',
+  'dock.delivered': 'Delivered',
+  'dock.undelivered': 'Awaiting delivery',
+  'ux.empty': 'No designs yet for this node',
+  'ux.gallery': 'Compare',
+  'ux.variant': 'Options',
+  'ux.prototype': 'Prototype',
+  'ux.branch': 'Branch preview',
+  'ux.draft': 'Mockup',
+  'ux.flow': 'Flow',
+  'ux.refs': 'Requirement and notes',
   'docs.open': 'click to open',
   'docs.missing': 'not produced',
   'task.reportNext': 'when done, report: goal-tree-leaf.cmd -Command report -RunId {run} -Worker {worker} -ClaimId <claim_id> -CallbackFile <callback.json>',
@@ -367,24 +396,14 @@ const NS = 'rddGoalTree'
 
 // ── wire view (mirrors the host half's aggregateGoalTrees output) ────────────
 
-/** One clickable doc pointer (node-doc-links): display spelling + open target. */
-interface DocLinkView {
-  /** Archive-relative spelling exactly as the task text carries it. */
-  rel: string
-  /** Absolute path — what the sidebar file address carries on click. */
-  abs: string
-  /** Host-side stat: false renders a disabled "not produced" chip. */
-  exists: boolean
-}
+type DocLinkView = import('./node-detail.js').NodeDocLink
 
-/** The structured decomposition of a bridge node's task text; null otherwise. */
 interface NodeDocsView {
   goal: string
   stage: string
   duty: string | null
   requirement: DocLinkView | null
   designs: DocLinkView[]
-  /** UX mockups enumerated from the archive's design/mockups/ (ux-mockup-links). */
   mockups: DocLinkView[]
 }
 
@@ -551,75 +570,83 @@ interface GoalTreeRunView {
 
 const POLL_MS = 15_000
 
-/** Poll the host endpoint for the repository's runs; undefined = not loaded / no cwd. */
-function useGoalTreeRuns(cwd: string | undefined): GoalTreeRunView[] | undefined {
-  const [runs, setRuns] = useState<GoalTreeRunView[] | undefined>(undefined)
+// One in-flight request and one timer per feed, even with several sessions
+// sharing a repository. Discard a feed as soon as the last surface unmounts.
+type RunListener = (value: GoalTreeRunView[]) => void
+interface RunFeed {
+  listeners: Set<RunListener>
+  value?: GoalTreeRunView[]
+  load: () => void
+  dispose: () => void
+}
+const runFeeds = new Map<string, RunFeed>()
 
-  useEffect(() => {
-    if (cwd === undefined || cwd === '') {
-      setRuns(undefined)
-      return
-    }
-    let alive = true
-    const load = async (): Promise<void> => {
-      try {
-        const res = await fetch(`/rdd-goal-tree/runs?cwd=${encodeURIComponent(cwd)}`)
-        if (!res.ok) return
-        const json = (await res.json()) as { runs?: GoalTreeRunView[] }
-        if (alive && Array.isArray(json.runs)) setRuns(json.runs)
-      } catch {
-        // transient transport failure: keep the previous snapshot
+function startRunFeed(url: string, poll: boolean): RunFeed {
+  let busy = false
+  const load = async (): Promise<void> => {
+    if (busy) return
+    busy = true
+    try {
+      const res = await fetch(url)
+      if (!res.ok) return
+      const json = await res.json() as { runs?: GoalTreeRunView[] }
+      if (Array.isArray(json.runs)) {
+        feed.value = json.runs
+        for (const listener of feed.listeners) listener(json.runs)
       }
+    } catch {
+      // Keep this feed's last good snapshot during transient transport errors.
+    } finally {
+      busy = false
     }
-    void load()
-    const timer = setInterval(() => { void load() }, POLL_MS)
-    const onVisible = (): void => { if (!document.hidden) void load() }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      alive = false
+  }
+  const timer = poll ? setInterval(load, POLL_MS) : undefined
+  const onVisible = (): void => { if (!document.hidden) void load() }
+  if (poll) document.addEventListener('visibilitychange', onVisible)
+  const feed: RunFeed = {
+    listeners: new Set(), load,
+    dispose() {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [cwd])
-
-  return runs
+      runFeeds.delete(url)
+    },
+  }
+  runFeeds.set(url, feed)
+  void load()
+  return feed
 }
 
-/**
- * Backfill the picked run's full detail when the poll payload shipped it
- * slim (plugin-perf L3): the default /runs response omits task texts and
- * doc rows for runs without a live claim session; the planner/plain bar expands
- * the tree from the detail form (`&run=<runId>`). One fetch per (cwd,
- * runId) — the worker view's run always ships full (its claim binding
- * forces detail), so this stays a planner/plain-only path. An old host
- * (no ?run support) answers with its full list; the runId guard discards
- * the mismatch and the slim rendering (titles) stays — never a wrong tree.
- */
-function useRunDetail(cwd: string | undefined, run: GoalTreeRunView | undefined): GoalTreeRunView | undefined {
-  const [detail, setDetail] = useState<GoalTreeRunView | undefined>(undefined)
-  const runId = run?.runId
-  const wantDetail = run !== undefined && run.detail !== true
-
+function useRunFeed(url: string | undefined, poll = true): GoalTreeRunView[] | undefined {
+  const [snapshot, setSnapshot] = useState<{ url: string; runs: GoalTreeRunView[] }>()
   useEffect(() => {
-    if (!wantDetail || cwd === undefined || cwd === '' || runId === undefined) {
-      setDetail(undefined)
-      return
+    if (!url) return
+    const feed = runFeeds.get(url) ?? startRunFeed(url, poll)
+    const receive: RunListener = runs => setSnapshot({ url, runs })
+    feed.listeners.add(receive)
+    if (feed.value) receive(feed.value)
+    return () => {
+      feed.listeners.delete(receive)
+      if (!feed.listeners.size) feed.dispose()
     }
-    let alive = true
-    fetch(`/rdd-goal-tree/runs?cwd=${encodeURIComponent(cwd)}&run=${encodeURIComponent(runId)}`)
-      .then(res => (res.ok ? res.json() : undefined))
-      .then((json: { runs?: GoalTreeRunView[] } | undefined) => {
-        if (alive && json !== undefined && Array.isArray(json.runs) && json.runs[0]?.runId === runId) {
-          setDetail(json.runs[0])
-        }
-      })
-      .catch(() => {
-        // transient transport failure: keep the slim rendering
-      })
-    return () => { alive = false }
-  }, [cwd, runId, wantDetail])
+  }, [url, poll])
+  return snapshot?.url === url ? snapshot?.runs : undefined
+}
 
-  return detail
+function usePickedRun(cwd: string | undefined, sessionId: string) {
+  const url = cwd ? '/rdd-goal-tree/runs?cwd=' + encodeURIComponent(cwd) : undefined
+  const runs = useRunFeed(url)
+  const picked = runs && pickGoalTreeView(runs, sessionId)
+  const extra = url && picked && picked.run.detail === false
+    ? url + '&run=' + encodeURIComponent(picked.run.runId) : undefined
+  const detail = useRunFeed(extra, picked?.view === 'worker')?.[0]
+  if (!picked) return undefined
+  const run = detail && detail.runId === picked.run.runId ? enrichWithDetail(picked.run, detail) : picked.run
+  const node = picked.view === 'worker' ? run.nodes.find(n => n.id === picked.node.id) : undefined
+  const refresh = (): void => {
+    if (url) runFeeds.get(url)?.load()
+    if (extra) runFeeds.get(extra)?.load()
+  }
+  return { run, node, view: picked.view, refresh }
 }
 
 /**
@@ -663,39 +690,159 @@ const STATUS_VISUAL: Record<string, { tone: StageTone; className: string }> = {
 }
 
 const CSS = `
-.rdgt-dock{box-sizing:border-box;width:calc(100% - 2*var(--dsh-composer-side-clearance,0px));margin:0 auto}
-.rdgt-card{box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,760px);border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.35));background:var(--dsw-specific-tip,rgba(127,127,127,.08));border-radius:12px;margin:0 auto;padding:4px 6px 4px 12px;display:flex;flex-direction:column;max-height:max(260px,calc(100vh - 200px));min-height:0;overflow:hidden}
-.rdgt-head{display:flex;align-items:center;gap:10px;min-height:30px;width:100%;background:none;border:none;cursor:pointer;padding:0;color:inherit;text-align:left;font:inherit;flex:none}
-.rdgt-glyph{color:var(--dsw-alias-label-tertiary,#888);flex:none;display:inline-flex}
-.rdgt-title{color:var(--dsw-alias-label-primary,#eee);flex:none;font-size:13px;font-weight:500;line-height:22px}
-.rdgt-run{color:var(--dsw-alias-label-secondary,#aaa);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:20px;font-family:ui-monospace,Consolas,monospace}
-.rdgt-badge{flex:none;font-size:11px;line-height:18px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.4));color:var(--dsw-alias-label-secondary,#aaa)}
-.rdgt-badge[data-running='1']{color:var(--dsw-alias-state-business-primary,#4c8dff);border-color:currentColor}
-.rdgt-badge[data-mine='1']{color:var(--dsw-alias-state-business-primary,#4c8dff);border-color:currentColor}
-.rdgt-badge[data-mine='2']{color:var(--dsw-alias-state-warning-primary,#e0a23a);border-color:currentColor}
-.rdgt-badge[data-mine='3']{color:var(--dsw-alias-state-success-primary,#3fb96f);border-color:currentColor}
-.rdgt-meta{color:var(--dsw-alias-label-secondary,#aaa);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:20px}
-.rdgt-counts{color:var(--dsw-alias-label-tertiary,#888);flex:none;font-size:12px;line-height:20px;white-space:nowrap}
-.rdgt-goal{min-width:0;color:var(--dsw-alias-label-primary-dimmed,#999);text-overflow:ellipsis;white-space:nowrap;overflow:hidden;flex:1;font-size:13px;line-height:20px}
-.rdgt-chevron{color:var(--dsw-alias-label-tertiary,#888);flex:none;display:inline-flex}
+.rdgt-dock{
+  --dock-ink:var(--dsw-alias-label-primary,CanvasText);
+  --dock-sub:var(--dsw-alias-label-secondary,#717785);
+  --dock-muted:var(--dsw-alias-label-tertiary,#888);
+  --dock-line:var(--dsw-alias-border-l2,#8883);
+  --dock-link:var(--dsw-alias-link,#4868b2);
+  --dock-tint:color-mix(in srgb,var(--dock-link) 9%,transparent);
+  box-sizing:border-box;width:calc(100% - 2*var(--dsh-composer-side-clearance,0px));margin:0 auto;
+}
+.rdgt-card{
+  box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,760px);
+  border:1px solid var(--dock-line);background:var(--dsw-specific-tip,#8881);color:var(--dock-ink);
+  border-radius:12px;margin:0 auto;padding:6px 8px 6px 12px;container:rdgt-dock / inline-size;
+  display:flex;flex-direction:column;max-height:max(260px,calc(100vh - 200px));min-height:0;overflow:hidden;
+}
+.rdgt-head,.rdgt-toolbar,.rdgt-actions,.rdgt-context,.rdgt-headLine,.rdgt-headInfo,.rdgt-counts,.rdgt-quickFiles{
+  display:flex;align-items:center;gap:9px;min-width:0;white-space:nowrap;line-height:20px;font-size:12px;
+}
+.rdgt-toolbar,.rdgt-context{flex:none}
+.rdgt-head,.rdgt-action,.rdgt-quickFile{
+  cursor:pointer;box-sizing:border-box;font-family:inherit;background:none;border:none;
+  color:inherit;text-align:left;margin:0;padding:0;border-radius:7px;
+}
+.rdgt-head{flex:1;height:28px;font-size:13px}
+.rdgt-head svg,.rdgt-action svg,.rdgt-quickFile svg{flex:none}
+.rdgt-title{display:inline-flex;align-items:center;gap:5px;color:var(--dock-link);font-weight:600;font-size:12px}
+.rdgt-goal,.rdgt-brief,.rdgt-owner,.rdgt-run,.rdgt-quickFile>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rdgt-goal{font-weight:600;font-size:13px}
+.rdgt-head:hover .rdgt-goal{color:var(--dock-link)}
+.rdgt-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dock-sub);margin-right:auto}
+.rdgt-badge::before{content:"";height:6px;width:6px;background:var(--rdgt-dot,currentColor);border-radius:50%}
+.rdgt-badge[data-running='1'],.rdgt-badge[data-mine='1']{--rdgt-dot:var(--dsw-alias-state-business-primary,#4c8dff)}
+.rdgt-badge[data-mine='2']{--rdgt-dot:var(--dsw-alias-state-warning-primary,#e0a23a)}
+.rdgt-badge[data-mine='3']{--rdgt-dot:var(--dsw-alias-state-success-primary,#3fb96f)}
+.rdgt-owner,.rdgt-roundInfo,.rdgt-headInfo{color:var(--dock-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.rdgt-owner{max-width:17%}
+.rdgt-roundInfo{padding-right:4px}
+.rdgt-run{font:12px/18px ui-monospace,Consolas,monospace;color:var(--dock-muted)}
+.rdgt-toolbar .rdgt-run{flex:none;max-width:16%}
+.rdgt-actions{gap:5px;flex:none}
+.rdgt-action,.rdgt-quickFile{
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;height:27px;
+  padding:0 8px;line-height:18px;font-size:12px;font-weight:500;color:var(--dock-sub);
+}
+.rdgt-action{
+  flex:none;background:var(--dsw-alias-bg-layer-2,Canvas);border:1px solid var(--dock-line);
+  box-shadow:0 1px 2px color-mix(in srgb,var(--dock-line) 30%,transparent);
+}
+.rdgt-action svg:last-child{width:12px;color:var(--dock-muted)}
+.rdgt-action:hover,.rdgt-planHead:hover .rdgt-action{border-color:color-mix(in srgb,var(--dock-link) 40%,transparent);color:var(--dock-link)}
+.rdgt-action[aria-expanded=true],.rdgt-planHead[aria-expanded=true] .rdgt-action{
+  background:var(--dock-tint);border-color:color-mix(in srgb,var(--dock-link) 25%,transparent);color:var(--dock-link);box-shadow:none;
+}
+.rdgt-action[aria-expanded=true] svg:last-child,.rdgt-planHead[aria-expanded=true] .rdgt-action svg:last-child{transform:rotate(180deg);color:inherit}
+.rdgt-head:focus-visible,.rdgt-action:focus-visible,.rdgt-quickFile:focus-visible,.rdgt-doc:focus-visible{outline:2px solid var(--dock-link);outline-offset:1px}
+.rdgt-context{height:24px;margin-top:3px;gap:8px;color:var(--dock-sub)}
+.rdgt-brief{flex:1;line-height:20px}
+.rdgt-brief>span{color:var(--dock-muted);margin-right:7px}
+.rdgt-quickFiles{gap:4px;max-width:59%}
+.rdgt-progress{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dock-sub);font-variant-numeric:tabular-nums}
+.rdgt-progress>span{width:64px;height:5px;border-radius:4px;overflow:hidden;background:var(--dock-line)}
+.rdgt-progress i{display:block;height:100%;background:var(--dock-link);border-radius:inherit}
+.rdgt-quickFile{min-width:0;height:23px;padding:0 6px;font-weight:400}
+.rdgt-quickFile[data-kind=gallery]{flex:none;background:var(--dock-tint);color:var(--dock-link)}
+.rdgt-quickFile[data-kind=variant]>span:first-child,.rdgt-action b{
+  flex:none;min-width:16px;border-radius:4px;background:var(--dsw-alias-bg-layer-2,Canvas);
+  font:500 11px/16px ui-monospace,Consolas,monospace;text-align:center;
+}
+.rdgt-quickFile:enabled:hover,.rdgt-action[data-panel=files]:hover{background:var(--dock-tint);color:var(--dock-link)}
+.rdgt-quickFile:disabled{color:var(--dock-muted);cursor:default}
+.rdgt-action[data-panel=files]{height:23px;box-shadow:none}
+.rdgt-action[data-panel=files]:not([aria-expanded=true]){background:none;border-color:transparent}
+.rdgt-planHead{flex:none;width:100%}
+.rdgt-headLine{flex:1}
+.rdgt-headInfo .rdgt-run{max-width:20cqi}
+.rdgt-project{max-width:32%;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--dock-muted)}
+.rdgt-head .rdgt-title{max-width:18%;overflow:hidden;flex:none}
+.rdgt-counts>span{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.rdgt-counts>span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--rdgt-status,var(--dock-muted))}
+.rdgt-counts .rdgt-st-reported::before{border-radius:1px;transform:rotate(45deg)}
+.rdgt-counts .rdgt-st-pending::before{background:none;box-shadow:inset 0 0 0 1px var(--dock-muted)}
+.rdgt-counts .rdgt-blockedHead::before{background:var(--dsw-alias-state-error-primary,#c53b40)}
+@container rdgt-dock (max-width:1020px){
+  .rdgt-counts .rdgt-countLabel,.rdgt-progress,.rdgt-quickFile:nth-child(n+4){display:none}
+}
+@container rdgt-dock (max-width:830px){
+  .rdgt-project{display:none}
+}
+.rdgt-counts{gap:8px;color:var(--dock-sub)}
+.rdgt-counts:empty{display:none}
+@container rdgt-dock (max-width:790px){
+  .rdgt-headInfo .rdgt-run{display:none}
+  .rdgt-headInfo{gap:6px}
+}
+@container rdgt-dock (max-width:625px){
+  .rdgt-owner,.rdgt-roundInfo,.rdgt-actions svg:last-child{display:none}
+  .rdgt-planHead{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px}
+  .rdgt-planHead>.rdgt-action{grid-column:2;grid-row:1/3}
+  .rdgt-headInfo{gap:10px;font-size:11px}
+  .rdgt-headInfo .rdgt-counts{font-size:11px;gap:4px}
+  .rdgt-quickFile:nth-child(n+3){display:none}
+  .rdgt-quickFiles{max-width:52%}
+}
+@container rdgt-dock (max-width:465px){
+  .rdgt-toolbar,.rdgt-head,.rdgt-headLine,.rdgt-context{gap:6px}
+  .rdgt-action>span,.rdgt-title svg{display:none}
+  .rdgt-action{padding:0 6px}
+  .rdgt-context:has(.rdgt-quickFiles) .rdgt-brief{display:none}
+  .rdgt-quickFiles{max-width:none;flex:1}
+  .rdgt-quickFile:nth-child(3){display:inline-flex}
+  .rdgt-headInfo{grid-column:1/-1;gap:5px}
+  .rdgt-planHead>.rdgt-action{grid-row:1}
+  .rdgt-planHead>.rdgt-action svg:last-child{display:none}
+  .rdgt-head .rdgt-title{max-width:22%}
+}
+@container rdgt-dock (max-width:335px){
+  .rdgt-quickFile:nth-child(n+2){display:none}
+  .rdgt-headInfo{flex-wrap:wrap;gap:0 6px}
+  .rdgt-toolbar .rdgt-badge{width:6px;overflow:hidden;flex:none}
+  .rdgt-badge::before{flex:none}
+}
 .rdgt-body{margin:1px 0 2px;padding:0 2px;display:flex;flex-direction:column;gap:1px;flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-.rdgt-task{color:var(--dsw-alias-label-primary,#ddd);font-size:12px;line-height:19px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.rdgt-row{display:flex;align-items:baseline;gap:8px;min-width:0}
+.rdgt-row{display:flex;align-items:baseline;gap:2px 8px;min-width:0}
 .rdgt-rowWrap{flex-wrap:wrap}
 .rdgt-rowLabel{color:var(--dsw-alias-label-tertiary,#888);flex:none;font-size:11px;line-height:19px}
 .rdgt-rowText{color:var(--dsw-alias-label-primary,#ddd);font-size:12px;line-height:19px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rdgt-doc{flex:none;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.4));border-radius:6px;color:var(--dsw-alias-state-business-primary,#4c8dff);cursor:pointer;font:inherit;font-size:11px;line-height:18px;padding:0 8px;margin:1px 6px 1px 0}
+.rdgt-doc{flex:0 1 auto;min-width:0;max-width:min(300px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.4));border-radius:6px;color:var(--dsw-alias-state-business-primary,#4c8dff);cursor:pointer;font:inherit;font-size:11px;line-height:18px;padding:0 8px;margin:1px 6px 1px 0}
 .rdgt-doc:hover{border-color:currentColor}
 .rdgt-doc[data-missing='1']{color:var(--dsw-alias-label-tertiary,#666);border-style:dashed;cursor:default}
 .rdgt-hint{color:var(--dsw-alias-label-tertiary,#888);font-size:11px;line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:none}
-.rdgt-hint[data-kind='reported']{color:var(--dsw-alias-state-warning-primary,#e0a23a)}
-.rdgt-hint[data-kind='planner']{color:var(--dsw-alias-state-warning-primary,#e0a23a)}
-.rdgt-more{margin:0 0 4px 4px;background:none;border:none;cursor:pointer;padding:0;color:var(--dsw-alias-label-tertiary,#777);font-size:11px;line-height:18px;text-align:left;font:inherit;flex:none}
-.rdgt-more:hover{color:var(--dsw-alias-label-secondary,#aaa)}
-.rdgt-tree{margin:6px 0;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.03));flex:1 1 auto;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+.rdgt-hint[data-kind='reported']{color:var(--dock-sub);font-size:12px;margin-bottom:4px}
+.rdgt-notices{display:flex;align-items:center;gap:12px;min-width:0;flex:none;margin:1px 2px 2px;color:var(--dock-sub);font-size:12px;line-height:18px}
+.rdgt-notices>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rdgt-notices>span:last-child{flex:none;max-width:50%}
+.rdgt-notices>span:only-child{max-width:100%}
+.rdgt-directList{max-height:min(16vh,128px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:4px 12px}
+.rdgt-directList>div{font-size:12px;line-height:18px;overflow-wrap:anywhere;color:var(--dock-sub)}
+.rdgt-dock[data-view=worker] .rdgt-body{max-height:min(32vh,260px);margin:6px 0 0;padding:6px 2px 2px;border-top:1px solid var(--dock-line);scrollbar-width:thin}
+.rdgt-command{color:var(--dock-sub);font-size:12px;line-height:19px;overflow-wrap:anywhere}
+.rdgt-reportBody{display:grid;gap:4px 12px;grid-template-columns:minmax(0,1fr)}
+@container rdgt-dock (min-width:650px){
+  .rdgt-reportBody{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .rdgt-reportBody .rdgt-row:first-child,.rdgt-reportBody .rdgt-rowWrap{grid-column:1/-1}
+  .rdgt-body:has(>.rdgt-row){display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:6px 12px}
+}
+.rdgt-reportBody .rdgt-rowText{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dock-ink)}
+.rdgt-reportBody .rdgt-rowLabel{min-width:50px}
+.rdgt-card>.rdgt-tree,.rdgt-card>.rdgt-bridge{max-height:min(40vh,400px);scrollbar-width:thin}
+.rdgt-tree{margin:6px 0 0;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));border-radius:8px;background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.03));flex:1 1 auto;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
 .rdgt-treeBar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.25));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-tertiary,#888);font-size:11px;line-height:16px}
 .rdgt-treeSummary{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rdgt-treeToggle{flex:none;background:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:6px;color:var(--dsw-alias-label-secondary,#aaa);cursor:pointer;font:inherit;font-size:10px;line-height:16px;padding:0 6px}
+.rdgt-treeToggle{display:inline-flex;align-items:center;gap:4px;flex:none;background:var(--dsw-alias-bg-layer-2,Canvas);border:1px solid var(--dock-line);border-radius:6px;color:var(--dock-sub);cursor:pointer;font:inherit;line-height:20px;padding:0 6px}
+.rdgt-treeToggle svg{width:13px;height:13px}
 .rdgt-treeToggle:first-of-type{margin-left:auto}
 .rdgt-treeToggle:hover{color:var(--dsw-alias-label-primary,#eee);border-color:currentColor}
 .rdgt-treeToggle:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4c8dff);outline-offset:1px}
@@ -745,10 +892,6 @@ const CSS = `
 .rdgt-lineageNote{color:var(--dsw-alias-label-tertiary,#666);font-size:10px;min-width:0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;flex:1}
 .rdgt-lineageDead{opacity:.85}
 .rdgt-lineageDead .rdgt-itemTitle{text-decoration:line-through;text-decoration-color:var(--dsw-alias-label-tertiary,#777)}
-.rdgt-report{border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));border-radius:8px;margin:4px 0;padding:2px 8px}
-.rdgt-reportHead{display:flex;align-items:center;gap:8px;background:none;border:none;cursor:pointer;padding:2px 0;font:inherit;min-width:0;width:100%;text-align:left}
-.rdgt-reportSummary{color:var(--dsw-alias-label-secondary,#bbb);font-size:11px;line-height:18px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rdgt-reportBody{display:flex;flex-direction:column;gap:1px;padding:2px 0 4px 22px}
 .rdgt-bridge{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .rdgt-bridge>*+*{margin-top:6px}
 .rdgt-bridgeBar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;padding:4px 2px 6px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-tertiary,#888);font-size:10px;line-height:16px}
@@ -858,14 +1001,18 @@ function ensureCss(): void {
     const tag = document.createElement('style')
     tag.dataset.plugin = '@coderrdd/dsh-rdd-goal-tree'
     tag.dataset.pluginCss = tagId
-    tag.textContent = CSS + DETAIL_CSS
+    tag.textContent = CSS + DETAIL_CSS + DESIGN_CSS
     document.head.appendChild(tag)
   }
 }
 
-function Count({ label, glyph, value }: { label: string; glyph: string; value: number }): null | JSX.Element {
+function Count({ label, status, value }: { label: string; status: string; value: number }): null | JSX.Element {
   if (value <= 0) return null
-  return <span title={label}>{glyph}{value}</span>
+  return (
+    <span className={`rdgt-st-${status}`} title={label} aria-label={`${label} ${value}`}>
+      <span className="rdgt-countLabel">{label}</span>{value}
+    </span>
+  )
 }
 
 /**
@@ -1345,8 +1492,8 @@ function TreeCensusBar({ censusLine, t, onCollapseAll, onExpandAll }: {
   return (
     <div className="rdgt-treeBar">
       <span className="rdgt-treeSummary">{censusLine}</span>
-      <button type="button" className="rdgt-treeToggle" onClick={onCollapseAll}>{t('tree.collapseAll')}</button>
-      <button type="button" className="rdgt-treeToggle" onClick={onExpandAll}>{t('tree.expandAll')}</button>
+      <button type="button" className="rdgt-treeToggle" onClick={onCollapseAll}><DockIcon name="fold" />{t('tree.collapseAll')}</button>
+      <button type="button" className="rdgt-treeToggle" onClick={onExpandAll}><DockIcon name="unfold" />{t('tree.expandAll')}</button>
     </div>
   )
 }
@@ -1988,8 +2135,8 @@ function BridgeViewBar({ t, onCollapseAll, onExpandAll }: {
   return (
     <div className="rdgt-bridgeBar">
       <span className="rdgt-bridgeHint">{t('bridge.roundNote')}</span>
-      <button type="button" className="rdgt-treeToggle" onClick={onCollapseAll}>{t('tree.collapseAll')}</button>
-      <button type="button" className="rdgt-treeToggle" onClick={onExpandAll}>{t('tree.expandAll')}</button>
+      <button type="button" className="rdgt-treeToggle" onClick={onCollapseAll}><DockIcon name="fold" />{t('tree.collapseAll')}</button>
+      <button type="button" className="rdgt-treeToggle" onClick={onExpandAll}><DockIcon name="unfold" />{t('tree.expandAll')}</button>
     </div>
   )
 }
@@ -2291,66 +2438,44 @@ function DocChip({ doc, open, t }: { doc: DocLinkView; open: (abs: string) => vo
   )
 }
 
-/**
- * The click-expandable report digest (report-成果): the collapsed row shows
- * the worker's one-line summary; expanding reveals verdict/confidence/
- * verification plus the artifact chips (full report, citations, rework-round
- * reports) — every chip opens through the SAME sidebar channel as the task
- * doc chips. Tolerates every absent field (legacy payloads, slim runs).
- */
+/** Latest report detail, shown in the toolbar's shared expansion area. */
 function ReportDigestBlock({ report, t, openDoc = () => {} }: {
   report: ReportDigestView
   t: (key: GoalTreeKey) => string
   openDoc?: (abs: string) => void
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const summary = report.summary ?? ''
   return (
-    <div className="rdgt-report" data-expanded={expanded ? '1' : undefined}>
-      <button
-        type="button"
-        className="rdgt-reportHead"
-        aria-expanded={expanded}
-        onClick={() => { setExpanded(v => !v) }}
-      >
-        <span className="rdgt-chevron" aria-hidden>
-          {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
-        </span>
+    <div className="rdgt-reportBody">
+      <div className="rdgt-row">
         <span className="rdgt-rowLabel">{t('report.digest')}</span>
-        <span className="rdgt-reportSummary" title={summary}>
-          {summary !== '' ? (summary.length > 96 ? `${summary.slice(0, 96)}…` : summary) : t('report.none')}
-        </span>
-      </button>
-      {expanded && (
-        <div className="rdgt-reportBody">
-          <div className="rdgt-row">
-            <span className="rdgt-rowLabel">{t('report.verdict')}</span>
-            <span className="rdgt-rowText">{report.verdict ?? '—'}{report.confidence !== null ? ` · ${t('report.confidence')} ${report.confidence}` : ''}</span>
-          </div>
-          {report.verification !== null && (
-            <div className="rdgt-row" title={report.verification}>
-              <span className="rdgt-rowLabel">{t('report.verified')}</span>
-              <span className="rdgt-rowText">{report.verification}</span>
-            </div>
-          )}
-          {report.fullReport !== null && (
-            <div className="rdgt-row">
-              <span className="rdgt-rowLabel">{t('mine.design')}</span>
-              <DocChip doc={report.fullReport} open={openDoc} t={t} />
-            </div>
-          )}
-          {report.citations.length > 0 && (
-            <div className="rdgt-row rdgt-rowWrap">
-              <span className="rdgt-rowLabel">{t('report.citations')}</span>
-              {report.citations.map(doc => <DocChip key={doc.abs} doc={doc} open={openDoc} t={t} />)}
-            </div>
-          )}
-          {report.reworkReports.length > 0 && (
-            <div className="rdgt-row rdgt-rowWrap">
-              <span className="rdgt-rowLabel">{t('report.rework')}</span>
-              {report.reworkReports.map(doc => <DocChip key={doc.abs} doc={doc} open={openDoc} t={t} />)}
-            </div>
-          )}
+        <span className="rdgt-rowText">{report.summary || t('report.none')}</span>
+      </div>
+      <div className="rdgt-row">
+        <span className="rdgt-rowLabel">{t('report.verdict')}</span>
+        <span className="rdgt-rowText">{report.verdict ?? '—'}{report.confidence != null ? ` · ${t('report.confidence')} ${report.confidence}` : ''}</span>
+      </div>
+      {report.verification != null && (
+        <div className="rdgt-row" title={report.verification}>
+          <span className="rdgt-rowLabel">{t('report.verified')}</span>
+          <span className="rdgt-rowText">{report.verification}</span>
+        </div>
+      )}
+      {report.fullReport != null && (
+        <div className="rdgt-row">
+          <span className="rdgt-rowLabel">{t('dock.report')}</span>
+          <DocChip doc={report.fullReport} open={openDoc} t={t} />
+        </div>
+      )}
+      {report.citations?.length > 0 && (
+        <div className="rdgt-row rdgt-rowWrap">
+          <span className="rdgt-rowLabel">{t('report.citations')}</span>
+          {report.citations.map(doc => <DocChip key={doc.abs} doc={doc} open={openDoc} t={t} />)}
+        </div>
+      )}
+      {report.reworkReports?.length > 0 && (
+        <div className="rdgt-row rdgt-rowWrap">
+          <span className="rdgt-rowLabel">{t('report.rework')}</span>
+          {report.reworkReports.map(doc => <DocChip key={doc.abs} doc={doc} open={openDoc} t={t} />)}
         </div>
       )}
     </div>
@@ -2366,50 +2491,69 @@ function workerBadge(node: GoalTreeNodeView, t: (key: GoalTreeKey) => string): {
   return { text: t('mine.pending'), data: '0' }
 }
 
-/** The worker card's header row: identity, posture badge, budget, run goal. */
-function WorkerHead({ node, run, badge, t, onOpenNode }: {
-  node: GoalTreeNodeView
-  run: GoalTreeRunView
-  badge: { text: string; data: string }
+const dockIcons = {
+  fold: 'M7 4l5 5 5-5 M7 20l5-5 5 5',
+  unfold: 'M7 9l5-5 5 5 M7 15l5 5 5-5',
+  tree: 'M9 3h6v5H9z M12 8v4 M5 16v-4h14v4 M2 16h6v5H2z M16 16h6v5h-6z',
+  report: 'M5 3h10l4 4v14H5z M14 3v5h5 M9 14l2 2 4-5',
+  command: 'M3 4h18v16H3z M7 9l3 3-3 3 M13 15h4',
+  files: 'M2 6h8l2 2h10v12H2z M2 11h20',
+  compare: 'M3 5h18v14H3z M12 5v14 M6 9h3 M15 9h3',
+  up: 'M6 15l6-6 6 6',
+  node: 'M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10',
+}
+
+function DockIcon({ name }: { name: keyof typeof dockIcons }) {
+  return <svg width="15" height="15" aria-hidden="true" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    <path d={dockIcons[name]} />
+  </svg>
+}
+
+type DockPanel = 'tree' | 'report' | 'command' | 'files'
+
+/** Single-line shortcuts. The files drawer always has the full task-scoped list. */
+function dockFiles(docs: NodeDocsView) {
+  if (docs.stage === 'UX') return designGroups(docs.mockups).flatMap(({ group }) => group)
+  const final = docs.mockups.find(doc => /(?:^|\/)final\.html$/.test(doc.rel))
+  return [
+    ...(docs.requirement ? [docs.requirement] : []), ...(final ? [final] : []),
+    ...docs.designs, ...docs.mockups.filter(doc => doc !== final),
+  ]
+}
+
+function QuickFiles({ files, t, openDoc }: {
+  files: DocLinkView[]
   t: (key: GoalTreeKey) => string
-  onOpenNode: OpenNode
-}): JSX.Element {
+  openDoc: (abs: string) => void
+}) {
   return (
-    <div
-      className="rdgt-head"
-      title={node.task ?? node.title}
-      tabIndex={0}
-      onClick={() => { onOpenNode(node) }}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpenNode(node) } }}
-    >
-      <span className="rdgt-glyph" aria-hidden><IconGoalOutlineRegular size={14} /></span>
-      <span className="rdgt-title">{t('mine')}</span>
-      <span className="rdgt-run">{node.id} · {node.title}</span>
-      <span className="rdgt-badge" data-mine={badge.data}>{badge.text}</span>
-      {node.claimedBy !== null && <span className="rdgt-meta">@{node.claimedBy}</span>}
-      <span className="rdgt-meta">{t('round')} {run.roundsUsed}/{run.maxRounds}</span>
-      <span className="rdgt-meta">{run.runId}</span>
-      <span className="rdgt-goal">{run.goal}</span>
+    <div className="rdgt-quickFiles">
+      {files.slice(0, 5).map((doc, i) => {
+        const compare = doc.kind === 'gallery'
+        const label = compare ? t('ux.gallery') : doc.label || doc.rel.split('/').pop()
+        return (
+          <button key={doc.abs} type="button" className="rdgt-quickFile" data-kind={doc.kind}
+            title={doc.rel} disabled={!doc.exists} onClick={() => openDoc(doc.abs)}>
+            {compare && <DockIcon name="compare" />}
+            {doc.kind === 'variant' && <span aria-hidden>{i + (files[0]?.kind === 'gallery' ? 0 : 1)}</span>}
+            <span>{label}</span>
+            {!doc.exists && <span>{t('docs.missing')}</span>}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-/** The worker card's body top: structured doc rows, or the legacy task line. */
-function WorkerDocsBody({ docs, node, t, openDoc }: {
-  docs: NodeDocsView | null
-  node: GoalTreeNodeView
+function WorkerDocsBody({ docs, t, openDoc }: {
+  docs: NodeDocsView
   t: (key: GoalTreeKey) => string
   openDoc: (abs: string) => void
 }): JSX.Element {
-  if (docs === null) {
-    return <div className="rdgt-task" title={node.task ?? ''}>{t('task')}: {node.task ?? node.title}</div>
-  }
+  if (docs.stage === 'UX') return <UxDesigns docs={docs} onOpenDoc={openDoc} t={t} />
   return (
     <>
-      <div className="rdgt-row" title={docs.goal}>
-        <span className="rdgt-rowLabel">{t('mine.goal')}</span>
-        <span className="rdgt-rowText">{docs.goal}</span>
-      </div>
       {docs.requirement !== null && (
         <div className="rdgt-row">
           <span className="rdgt-rowLabel">{t('mine.req')}</span>
@@ -2432,14 +2576,11 @@ function WorkerDocsBody({ docs, node, t, openDoc }: {
   )
 }
 
-/**
- * The worker (leaf-session) view: this session's claimed node front and center
- * — id, status badge, the task, the report next-step — with the full tree
- * behind a "show full tree" toggle. Bridge-shaped tasks render as structured
- * rows (goal sentence / requirement doc / design docs, the doc chips clickable
- * through the sidebar channel); every other shape keeps the legacy single
- * task line (zero-degradation fallback).
- */
+function activeNodeCount(counts: GoalTreeRunView['counts']) {
+  return (counts.pending ?? 0) + (counts.claimed ?? 0) + (counts.reported ?? 0) + (counts.done ?? 0)
+}
+
+/** The dock shows one node and at most one expanded surface at a time. */
 export function WorkerNodeBar({ run, node, t, openDoc = () => {}, onOpenNode = () => {} }: {
   run: GoalTreeRunView
   node: GoalTreeNodeView
@@ -2450,34 +2591,93 @@ export function WorkerNodeBar({ run, node, t, openDoc = () => {}, onOpenNode = (
   onOpenNode?: OpenNode
 }) {
   ensureCss()
-  const [showTree, setShowTree] = useState(false)
+  const [panel, setPanel] = useState<DockPanel | null>(null)
   const badge = run.waiting?.includes(node.id)
     ? { text: t('mine.upstream'), data: '0' }
     : workerBadge(node, t)
-  const reportNext = t('task.reportNext').replace('{run}', run.runId).replace('{worker}', node.claimedBy ?? '?')
-  // slim-safe: an absent docs slot (slim run payload) reads as null → the
-  // plain single-line rendering stays the fallback
   const docs = node.docs ?? null
+  const ux = docs?.stage === 'UX'
+  const nodesUsed = run.counts ? activeNodeCount(run.counts) : 0
+  const files = docs ? dockFiles(docs) : []
+  const count = files.length
+  const finished = node.status === 'reported' || node.status === 'done'
+  const report = finished ? node.report : null
+  const goal = docs?.goal || node.task || run.goal || node.title
+  const digest = panel !== 'report' && report?.summary
+  const summary = digest || goal
+  const role = docs?.stage || node.role?.toUpperCase() || t('mine')
+  const command = t('task.reportNext').replace('{run}', run.runId).replace('{worker}', node.claimedBy ?? '?')
+  const action = (name: DockPanel, label: string, title = label) => (
+    <button type="button" className="rdgt-action" data-panel={name} title={title}
+      aria-label={title} aria-expanded={panel === name}
+      onClick={() => setPanel(current => current === name ? null : name)}>
+      <DockIcon name={name} />
+      <span>{label}</span>
+      {name === 'files' ? <b>{count}</b> : <DockIcon name="up" />}
+    </button>
+  )
 
   return (
     <div className="rdgt-dock" data-rdd-goal-tree="" data-view="worker">
       <div className="rdgt-card">
-        <WorkerHead node={node} run={run} badge={badge} t={t} onOpenNode={onOpenNode} />
-        <div className="rdgt-body">
-          <WorkerDocsBody docs={docs} node={node} t={t} openDoc={openDoc} />
-          {node.status === 'reported' || node.status === 'done' ? (
-            <>
-              {node.status === 'reported' && <div className="rdgt-hint" data-kind="reported">{t('task.reportedHint')}</div>}
-              {node.report != null && <ReportDigestBlock report={node.report} t={t} openDoc={openDoc} />}
-            </>
-          ) : node.status === 'claimed' ? (
-            <div className="rdgt-hint" title={reportNext}>{reportNext}</div>
-          ) : null}
+        <div className="rdgt-toolbar">
+          <button type="button" className="rdgt-head" title={[node.title, goal, run.goal, run.runId].join('\n')}
+            onClick={() => onOpenNode(node)}>
+            <span className="rdgt-title"><DockIcon name="node" />{role}</span>
+            <span className="rdgt-run">{node.id}</span>
+            <span className="rdgt-goal">{node.title}</span>
+            <span className="rdgt-badge" data-mine={badge.data}
+              title={node.status === 'reported' ? t('task.reportedHint') : badge.text}>{badge.text}</span>
+            {run.goal && run.goal !== goal && run.goal !== node.title &&
+              <span className="rdgt-project" title={run.runId}>{run.goal}</span>}
+            {nodesUsed > 0 && (
+              <span className="rdgt-progress">
+                <span aria-hidden><i style={{ width: 100 * (run.counts.done ?? 0) / nodesUsed + '%' }} /></span>
+                {t('count.done')} {run.counts.done ?? 0}/{nodesUsed}
+              </span>
+            )}
+            {node.claimedBy && <span className="rdgt-owner" title={node.claimedBy}>@{node.claimedBy}</span>}
+            <span className="rdgt-roundInfo">{t('round')} {run.roundsUsed}/{run.maxRounds}</span>
+          </button>
+          <div className="rdgt-actions">
+            {node.status === 'claimed' && action('command', t('dock.command'))}
+            {finished && !report && (
+              <button type="button" className="rdgt-action" title={t('dock.report')} aria-label={t('dock.report')}
+                onClick={() => onOpenNode(node)}>
+                <DockIcon name="report" /><span>{t('dock.report')}</span>
+              </button>
+            )}
+            {report && action('report', t('dock.report'), t(panel === 'report' ? 'report.collapse' : 'report.expand'))}
+            {action('tree', t('title'), t(panel === 'tree' ? 'fulltree.hide' : 'fulltree'))}
+          </div>
         </div>
-        <button type="button" className="rdgt-more" onClick={() => { setShowTree(v => !v) }}>
-          {showTree ? t('fulltree.hide') : t('fulltree')}
-        </button>
-        {showTree && (run.bridge !== undefined && run.bridge !== null ? <BridgeTree run={run} t={t} onOpenNode={onOpenNode} /> : <NodeList run={run} t={t} onOpenNode={onOpenNode} />)}
+        <div className="rdgt-context">
+          <span className="rdgt-brief" title={summary}>
+            <span>{t(digest ? 'report.digest' : docs ? 'mine.goal' : 'task')}</span>
+            {summary}
+          </span>
+          {docs && (ux || count > 0) && (
+            <>
+              {count > 0 && panel !== 'files' && <QuickFiles files={files} t={t} openDoc={openDoc} />}
+              {action('files', t(ux ? 'ux.title' : 'dock.files'))}
+            </>
+          )}
+        </div>
+        {panel === 'command' && node.status === 'claimed' && (
+          <div className="rdgt-body"><code className="rdgt-command">{command}</code></div>
+        )}
+        {panel === 'report' && report && (
+          <div className="rdgt-body">
+            {node.status === 'reported' && <div className="rdgt-hint" data-kind="reported">{t('task.reportedHint')}</div>}
+            <ReportDigestBlock report={report} t={t} openDoc={openDoc} />
+          </div>
+        )}
+        {panel === 'files' && docs && (
+          <div className="rdgt-body"><WorkerDocsBody docs={docs} t={t} openDoc={openDoc} /></div>
+        )}
+        {panel === 'tree' && (run.bridge != null
+          ? <BridgeTree run={run} t={t} onOpenNode={onOpenNode} />
+          : <NodeList run={run} t={t} onOpenNode={onOpenNode} />)}
       </div>
     </div>
   )
@@ -2505,31 +2705,32 @@ function GoalTreeHead({ run, t, expanded, running, counts, nodesUsed, hanging, b
   return (
     <button
       type="button"
-      className="rdgt-head"
+      className="rdgt-head rdgt-planHead"
       aria-expanded={expanded}
       aria-label={expanded ? t('collapse') : t('expand')}
       title={run.goal}
       onClick={onToggle}
     >
-      <span className="rdgt-glyph" aria-hidden><IconGoalOutlineRegular size={14} /></span>
-      <span className="rdgt-title">{t('title')}</span>
-      <span className="rdgt-run">{run.runId}</span>
-      <span className="rdgt-badge" data-running={running ? '1' : '0'}>
-        {running ? t('state.running') : (run.outcome ?? t('state.other'))}
+      <span className="rdgt-headLine">
+        <span className="rdgt-title"><DockIcon name="node" />{t('title')}</span>
+        <span className="rdgt-goal">{run.goal}</span>
+        <span className="rdgt-badge" data-running={running ? '1' : '0'}>
+          {running ? t('state.running') : (run.outcome ?? t('state.other'))}
+        </span>
       </span>
-      <span className="rdgt-meta">{t('round')} {run.roundsUsed}/{run.maxRounds}{hanging ? '⏳' : ''}</span>
-      <span className="rdgt-meta">{t('nodes')} {nodesUsed}/{run.maxNodes}</span>
-      <span className="rdgt-counts">
-        <Count label={t('count.claimed')} glyph="◐" value={counts.claimed} />
-        <Count label={t('count.pending')} glyph="○" value={counts.pending} />
-        <Count label={t('count.reported')} glyph="◆" value={counts.reported} />
-        <Count label={t('count.done')} glyph="✔" value={counts.done} />
+      <span className="rdgt-headInfo">
+        <span className="rdgt-run" title={run.runId}>{run.runId}</span>
+        <span>{t('round')} {run.roundsUsed}/{run.maxRounds}{hanging ? '⏳' : ''}</span>
+        <span>{t('nodes')} {nodesUsed}/{run.maxNodes}</span>
+        <span className="rdgt-counts">
+          <Count label={t('count.claimed')} status="claimed" value={counts.claimed} />
+          <Count label={t('count.pending')} status="pending" value={counts.pending} />
+          <Count label={t('count.reported')} status="reported" value={counts.reported} />
+          <Count label={t('count.done')} status="done" value={counts.done} />
+          {blockedCount > 0 && <span className="rdgt-blockedHead" title={t('blocked')}>{blockedCount}</span>}
+        </span>
       </span>
-      {blockedCount > 0 && <span className="rdgt-meta rdgt-blockedHead" title={t('blocked')}>⏸ {blockedCount}</span>}
-      <span className="rdgt-goal">{run.goal}</span>
-      <span className="rdgt-chevron" aria-hidden>
-        {expanded ? <IconChevronDownOutlineRegular /> : <IconChevronUpOutlineRegular />}
-      </span>
+      <span className="rdgt-action"><DockIcon name="tree" /><span>{t(expanded ? 'collapse' : 'expand')}</span><DockIcon name="up" /></span>
     </button>
   )
 }
@@ -2550,9 +2751,14 @@ export function GoalTreeBar({ run, t, isPlanner = false, onOpenNode = () => {} }
   const [expanded, setExpanded] = useState(false)
   const running = run.state === 'running'
   const counts = run.counts ?? { pending: 0, claimed: 0, reported: 0, done: 0, pruned: 0 }
-  const nodesUsed = (counts.pending ?? 0) + (counts.claimed ?? 0) + (counts.reported ?? 0) + (counts.done ?? 0)
+  const nodesUsed = activeNodeCount(counts)
   const hanging = running && run.openRound !== null
   const verdictDue = isPlanner && (counts.reported ?? 0) > 0
+  const jobs = run.direct ?? []
+  const finished = (status: string) => ['done', 'failed', 'cancelled', 'blocked'].includes(status)
+  const undelivered = jobs.filter(job => finished(job.status) && !job.delivered).length
+  const waiting = run.waiting?.length ? t('dock.waiting') + ' · ' + run.waiting.join(', ') : ''
+  const hint = verdictDue ? counts.reported + ' ' + t('planner.hint') : ''
   // Unfinished work waiting on depends_on: the header-level signal for the
   // overview requirement ("which branches are blocked"), row-level badges
   // carry the exact predecessors.
@@ -2572,17 +2778,22 @@ export function GoalTreeBar({ run, t, isPlanner = false, onOpenNode = () => {} }
           blockedCount={blockedCount}
           onToggle={() => { setExpanded(v => !v) }}
         />
-        {run.waiting?.length ? <div className="rdgt-hint">等待上游返工 · {run.waiting.join(', ')}</div> : null}
-        {run.direct?.map(job => (
-          <div className="rdgt-hint" key={job.id} title={job.id + ' · ' + job.session}>
-            直交 {job.role} · {job.kind} · {job.status} · {job.id.slice(0, 9)}
-            {['done', 'failed', 'cancelled', 'blocked'].includes(job.status) && (job.delivered ? ' · 已回调' : ' · 待回调')}
-            {expanded && <div>{job.result} {job.artifact}</div>}
+        {(hint || waiting || jobs.length > 0) && (
+          <div className="rdgt-notices">
+            {hint && <span title={hint}>{hint}</span>}
+            {waiting && <span title={waiting}>{waiting}</span>}
+            {jobs.length > 0 && <span>{t('dock.direct')} {jobs.length} · {t('dock.undelivered')} {undelivered}</span>}
           </div>
-        ))}
-        {verdictDue && (
-          <div className="rdgt-body">
-            <div className="rdgt-hint" data-kind="planner">◆ {counts.reported} {t('planner.hint')}</div>
+        )}
+        {expanded && jobs.length > 0 && (
+          <div className="rdgt-directList">
+            {jobs.map(job => (
+              <div key={job.id} title={job.id + ' · ' + job.session}>
+                {t('dock.direct')} {job.role} · {job.kind} · {job.status} · {job.id.slice(0, 9)}
+                {finished(job.status) && ' · ' + t(job.delivered ? 'dock.delivered' : 'dock.undelivered')}
+                <div>{job.result} {job.artifact}</div>
+              </div>
+            ))}
           </div>
         )}
         {expanded && (run.bridge !== undefined && run.bridge !== null ? <BridgeTree run={run} t={t} onOpenNode={onOpenNode} /> : <NodeList run={run} t={t} onOpenNode={onOpenNode} />)}
@@ -2610,16 +2821,12 @@ export type GoalTreeDockProps = PropsRuntime<'conversation.input.dock'> & PropsL
  * table in view-picker.ts — worker (this session claims a node) > planner
  * (this session created a run) > plain degradation (lead run without a
  * planner sidecar) > nothing. A planner/plain pick on a slim run backfills
- * its full detail once (useRunDetail, plugin-perf L3) so the expandable tree
+ * its full detail once (plugin-perf L3) so the expandable tree
  * carries the task texts the summary payload omits.
  */
 export function GoalTreeDock({ useSessions, sessionId, t, openDoc, openNode }: GoalTreeDockProps) {
   const cwd = useSessions(list => list.byId[sessionId]?.cwd)
-  const runs = useGoalTreeRuns(cwd)
-  const picked = runs === undefined || runs.length === 0
-    ? undefined
-    : (pickGoalTreeView(runs, sessionId) ?? undefined)
-  const detail = useRunDetail(cwd, picked?.run)
+  const picked = usePickedRun(cwd, sessionId)
   if (picked === undefined) return null
   const runId = picked.run.runId
   // The row opener binds this run: the address only ever names a node of the
@@ -2627,18 +2834,34 @@ export function GoalTreeDock({ useSessions, sessionId, t, openDoc, openNode }: G
   const open = openNode === undefined
     ? undefined
     : (node: GoalTreeNodeView): void => { openNode(runId, node.id, node.title ?? '') }
-  if (picked.view === 'worker') {
+  if (picked.node) {
     // The chip's opener is bound to the Session the dock renders in: the
     // sidebar address is session-scoped, so a Session-less dock opens nothing.
     const openDocBound = openDoc !== undefined
       ? (abs: string) => openDoc(sessionId, abs)
       : undefined
-    return <WorkerNodeBar run={picked.run} node={picked.node} t={t} openDoc={openDocBound} onOpenNode={open} />
+    return <WorkerNodeBar key={JSON.stringify([cwd, sessionId, runId, picked.node.id])} run={picked.run} node={picked.node} t={t} openDoc={openDocBound} onOpenNode={open} />
   }
-  const run = detail !== undefined && detail.runId === picked.run.runId
-    ? enrichWithDetail(picked.run, detail)
-    : picked.run
-  return <GoalTreeBar run={run} t={t} isPlanner={picked.view === 'planner'} onOpenNode={open} />
+  return <GoalTreeBar run={picked.run} t={t} isPlanner={picked.view === 'planner'} onOpenNode={open} />
+}
+
+// A native, non-modal popover reaches the top layer even in a clipped header.
+// DSH owns the composer and the user's in-progress answer throughout.
+type DesignHeaderProps = PropsRuntime<'conversation.session.header.utilities'> & PropsLocale<'rddGoalTree'> & {
+  openDoc: (sessionId: string, abs: string) => void
+}
+
+function DesignHeader({ sessionId, useSessions, t, openDoc }: DesignHeaderProps) {
+  const cwd = useSessions(list => list.byId[sessionId]?.cwd)
+  const picked = usePickedRun(cwd, sessionId)
+  const node = picked?.node
+  if (!node || (node.docs?.stage ?? node.role?.toUpperCase()) !== 'UX') return null
+  ensureCss()
+  return (
+    <DesignMenu key={JSON.stringify([cwd, sessionId, picked.run.runId, node.id])}
+      nodeId={node.id} title={node.title ?? ''} docs={node.docs} t={t}
+      refresh={picked.refresh} onOpenDoc={abs => openDoc(sessionId, abs)} />
+  )
 }
 
 // ── plugin body ───────────────────────────────────────────────────────────────
@@ -2775,6 +2998,7 @@ export function openNodeDetail(ctx: ClientContext, runId: string, nodeId: string
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
+  ensureCss()
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'rdd-goal-tree: dictionaries')
 
   // Doc chips open in the Sidebar's document tab through the file resource
@@ -2802,6 +3026,10 @@ export function apply(ctx: ClientContext): void {
     },
     pollMs: POLL_MS,
   })
+
+  ctx.effect(() => ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+    name: 'conversation.session.header.utilities', id: 'rdd-ux-designs', order: 30, locale: NS,
+  }, (props: Omit<DesignHeaderProps, 'openDoc'>) => <DesignHeader {...props} openDoc={openDoc} />)), 'rdd-goal-tree: UX designs')
 
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
     name: 'conversation.input.dock',

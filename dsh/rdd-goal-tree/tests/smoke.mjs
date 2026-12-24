@@ -14,7 +14,7 @@
  *      sidecar — serialized read-modify-write + atomic temp-rename (concurrent
  *      writers lose nothing, no torn files, no temp residue)
  *   2g. watcher delivery harness (F3): delivery goes through
- *      agent.send(message, 'next-turn', true) — never a bare inbox.append —
+ *      agent.send at the idle turn or running step boundary
  *      with exactly-once across scans, restarts, and the pending guard
  *      (exact-token marker match: 'ledger L2' never satisfies 'ledger L21')
  *   2i. plugin-perf L2/L3: liveness shortcut (direct claim-sidecar read,
@@ -838,7 +838,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
 // Drives the extracted PlannerCallbackWatcher standalone (the module is
 // runtime-dependency-free: the message factory is constructor-injected, the
 // agent registry is a recording stub). Pins the F3 ruling — delivery routes
-// through agent.send(message, 'next-turn', true) and NEVER a bare
+// through agent.send at the appropriate boundary and NEVER a bare
 // inbox.append — plus the exactly-once invariants around it (in-memory set,
 // restart marker hydration, pending-inbox guard). scanRoot is TS-private;
 // the harness reaches it deliberately from untyped JS.
@@ -885,6 +885,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   let seq = 0
   const stubFactory = input => ({ id: `m-${++seq}`, role: 'user', content: input.content, source: input.source })
   const fakeAgent = {
+    status: 'idle',
     inbox: {
       nextTurn: [],
       nextStep: [],
@@ -900,7 +901,7 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   const watcher = new PlannerCallbackWatcher(ctx, true, 0, stubFactory)
   await watcher.scanRoot(tmpRoot)
 
-  // F3 core: wakeful delivery on the next-turn boundary, no bare appends
+  // The idle stub stays idle for both sends.
   assert.equal(sends.length, 2, 'ledger + escalation each delivered once')
   assert.ok(sends.every(call => call.target === 'next-turn'), 'delivery targets the next-turn boundary')
   assert.ok(sends.every(call => call.wakeup === true), 'F3: delivery wakes the planner driver')
@@ -928,8 +929,10 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   // pending-inbox guard: a previous plugin life already queued both notices
   // (markers wiped to force the path) — the guard marks and skips, no re-send
   rmSync(join(runDir, '.callback-delivered.json'))
-  fakeAgent.inbox.nextTurn.push(
+  fakeAgent.inbox.nextStep.push(
     { source: { kind: SOURCE_KIND }, content: [{ type: 'text', text: 'already carrying ledger L1' }] },
+  )
+  fakeAgent.inbox.nextTurn.push(
     { source: { kind: SOURCE_KIND }, content: [{ type: 'text', text: 'already carrying decision D2' }] },
   )
   const third = new PlannerCallbackWatcher(ctx, true, 0, stubFactory)
@@ -947,12 +950,28 @@ import { aggregateGoalTrees, artifactLine, collectReportEntries } from '../lib/g
   writeFileSync(join(stateDir, 'advance-L4.json'), JSON.stringify({ notice: 'attention', error: { code: 'PLANNER_REQUIRED' } }))
   writeFileSync(join(stateDir, 'advance-L3.json'), JSON.stringify({ notice: 'stage', stage: 'S1', remaining: 0 }))
   await new Promise(resolve => setTimeout(resolve, 2150))
+  fakeAgent.status = 'running'
   await third.scanRoot(tmpRoot)
   await third.scanRoot(tmpRoot)
   assert.deepEqual(sends.slice(2).map(call => call.wakeup), [false, true, true, true])
+  assert.deepEqual(sends.slice(2).map(call => call.target), ['next-turn', 'next-step', 'next-step', 'next-step'],
+    'silent direct success stays queued while waking notices steer a running Planner')
   assert.ok(sends.some(call => call.message.content[0].text.includes('PLANNER_REQUIRED')))
   const receipts = await readDeliveredMarkers(runDir)
   for (const key of ['direct d1-done', 'direct d2-blocked', 'stage L3', 'ledger L4']) assert(receipts.has(key), key)
+  // A real idle driver enters running synchronously on the first wake.
+  fakeAgent.status = 'idle'
+  fakeAgent.send = (message, target, wakeup) => {
+    sends.push({ message, target, wakeup })
+    if (wakeup) fakeAgent.status = 'running'
+  }
+  writeFileSync(join(stateDir, 'ledger.jsonl'), ['L5', 'L6', 'L7'].map(entry_id =>
+    JSON.stringify({ entry_id, node_id: 'n1', worker: 'QA', callback: { verdict: 'done' } })).join('\n'))
+  await third.scanRoot(tmpRoot)
+  await third.scanRoot(tmpRoot)
+  assert.deepEqual(sends.slice(6).map(call => [call.target, call.wakeup]),
+    [['next-turn', true], ['next-step', true], ['next-step', true]],
+    'one idle wake, then both later reports steer the same running Planner without duplicates')
   rmSync(tmpRoot, { recursive: true, force: true })
   console.log('[smoke] watcher delivery harness (send+wakeup, exactly-once, hydration, pending guard) OK')
 }

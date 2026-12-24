@@ -40,6 +40,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { GoalTreeKey } from './index.js'
+import { UxDesigns } from './designs.js'
 import { roleLabelOf } from './role-label.js'
 
 /** Stable implementation identity of the tab type (also the body's slot key). */
@@ -57,6 +58,8 @@ const DETAIL_POLL_MS = 15_000
 
 /** One clickable document pointer (same shape as the strip's DocLinkView). */
 export interface NodeDocLink {
+  kind?: 'gallery' | 'variant' | 'draft' | 'prototype' | 'flow' | 'branch'
+  label?: string
   rel: string
   abs: string
   exists: boolean
@@ -366,7 +369,9 @@ function useNodeDetail(spec: {
   seed: NodeDetailView | null
   pollMs: number
 }): NodeDetailState {
-  const [state, setState] = useState<NodeDetailState>({ view: null, error: null, updatedAt: null })
+  const target = JSON.stringify([spec.cwd, spec.runId, spec.nodeId])
+  const [snapshot, setState] = useState<NodeDetailState & { target: string }>()
+  const state = snapshot?.target === target ? snapshot : undefined
   const { cwd, runId, nodeId, revision, seed, pollMs } = spec
   useEffect(() => {
     if (cwd === undefined || cwd === '' || runId === null || nodeId === null) return
@@ -376,18 +381,18 @@ function useNodeDetail(spec: {
       try {
         const res = await fetch(url)
         if (res.status === 404) {
-          if (alive) setState(previous => ({ ...previous, error: 'unsupported' }))
+          if (alive) setState({ target, view: null, updatedAt: null, error: 'unsupported' })
           return
         }
         if (!res.ok) return
         const json = (await res.json()) as { node?: unknown }
         if (!alive) return
         if (json.node === null) {
-          setState({ view: null, error: null, updatedAt: Date.now() })
+          setState({ target, view: null, error: null, updatedAt: Date.now() })
           return
         }
         if (!isNodeDetailPayload(json.node)) return
-        setState({ view: json.node, error: null, updatedAt: Date.now() })
+        setState({ target, view: json.node, error: null, updatedAt: Date.now() })
       } catch {
         // transient transport failure: keep the previous snapshot
       }
@@ -401,8 +406,8 @@ function useNodeDetail(spec: {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [cwd, runId, nodeId, revision, pollMs])
-  return { view: state.view ?? seed, error: state.error, updatedAt: state.updatedAt }
+  }, [cwd, runId, nodeId, revision, pollMs, target])
+  return { view: state ? state.view : seed, error: state?.error ?? null, updatedAt: state?.updatedAt ?? null }
 }
 
 // ── session row gate ────────────────────────────────────────────────────────
@@ -556,10 +561,17 @@ export function NodeDetailPanel(props: NodeDetailPanelProps): JSX.Element {
   return (
     <section className="rdgt-ndPanel" role="dialog" aria-label={t('nd.title')} data-status={view.status}>
       <IdentityBand view={view} runId={props.runId} session={props.session} onJump={props.onJump} t={t} />
-      <div className="rdgt-ndBody">
+      <div className="rdgt-ndBody" key={JSON.stringify([props.runId, view.id])}>
+        {view.docs?.stage === 'UX' && (
+          <section className="rdgt-ndSection">
+            <h3 className="rdgt-ndSectionTitle">{t('ux.title')} <span>{view.docs.mockups.length}</span></h3>
+            <UxDesigns docs={view.docs} onOpenDoc={props.onOpenDoc} t={t} />
+          </section>
+        )}
         <VerdictBar view={view} t={t} />
         <TimelineSection view={view} onOpenDoc={props.onOpenDoc} t={t} />
-        <SettledSection view={view} t={t} />
+        {(view.status === 'pruned' || view.status === 'done' || textOrNull(view.settledNote) !== null) &&
+          <SettledSection view={view} t={t} />}
         <ArtifactsSection view={view} onOpenDoc={props.onOpenDoc} t={t} />
       </div>
       <FooterLine updatedAt={props.updatedAt} t={t} />
@@ -575,7 +587,7 @@ function IdentityBand({ view, runId, session, onJump, t }: {
   onJump: (sessionId: string) => void
   t: (key: GoalTreeKey) => string
 }): JSX.Element {
-  const stage = view.docs?.stage ?? view.duty ?? null
+  const stage = view.docs?.stage ?? null
   // role-label fallback: docs.duty → duty → role (lower-cased so a node without
   // a stored duty reads exactly like the engine's now-filled `duty = role.toLower()`).
   const role = view.docs?.duty ?? roleLabelOf(view.duty, view.role?.toLowerCase())
@@ -584,13 +596,15 @@ function IdentityBand({ view, runId, session, onJump, t }: {
     <header className="rdgt-ndIdentity">
       <div className="rdgt-ndIdTop">
         <span className="rdgt-ndNodeId">{view.id}</span>
-        {role !== null && <span className="rdgt-ndRole">{role}</span>}
-        {stage !== null && <span className="rdgt-ndStage">{stage}</span>}
+        {stage !== null && <span className="rdgt-ndStage" title={stage}>{stage}</span>}
+        {role !== null && role.toLowerCase() !== stage?.toLowerCase() && <span className="rdgt-ndRole" title={role}>{role}</span>}
         <span className={`rdgt-ndStatus rdgt-st-${view.status}`}>{t(`st.${view.status}` as GoalTreeKey)}</span>
       </div>
-      <h2 className="rdgt-ndTitle">{title}</h2>
-      {runId !== null && <p className="rdgt-ndMeta" title={runId}>{t('nd.run')}: {runId}</p>}
-      <SessionRow session={session} onJump={onJump} t={t} />
+      <h2 className="rdgt-ndTitle" title={title}>{title}</h2>
+      <div className="rdgt-ndContext">
+        {runId !== null && <p className="rdgt-ndMeta" title={runId}>{t('nd.run')} / {runId}</p>}
+        <SessionRow session={session} onJump={onJump} t={t} />
+      </div>
     </header>
   )
 }
@@ -609,7 +623,7 @@ function SessionRow({ session, onJump, t }: {
       {session.kind === 'ended' && <span className="rdgt-ndDim" title={session.sessionId}>{t('nd.sessionEnded')}</span>}
       {session.kind === 'open' && (
         <button type="button" className="rdgt-ndJump" title={session.sessionId} onClick={() => { onJump(session.sessionId) }}>
-          {t('nd.openSession')} · <span className="rdgt-ndMono">{session.title}</span>
+          {t('nd.openSession')} · {session.title} ↗
         </button>
       )}
     </div>
@@ -629,9 +643,11 @@ function VerdictBar({ view, t }: { view: NodeDetailView; t: (key: GoalTreeKey) =
   return (
     <div className="rdgt-ndVerdict" data-tone={tone}>
       <span className="rdgt-ndVerdictLabel">{label}</span>
-      <span className="rdgt-ndConfidence">
-        {confidence === null ? t('nd.noConfidence') : `${t('nd.confidence')} ${confidence}`}
-      </span>
+      {(confidence !== null || settled) && (
+        <span className="rdgt-ndConfidence">
+          {confidence === null ? t('nd.noConfidence') : `${t('nd.confidence')} ${confidence}`}
+        </span>
+      )}
       {textOrNull(view.settledAt) !== null && <span className="rdgt-ndTime">{view.settledAt}</span>}
     </div>
   )
@@ -746,15 +762,17 @@ function ArtifactsSection({ view, onOpenDoc, t }: {
   onOpenDoc: (abs: string) => void
   t: (key: GoalTreeKey) => string
 }): JSX.Element {
-  const docs = taskDocs(view)
+  const ux = view.docs?.stage === 'UX'
+  const docs = ux ? [] : taskDocs(view)
   const latest = view.latest ?? null
+  if (ux && !latest) return <></>
   return (
     <section className="rdgt-ndSection">
       <h3 className="rdgt-ndSectionTitle">{t('nd.artifacts')}</h3>
       {latest === null
         ? <p className="rdgt-ndDim">{t('nd.noArtifacts')}</p>
         : <ArtifactChips row={latest} onOpenDoc={onOpenDoc} t={t} />}
-      {docs.length === 0
+      {ux ? null : docs.length === 0
         ? <p className="rdgt-ndDim">{t('nd.noTaskDocs')}</p>
         : <div className="rdgt-ndChips">{docs.map(doc => <DocChip key={doc.abs} doc={doc} onOpenDoc={onOpenDoc} t={t} />)}</div>}
     </section>
@@ -875,56 +893,69 @@ export function registerNodeDetailTab(ctx: ClientContext, options: NodeDetailReg
 
 /** Detail-float styles, merged into the plugin's single injected stylesheet. */
 export const DETAIL_CSS = `
-.rdgt-ndPanel{display:flex;flex-direction:column;gap:0;box-sizing:border-box;height:100%;min-height:0;min-width:0;padding:8px 16px 0;background:var(--dsw-alias-bg-layer-2,transparent);color:var(--dsw-alias-label-primary,#eee);font-size:12px;line-height:20px}
-.rdgt-ndBody{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;display:flex;flex-direction:column;gap:0;padding-bottom:4px}
-.rdgt-ndIdentity{display:flex;flex-direction:column;gap:2px;padding:2px 0 6px;min-width:0;flex:none}
-.rdgt-ndIdTop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.rdgt-ndNodeId{flex:none;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-tertiary,#888);font-variant-numeric:tabular-nums}
-.rdgt-ndRole{flex:none;font-size:11px;line-height:18px;padding:0 6px;border-radius:6px;background:var(--dsw-alias-markdown-tag,rgba(127,127,127,.14));color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndStage{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary,#aaa)}
-.rdgt-ndStatus{flex:none;font-size:10px;line-height:16px;padding:0 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));color:var(--rdgt-status,var(--dsw-alias-label-secondary,#aaa))}
-.rdgt-ndTitle{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary,#eee);overflow-wrap:anywhere}
-.rdgt-ndMeta{margin:0;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary,#888);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rdgt-ndSession{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
-.rdgt-ndLabel{flex:none;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary,#888)}
-.rdgt-ndDim{color:var(--dsw-alias-label-tertiary,#888);font-size:11px;line-height:18px;overflow-wrap:anywhere}
-.rdgt-ndMono{font-family:ui-monospace,Consolas,monospace}
-.rdgt-ndJump{flex:0 1 auto;min-width:0;background:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:6px;color:var(--dsw-alias-link,#4868B2);cursor:pointer;font:inherit;font-size:11px;line-height:20px;padding:0 8px;text-align:left}
-.rdgt-ndJump:hover{border-color:currentColor}
-.rdgt-ndJump:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4c8dff);outline-offset:1px}
-.rdgt-ndVerdict{position:sticky;top:0;z-index:2;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:4px 8px;margin:0 0 6px;border-radius:8px;background:var(--dsw-alias-card-fill,rgba(127,127,127,.1));border-left:3px solid var(--rdgt-verdict,var(--dsw-alias-label-tertiary,#888))}
-.rdgt-ndVerdict[data-tone='done']{--rdgt-verdict:var(--dsw-alias-state-success-primary,#186B3F)}
-.rdgt-ndVerdict[data-tone='failed']{--rdgt-verdict:var(--dsw-alias-state-error-primary,#B91C1C)}
-.rdgt-ndVerdict[data-tone='neutral']{--rdgt-verdict:var(--dsw-alias-state-warn-label,#8A5A00)}
-.rdgt-ndVerdict[data-tone='pruned']{--rdgt-verdict:var(--dsw-alias-label-tertiary,#888)}
-.rdgt-ndVerdictLabel{font-size:12px;line-height:18px;font-weight:600;color:var(--rdgt-verdict,var(--dsw-alias-label-primary,#eee))}
-.rdgt-ndConfidence{font-size:11px;line-height:18px;color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndTime{flex:none;margin-left:auto;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary,#888);font-variant-numeric:tabular-nums}
-.rdgt-ndSection{display:flex;flex-direction:column;gap:4px;padding:6px 0;border-top:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.2));min-width:0}
-.rdgt-ndSectionTitle{margin:0;font-size:11px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndTimeline{list-style:none;margin:0;padding:0 0 0 10px;display:flex;flex-direction:column;border-left:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35))}
-.rdgt-ndRow{position:relative;display:flex;flex-direction:column;gap:2px;padding:2px 0 4px 10px;min-width:0}
-.rdgt-ndRowHead{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0}
-.rdgt-ndDot{position:absolute;left:-5px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--rdgt-status,var(--dsw-alias-label-tertiary,#888))}
-.rdgt-ndSquare{position:absolute;left:-5px;top:8px;width:7px;height:7px;background:var(--dsw-alias-label-tertiary,#888)}
-.rdgt-ndReport[data-verdict='done']{--rdgt-status:var(--dsw-alias-state-success-primary,#3fb96f)}
-.rdgt-ndReport[data-verdict='failed']{--rdgt-status:var(--dsw-alias-state-error-primary,#e05c5c)}
-.rdgt-ndReport[data-verdict='inconclusive']{--rdgt-status:var(--dsw-alias-state-warning-primary,#e0a23a)}
-.rdgt-ndEntry{flex:none;font-family:ui-monospace,Consolas,monospace;font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary,#888)}
-.rdgt-ndWorker{flex:none;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndVerdictTag{flex:none;font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-markdown-tag,rgba(127,127,127,.14));color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndBadge{flex:none;font-size:10px;line-height:16px;padding:0 4px;border-radius:4px;background:var(--dsw-alias-state-warn-tertiary,#FEF5E7);color:var(--dsw-alias-state-warn-label,#8A5A00)}
-.rdgt-ndAuditAction{flex:0 1 auto;min-width:0;font-size:11px;line-height:16px;font-weight:600;color:var(--dsw-alias-label-secondary,#bbb)}
-.rdgt-ndSummary{margin:0;font-size:11px;line-height:18px;color:var(--dsw-alias-label-primary-dimmed,#ccc);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.rdgt-ndMore{min-width:0}
-.rdgt-ndMoreHead{cursor:pointer;font-size:10px;line-height:16px;color:var(--dsw-alias-link,#4868B2)}
-.rdgt-ndPre{margin:2px 0 0;font-size:11px;line-height:18px;color:var(--dsw-alias-label-secondary,#bbb);white-space:pre-wrap;overflow-wrap:anywhere}
-.rdgt-ndNext{margin:0;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary,#888)}
-.rdgt-ndNote{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));font-size:12px;line-height:20px;color:var(--dsw-alias-label-primary,#eee);white-space:pre-wrap;overflow-wrap:anywhere}
-.rdgt-ndChips{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
-.rdgt-ndDoc{flex:0 1 auto;max-width:100%;min-width:0;overflow-wrap:anywhere;background:none;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.35));border-radius:6px;color:var(--dsw-alias-link,#4868B2);cursor:pointer;font:inherit;font-size:11px;line-height:18px;padding:0 8px;text-align:left}
-.rdgt-ndDoc:hover{border-color:currentColor}
-.rdgt-ndDoc[data-missing='1']{color:var(--dsw-alias-label-tertiary,#888);border-style:dashed;cursor:default}
-.rdgt-ndFooter{position:static;flex:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:0;padding:4px 0 6px;border-top:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.2));font-size:10px;line-height:16px;color:var(--dsw-alias-label-tertiary,#888);background:var(--dsw-alias-bg-layer-2,transparent)}
-.rdgt-ndFooter>span+span::before{content:"·";margin-right:6px;color:var(--dsw-alias-label-caption,#adb2b8)}
+.rdgt-ndPanel{
+  display:flex;flex-direction:column;box-sizing:border-box;height:100%;min-height:0;min-width:0;
+  background:var(--rdgt-surface);color:var(--rdgt-fg);font-size:13px;line-height:20px;
+  overflow-wrap:anywhere;container:rdgt-detail / size;
+}
+.rdgt-ndBody{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:0 18px;scrollbar-width:thin}
+.rdgt-ndIdentity{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:14px 18px 12px;border-bottom:1px solid var(--rdgt-line)}
+.rdgt-ndIdTop,.rdgt-ndContext,.rdgt-ndSession{display:flex;align-items:center;gap:8px;min-width:0;color:var(--rdgt-sub);font-size:12px}
+.rdgt-ndNodeId,.rdgt-ndEntry{color:var(--rdgt-muted);font:12px/18px ui-monospace,Consolas,monospace}
+.rdgt-ndStage{color:var(--rdgt-accent);font-weight:600}
+.rdgt-ndStatus{display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+.rdgt-ndStatus::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--rdgt-status,var(--rdgt-muted))}
+.rdgt-ndTitle{margin:0;font-size:16px;line-height:24px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rdgt-ndMeta,.rdgt-ndJump,.rdgt-ndRole,.rdgt-ndStage{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rdgt-ndMeta{margin:0;flex:1;color:var(--rdgt-muted)}
+.rdgt-ndSession{max-width:64%;gap:6px}
+.rdgt-ndLabel{color:var(--rdgt-muted);flex:none}
+.rdgt-ndDim{margin:0;font-size:12px;color:var(--rdgt-muted)}
+.rdgt-ndJump{background:none;border:0;cursor:pointer;color:var(--rdgt-accent);font:inherit;padding:0;text-align:left}
+.rdgt-ndJump:hover{text-decoration:underline}
+.rdgt-ndVerdict{position:sticky;top:0;z-index:1;display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;background:var(--rdgt-surface);padding:10px 0;font-size:12px;color:var(--rdgt-sub)}
+.rdgt-ndVerdict[data-tone=done]{--rdgt-verdict:var(--dsw-alias-state-success-primary,#248557)}
+.rdgt-ndVerdict[data-tone=failed]{--rdgt-verdict:var(--dsw-alias-state-error-primary,#c53b40)}
+.rdgt-ndVerdictLabel{font-weight:600;color:var(--rdgt-verdict,var(--rdgt-sub))}
+.rdgt-ndConfidence,.rdgt-ndTime{color:var(--rdgt-muted);font-size:11px}
+.rdgt-ndTime{margin-left:auto;font-variant-numeric:tabular-nums}
+.rdgt-ndSection{display:flex;flex-direction:column;gap:8px;padding:14px 0;min-width:0}
+.rdgt-ndSection:not(:first-child),.rdgt-ndSection+.rdgt-ndVerdict{border-top:1px solid var(--rdgt-line)}
+.rdgt-ndSectionTitle{margin:0;font-size:13px;line-height:20px;font-weight:600}
+.rdgt-ndSectionTitle span{font-weight:400;color:var(--rdgt-muted);margin-left:3px}
+.rdgt-ndTimeline{list-style:none;margin:0;padding:0 0 0 4px}
+.rdgt-ndRow{position:relative;display:flex;flex-direction:column;gap:4px;padding:0 0 14px 16px;border-left:1px solid var(--rdgt-line);min-width:0}
+.rdgt-ndRow:last-child{padding-bottom:0;border-color:transparent}
+.rdgt-ndRowHead{display:flex;align-items:center;gap:2px 8px;flex-wrap:wrap;font-size:12px;color:var(--rdgt-sub)}
+.rdgt-ndDot,.rdgt-ndSquare{position:absolute;left:-4px;top:6px;width:7px;height:7px;box-shadow:0 0 0 3px var(--rdgt-surface);background:var(--rdgt-status,var(--rdgt-muted))}
+.rdgt-ndDot{border-radius:50%}
+.rdgt-ndReport[data-verdict=done]{--rdgt-status:var(--dsw-alias-state-success-primary,#248557)}
+.rdgt-ndReport[data-verdict=failed]{--rdgt-status:var(--dsw-alias-state-error-primary,#c53b40)}
+.rdgt-ndReport[data-verdict=inconclusive]{--rdgt-status:var(--dsw-alias-state-warning-primary,#e0a23a)}
+.rdgt-ndVerdictTag,.rdgt-ndBadge{font-size:11px;line-height:18px;padding:0 5px;border-radius:4px;background:var(--rdgt-hover)}
+.rdgt-ndBadge{background:var(--dsw-alias-state-warn-tertiary,#fef5e7);color:var(--dsw-alias-state-warn-label,#8a5a00)}
+.rdgt-ndAuditAction{font-weight:600}
+.rdgt-ndSummary,.rdgt-ndPre,.rdgt-ndNext,.rdgt-ndNote{margin:0;white-space:pre-wrap;line-height:1.65}
+.rdgt-ndMoreHead{cursor:pointer;font-size:12px;color:var(--rdgt-accent)}
+.rdgt-ndPre,.rdgt-ndNext{font-size:12px;color:var(--rdgt-sub)}
+.rdgt-ndNote{padding-left:12px;border-left:2px solid var(--rdgt-line)}
+.rdgt-ndChips{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.rdgt-ndDoc{box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:none;border:0;color:var(--rdgt-accent);cursor:pointer;font:inherit;font-size:12px;padding:1px 0;text-align:left}
+.rdgt-ndDoc:enabled:hover{text-decoration:underline}
+.rdgt-ndDoc[data-missing='1']{color:var(--rdgt-muted);cursor:default}
+.rdgt-ndFooter{display:flex;align-items:center;gap:10px;padding:8px 18px;border-top:1px solid var(--rdgt-line);font-size:11px;line-height:16px;color:var(--rdgt-muted)}
+.rdgt-ndFooter span:last-child{margin-left:auto}
+@container rdgt-detail (max-width:350px){
+  .rdgt-ndIdentity,.rdgt-ndBody,.rdgt-ndFooter{padding-inline:11px}
+  .rdgt-ndSession{max-width:57%}
+  .rdgt-ndLabel,.rdgt-ndFooter span:nth-child(2){display:none}
+}
+@container rdgt-detail (max-height:320px){
+  .rdgt-ndIdentity{gap:2px;padding-block:5px}
+  .rdgt-ndContext{overflow:hidden;max-height:20px}
+  .rdgt-ndSession .rdgt-ndDim{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .rdgt-ndTitle{-webkit-line-clamp:1;font-size:14px;line-height:20px}
+  .rdgt-ndFooter{padding-block:3px}
+  .rdgt-ndVerdict{position:static}
+}
 `

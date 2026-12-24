@@ -1,6 +1,6 @@
 {
   "name": "coderdd",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "RDD (Requirement-Driven Development) AI workflow installer — install skills into .rdd/ as single source of truth and link AI client directories to it",
   "keywords": [
     "rdd",
