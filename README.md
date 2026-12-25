@@ -14,7 +14,7 @@ codeRDD 让多个 AI 会话围绕同一份需求协作。你和 PM 确认**要�
 
 ### DSH 桌面端需求分组
 
-将桌面配置中的 Goal Tree 更新到 [0.14.1](https://github.com/YaphetHayate/codeRDD/releases/download/v1.1.2/dsh-rdd-goal-tree.tgz) 后重启 DSH。展开左侧栏，在设置上方打开「需求分组」，即可搜索角色、折叠需求或点击标题跳转。同一工作区至少有一对有效、未归档的 codeRDD 父子会话时才显示入口。原会话列表保持不变。详见[分组说明](./dsh/rdd-goal-tree/README.md#桌面端需求分组)。
+将桌面配置中的 Goal Tree 更新到 [0.14.2](https://github.com/YaphetHayate/codeRDD/releases/download/v1.1.3/dsh-rdd-goal-tree.tgz) 后重启 DSH。展开左侧栏，直接点击父会话标题前的小三角即可收起或展开子会话。详见[分组说明](./dsh/rdd-goal-tree/README.md#桌面端需求分组)。
 
 ### DSH 完整安装
 

@@ -74,9 +74,6 @@ export {
 // ── locale ────────────────────────────────────────────────────────────────────
 
 const zh = {
-  'groups.title': '需求分组',
-  'groups.search': '搜索需求、角色或会话',
-  'groups.empty': '没有匹配的需求组',
   'title': '目标树',
   'state.running': '运行中',
   'state.other': '已结案',
@@ -232,9 +229,6 @@ const zh = {
 } as const
 
 const en = {
-  'groups.title': 'Requirement groups',
-  'groups.search': 'Search requirements, roles or sessions',
-  'groups.empty': 'No matching groups',
   'title': 'Goal tree',
   'state.running': 'running',
   'state.other': 'concluded',
@@ -3045,11 +3039,11 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
   }, (props: GoalTreeDockProps) => <GoalTreeDock {...props} openDoc={openDoc} openNode={openNode} />))
 
-  // Desktop preload marks the platform. Keep the custom Web workspace's
-  // existing inline groups and the stock session list untouched.
+  // The footer provides a stable mount while the desktop list changes pages.
+  // No visible footer UI. Web owns its native inline groups.
   if (typeof document !== 'undefined' && document.documentElement?.dataset?.platform) {
     ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-      name: 'sidebar.footer.action', id: 'rdd-session-groups', order: 5, locale: NS,
+      name: 'sidebar.footer.action', id: 'rdd-session-groups', order: 5,
     }, (props: GroupProps) => props.wide && typeof props.useWorkspaces === 'function'
       ? <SessionGroups {...props} openSession={id => ctx.uiWorkspace.openSession(id)} />
       : null)), 'rdd-goal-tree: desktop session groups')
