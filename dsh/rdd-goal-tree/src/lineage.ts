@@ -4,14 +4,11 @@
  *
  * The 0.1.x build carried a `parentSessionId` on `session.create`, and its
  * sidebar nested a requirement's roles into one collapsible group. The 0.2.x
- * create request lost that field, but the host still stores
- * `header.parentSession` and the sidebar still nests by it
- * (`nestByParent` reads `parentId ?? parentSessionId`), so the plugin's
- * creation path now writes the requirement root into that header directly and
- * the nesting, chevron, indent, collapse memory and ordering-independence are
- * all the host's own (see `createLineageSession` in ./rdd-api.ts). This store
- * then serves the two effects that remain plugin-owned:
+ * create request lost that field. createLineageSession writes the requirement
+ * root into header.parentSession for hosts with inline nesting (nestByParent).
+ * Stock desktop 0.3.0-rc.5 renders a flat list, so the plugin also uses this store:
  *
+ *  - the desktop navigator groups sessions by their direct requirement link;
  *  - the sidebar's hover card shows the requirement tag the rows share;
  *  - the requirement root the header carries is read back from this store, so
  *    the tag and the group head always name the same session.

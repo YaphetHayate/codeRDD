@@ -128,7 +128,7 @@ function nodeOf(chips: readonly RddBadge[]): { text: string; color: string } | u
 }
 
 /** Selector share: the row's chips, preset, and requirement root. */
-function rowFacts(
+export function rowFacts(
   state: ReturnType<typeof getSidebarSnapshot>,
   sessionId: string,
   preset: string | undefined,

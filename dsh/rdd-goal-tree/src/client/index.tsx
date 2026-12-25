@@ -51,6 +51,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { pickGoalTreeView } from './view-picker.js'
 import { roleLabelOf } from './role-label.js'
 import { SessionBadgeHover, SessionBadgeMark, SessionNodeMark } from './session-badges.js'
+import { SessionGroups, GROUPS_CSS, type GroupProps } from './session-groups.js'
 import { UxDesigns, designGroups, DesignMenu, DESIGN_CSS } from './designs.js'
 import { DETAIL_CSS, NODE_DETAIL_KIND, nodeDetailAddress, nodeDetailRect, registerNodeDetailTab } from './node-detail.js'
 
@@ -73,6 +74,9 @@ export {
 // ── locale ────────────────────────────────────────────────────────────────────
 
 const zh = {
+  'groups.title': '需求分组',
+  'groups.search': '搜索需求、角色或会话',
+  'groups.empty': '没有匹配的需求组',
   'title': '目标树',
   'state.running': '运行中',
   'state.other': '已结案',
@@ -228,6 +232,9 @@ const zh = {
 } as const
 
 const en = {
+  'groups.title': 'Requirement groups',
+  'groups.search': 'Search requirements, roles or sessions',
+  'groups.empty': 'No matching groups',
   'title': 'Goal tree',
   'state.running': 'running',
   'state.other': 'concluded',
@@ -1001,7 +1008,7 @@ function ensureCss(): void {
     const tag = document.createElement('style')
     tag.dataset.plugin = '@coderrdd/dsh-rdd-goal-tree'
     tag.dataset.pluginCss = tagId
-    tag.textContent = CSS + DETAIL_CSS + DESIGN_CSS
+    tag.textContent = CSS + DETAIL_CSS + DESIGN_CSS + GROUPS_CSS
     document.head.appendChild(tag)
   }
 }
@@ -3037,6 +3044,16 @@ export function apply(ctx: ClientContext): void {
     order: 30,
     locale: NS,
   }, (props: GoalTreeDockProps) => <GoalTreeDock {...props} openDoc={openDoc} openNode={openNode} />))
+
+  // Desktop preload marks the platform. Keep the custom Web workspace's
+  // existing inline groups and the stock session list untouched.
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.platform) {
+    ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+      name: 'sidebar.footer.action', id: 'rdd-session-groups', order: 5, locale: NS,
+    }, (props: GroupProps) => props.wide && typeof props.useWorkspaces === 'function'
+      ? <SessionGroups {...props} openSession={id => ctx.uiWorkspace.openSession(id)} />
+      : null)), 'rdd-goal-tree: desktop session groups')
+  }
 
   // Role badges: the compact mark in the row's leading cell plus the full chip
   // list in its hover card. Both read the host badge store through one shared

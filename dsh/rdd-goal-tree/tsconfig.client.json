@@ -17,6 +17,7 @@
       "@deepseek-ai/dsh-client-ui-renderer/client": ["../../../dsh/deepseek-harness-master/packages/client/ui-renderer/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-session/client": ["../../../dsh/deepseek-harness-master/packages/client/ui-session/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-workspace/client": ["../../../dsh/deepseek-harness-master/packages/client/ui-workspace/lib/types/client/index.d.ts"],
+      "@deepseek-ai/dsh-client-ui-sidebar/client": ["../../../dsh/deepseek-harness-master/packages/client/ui-sidebar/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-ui-sidebar-right/client": ["../../../dsh/deepseek-harness-master/packages/client/ui-sidebar-right/lib/types/client/index.d.ts"],
       "@deepseek-ai/dsh-client-locale/client": ["../../../dsh/deepseek-harness-master/packages/client/locale/lib/types/client/index.d.ts"]
     }

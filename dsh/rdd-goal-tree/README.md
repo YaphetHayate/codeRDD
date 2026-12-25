@@ -1,5 +1,15 @@
 # @coderrdd/dsh-rdd-goal-tree
 
+## 桌面端需求分组
+
+Goal Tree 0.14.1 起，插件在 DSH 桌面端的展开侧栏底部提供「需求分组」。点击箭头展开或折叠，点击组头或成员标题跳转。组头置顶优先，其余需求按最近活动排列。搜索会临时展开匹配组，清空搜索后恢复原来的折叠状态。折叠偏好保存在本机。
+
+分组使用 `/rdd-lineage/list` 中的直接归属和 DSH 的完整会话列表，独立于宿主分页。新派遣的关系在下次刷新时可见（前台每 15 秒刷新）。跨工作区、空白、已归档、侧会话和子代理会话不参与分组。缺少可用组头的会话仍可通过宿主列表查找。没有有效组时隐藏入口。
+
+DSH 桌面版 0.3.0-rc.5 保留原列表及其搜索、拖动和归档操作。Web 端的行内折叠由支持该能力的 DSH 宿主提供。
+
+## 目标树
+
 独立的 **DSH Profile Bundle**：把 rdd-engine 的 goal-tree 运行状态做成输入框上方的**只读状态条**（`conversation.input.dock` 插槽，order 30，排在 todo/goal/queue 之后）。双半边：
 
 - **宿主半边**（exports `.`，经 `cordis.patch.yml` 插入插件行）：`inject ['webServer']`，注册 `GET /rdd-goal-tree/runs?cwd=<会话工作区>` 与 `GET /rdd-goal-tree/node?cwd=&run=&node=`（单节点详情，v0.12.0）；按 dsh 的项目根规则（向上找 `.git`）定位仓库，纯文件读取聚合 `.rdd/goal-trees/<run-id>/{manifest.json, state/tree.json, state/round-log.jsonl}`。

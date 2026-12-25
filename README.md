@@ -12,6 +12,10 @@ codeRDD 让多个 AI 会话围绕同一份需求协作。你和 PM 确认**要�
 | 在 OpenCode、Claude Code、ZCode、Codex 或 Warp 中给某个代码仓库添加角色技能 | [项目级安装](#项目级安装) | 在目标项目中调用 **RDD-PM** 技能 |
 | 让有本机终端权限的 AI 助手完成 DSH 安装 | 将 [安装手册](./docs/dsh-install-llm.md) 和完整 ZIP 交给助手 | 请助手检查安装结果，再重启 DSH |
 
+### DSH 桌面端需求分组
+
+将桌面配置中的 Goal Tree 更新到 [0.14.1](https://github.com/YaphetHayate/codeRDD/releases/download/v1.1.2/dsh-rdd-goal-tree.tgz) 后重启 DSH。展开左侧栏，在设置上方打开「需求分组」，即可搜索角色、折叠需求或点击标题跳转。同一工作区至少有一对有效、未归档的 codeRDD 父子会话时才显示入口。原会话列表保持不变。详见[分组说明](./dsh/rdd-goal-tree/README.md#桌面端需求分组)。
+
 ### DSH 完整安装
 
 需要 Windows 10/11、PowerShell 5.1+、`tar.exe`、Node.js 22.19+、pnpm 和 DSH CLI。插件要求 DSH 0.2.3-alpha.2 或更高版本。命令行和 Web 应使用同一个 `DSH_HOME`。
