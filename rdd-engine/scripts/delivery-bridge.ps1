@@ -180,7 +180,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "tick", "add-design", "recover", "resume", "conclude", "lease", "register-session", "decisions", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget", "signoff")]
+    [ValidateSet("promulgate", "dispatch", "claim", "reclaim", "rollback", "settle", "status", "tick", "add-design", "recover", "resume", "conclude", "lease", "register-session", "decisions", "decide", "escalate", "replan", "conflict", "derive", "design-review", "budget", "signoff", "ux-merge")]
     [string]$Command = "status",
 
     [string]$RunId,
@@ -348,6 +348,11 @@ param(
     [string]$Archive,             # decide -Kind checkpoint: archive directory
                                    # (relative resolves against repo root) — the
                                    # unified decision ledger is archive-scoped
+    [string]$Workspace,
+    [string]$Branch,
+    [string]$Page,
+    [string]$ViewState,
+    [string]$DraftId,
 
     # register-session (planner-session-roster): off-tree direct-handoff
     # registration into the run's sessions.json roster — the planner records
@@ -416,7 +421,7 @@ param(
     # derive (planner-midrun-derive) 复用同一参数承载 propose|confirm|withdraw,
     # design-review (auditor-subagent-review) 复用同一参数承载 submit|status
     # (各命令各自守卫自己的动作集,互不感知)
-    [ValidateSet("open", "resolve", "propose", "confirm", "withdraw", "submit", "status", "prepare", "sign")]
+    [ValidateSet("open", "resolve", "propose", "confirm", "withdraw", "submit", "refresh", "status", "prepare", "sign", "init", "check", "commit", "preview", "replica", "rebase", "draft", "adopt")]
     [string]$Action,              # conflict / derive / design-review / signoff action
     [string]$Nonce,               # signoff sign: the 8-hex short code prepare printed
                                    # (must match the CURRENT content digest — a stale
@@ -466,6 +471,10 @@ delivery-bridge.cmd — 交付桥接 CLI（大需求：PM 归档任务集的整�
   resume       接管后读取未决事项
   recover      -NodeId <n> -Reason <原因> [-PreviewVersion <版本> [-Stopped]]
   add-design   -NodeId <n> -ClaimId <本次认领> -DesignPath <归档相对路径>
+  ux-merge     -Action init|open|replica|draft|preview|adopt|submit|refresh|withdraw|rebase|check|prepare|sign|commit|status -Workspace <id>
+               init -Archive <归档> [-AutoMode] · open -TaskId <n> -Branch <id> -Page <page> [-ViewState <state>]
+               draft|preview|adopt -TaskId <n> -Branch <id> -DraftId <prototype|prototype-a|prototype-b|direction-a>
+               （final.html 需求/项目冲突检查；默认用户签字，commit 成功后才允许 UX 交接）
   signoff      -Action prepare|sign|status [-UserVerdict <用户原话> -Nonce <8位短码>]
                （结案签字硬门：conclude 不可由规划者独自触发——prepare 取摘要+短码呈用户，
                  用户给原话后 sign 落签；签字绑定验收报告/任务/阶段/节点内容，变了即失效）
@@ -537,6 +546,8 @@ if (Test-Path -LiteralPath $signoffLibPath -PathType Leaf) {
     . $signoffLibPath
     $script:SignoffLibLoaded = $true
 }
+$uxMergeLibPath = Join-Path $PSScriptRoot "lib\ux-merge.ps1"
+if (Test-Path -LiteralPath $uxMergeLibPath -PathType Leaf) { . $uxMergeLibPath }
 
 # Stage model: a task's lifecycle crosses roles; each (task, stage) is one tree node.
 # Chain parent: cto -> dev -> qa are parent/child; ux grafts as its own chain head
@@ -1952,6 +1963,10 @@ function Test-PushCandidate {
     # the same gate as NODE_BLOCKED_BY_GATE).
     $map = Get-NodeTaskStage $Bridge $NodeId
     if ($null -ne $map) {
+        if ($map.stage -eq 'UX') {
+            $waiting = @(Get-UxDesignWait $Bridge.archive ([int]$map.task_id))
+            if ($waiting.Count) { return @{ node=$NodeId; reason='blocked_by_ux_dependency'; blocked_by=$waiting } }
+        }
         $gateBlockers = Get-PlanGateBlockers $Bridge ([int]$map.task_id)
         if ($gateBlockers.Count -gt 0) {
             return @{ node = $NodeId; reason = "blocked_by_stage_gate"; blocked_by = @($gateBlockers) }
@@ -6588,6 +6603,7 @@ function Invoke-Dispatch {
     }
     # 三道门守卫（guard 函数见本节顶部；门序保持：阶段闸门 -> 冲突门 -> 任务目标锚定）
     Assert-DispatchStageGate $bridge $mapping
+    Assert-UxDesignReady $bridge.archive $mapping.task_id $mapping.stage
     Assert-DispatchConflictGate -RunIdText $RunId -NodeId $NodeId -Bridge $bridge -RunDir $runDir -TreeData $treeData
 
     # 任务目标锚定（dispatch-task-goal-anchoring）：brief/摘要均自 PERSISTED
@@ -6929,6 +6945,8 @@ function New-ClaimResult {
         if ($Bridge.acceptance_retry.source -eq $NodeIdText) { $data['rework']=$Bridge.acceptance_retry }
     }
     else {
+        if ($Stage -eq 'UX') { $data.allowed_actions += @('ux-merge') }
+        if ($Writes.flow.task.ux) { $data['ux'] = $Writes.flow.task.ux }
         $context = Get-ReworkContext $Bridge $Target.task_id
         if ($context) { $data['rework']=$context }
         $data['decisions'] = @(Get-RddTaskDecisions $Bridge.archive $Bridge.tasks["$($Target.task_id)"].requirement)
@@ -6955,6 +6973,7 @@ function Invoke-BridgeClaim {
     if (-not $target.tree_level) {
         Assert-PlanGateOpen $bridge ([int]$target.task_id)
         Assert-DesignReviewGateOpen $bridge ([int]$target.task_id) ([string]$target.stage)
+        Assert-UxDesignReady $bridge.archive $target.task_id $target.stage
     }
     $ts = Test-ClaimTreeState $bridge $NodeId $runDir
     $flowForce = $false
@@ -8043,7 +8062,7 @@ function Test-RoleUxDeliverableGate {
     param($GatePayload)
     $ctx = Get-UxGateBridgeContext -GatePayload $GatePayload
     if ($null -eq $ctx) { return @() }
-    $problems = @()
+    $problems = @(Test-UxFinalMergeReceipt $ctx.bridge.archive $ctx.task.id)
     $attach = Test-UxGateAttachmentSections -Bridge $ctx.bridge -Task $ctx.task
     $problems += @($attach.problems)
     if ($attach.count -eq 0) { return $problems }
@@ -13020,13 +13039,18 @@ $script:topicDecision = $Command -eq 'decide' -and $Kind -eq 'checkpoint' -and (
 $script:archiveDecision = $Command -eq 'decide' -and $Kind -in @('checkpoint','layout_trigger','layout_decision') -and !($script:topicDecision -and $RunId)
 $script:decisionOptions = $null
 if ($PSBoundParameters.ContainsKey('File') -and $Command -ne 'rollback') { Import-DecisionBody $File $PSBoundParameters }
-if ($PSBoundParameters.ContainsKey('TaskId') -and $Command -ne 'rollback') { Write-ErrorResult 'REWORK_TARGET_INVALID' '-TaskId requires acceptance rollback.' 1 }
+if ($PSBoundParameters.ContainsKey('TaskId') -and $Command -notin @('rollback','ux-merge')) { Write-ErrorResult 'REWORK_TARGET_INVALID' '-TaskId requires acceptance rollback or ux-merge.' 1 }
+if ($Command -ne 'ux-merge' -and $Action -in @('init','check','commit','refresh','preview','replica','rebase','draft','adopt')) { Write-ErrorResult 'INVALID_ACTION' 'Action requires ux-merge.' 1 }
 if ($script:archiveDecision) { $Archive = Resolve-DecisionArchive $Archive }
 if ($RunId -match '[\\/]|^\.\.?$' -or ($NodeId -and $NodeId -notmatch '^n[0-9]+$')) { Write-ErrorResult 'INVALID_TARGET' 'Invalid run or node identifier.' 1 }
 if ($script:topicDecision -or $Command -eq 'decisions') { Initialize-RddDecisionTarget }
 try {
 if ($Command -notin @('status','decisions') -and !($Command -eq 'lease' -and !$Acquire -and !$Release)) {
     $lockId = $RunId
+    if ($Command -eq 'ux-merge') {
+        if ([string]::IsNullOrWhiteSpace($Workspace)) { Write-ErrorResult 'UX_WORKSPACE_REQUIRED' '-Workspace is required for ux-merge.' 1 }
+        $lockId = 'ux-project-publish'
+    }
     if ($script:archiveDecision) { $lockId = 'deliver-' + (Split-Path $Archive -Leaf) }
     if ($Command -eq 'promulgate' -and $TaskJson) {
         $archiveDir = Split-Path $TaskJson -Parent
@@ -13044,7 +13068,7 @@ if ($Command -notin @('status','decisions') -and !($Command -eq 'lease' -and !$A
         if ($Kind -eq 'checkpoint' -and (Find-ActiveBridgeRunForArchive $Archive $repoRoot)) {
             Write-ErrorResult 'PLANNER_REQUIRED' 'A TREE owns this archive. Its Planner records shared decisions with -RunId, -RequirementId and -Topic.' 1
         }
-    } else {
+    } elseif ($Command -ne 'ux-merge') {
         $actor = if ($Command -in @('claim','add-design','escalate') -or ($Command -eq 'decide' -and $Kind -eq 'auto')) { 'worker' } else { 'planner' }
         Assert-RddActor $repoRoot $lockId $actor $NodeId
         if ($script:topicDecision -and $NodeId) { Write-ErrorResult 'DECISION_TARGET' 'Use the Planner run and requirement only.' 1 }
@@ -13082,8 +13106,10 @@ switch ($Command) {
     "derive"           { $result = Invoke-BridgeDerive }
     "design-review"    { $result = Invoke-BridgeDesignReview }
     "budget"           { $result = Invoke-BridgeBudget }
+    "ux-merge"         { $result = Invoke-UxMerge }
 }
 
 } finally { Exit-RddOperation }
 ConvertTo-PortableJson $result -Depth 14
+if ($Command -eq 'ux-merge' -and !$result.success) { exit 1 }
 exit 0

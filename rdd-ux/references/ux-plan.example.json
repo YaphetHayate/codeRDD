@@ -1,0 +1,183 @@
+{
+  "workspace": "intake",
+  "entry": "directory/default",
+  "modules": [
+    {
+      "id": "directory/default",
+      "task": 1,
+      "dependsOn": [],
+      "scope": "动作目录和接入按钮",
+      "excludes": "向导及表单",
+      "acceptance": "点击接入打开向导",
+      "replica": {
+        "source": "new",
+        "visualScope": "full-page",
+        "editable": [
+          "whole"
+        ],
+        "reuse": [],
+        "states": [
+          "entry"
+        ],
+        "interactions": []
+      }
+    },
+    {
+      "id": "wizard/default",
+      "task": 2,
+      "dependsOn": [],
+      "scope": "向导、参数、绑定入口和返回状态",
+      "excludes": "绑定弹窗内部",
+      "acceptance": "回到当前步时保留参数",
+      "replica": {
+        "source": "new",
+        "visualScope": "full-page",
+        "editable": [
+          "whole"
+        ],
+        "reuse": [],
+        "states": [
+          "parameter"
+        ],
+        "interactions": [
+          "enter"
+        ]
+      }
+    },
+    {
+      "id": "shared/binding",
+      "task": 3,
+      "dependsOn": [
+        "wizard/default"
+      ],
+      "scope": "绑定弹窗及提交结果",
+      "excludes": "向导步骤和参数持久化",
+      "acceptance": "关闭弹窗后恢复原步骤",
+      "replica": {
+        "source": "new",
+        "visualScope": "full-page",
+        "editable": [
+          "whole"
+        ],
+        "reuse": [
+          "wizard/default"
+        ],
+        "states": [
+          "opened",
+          "closed",
+          "retained"
+        ],
+        "interactions": [
+          "fill",
+          "show",
+          "close"
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "id": "intake",
+      "kind": "route",
+      "from": "directory/default",
+      "to": "wizard/default",
+      "payload": "无参数",
+      "state": "当前步骤",
+      "stateOwner": 2,
+      "integrationOwner": 1,
+      "result": "进入接入向导"
+    },
+    {
+      "id": "binding-slot",
+      "kind": "mount",
+      "from": "wizard/default",
+      "to": "shared/binding",
+      "payload": "当前操作",
+      "state": "操作参数",
+      "stateOwner": 2,
+      "integrationOwner": 2,
+      "result": "页内提供绑定能力"
+    },
+    {
+      "id": "bind",
+      "kind": "event",
+      "from": "wizard/default",
+      "to": "shared/binding",
+      "payload": "data-action 操作编号",
+      "state": "弹窗开关",
+      "stateOwner": 3,
+      "integrationOwner": 2,
+      "result": "弹窗关闭后操作参数保持不变"
+    }
+  ],
+  "tests": [
+    {
+      "id": "catalog",
+      "module": "directory/default",
+      "scenario": "展示接入入口",
+      "steps": [
+        {
+          "visible": "#start",
+          "state": "entry"
+        }
+      ],
+      "expect": "#start"
+    },
+    {
+      "id": "open",
+      "module": "wizard/default",
+      "scenario": "从目录进入向导",
+      "steps": [
+        {
+          "click": "#start",
+          "link": "intake",
+          "interaction": "enter"
+        },
+        {
+          "visible": "#parameter",
+          "state": "parameter"
+        }
+      ],
+      "expect": "#parameter"
+    },
+    {
+      "id": "return",
+      "module": "shared/binding",
+      "scenario": "输入参数后打开绑定弹窗并返回",
+      "steps": [
+        {
+          "click": "#start",
+          "link": "intake"
+        },
+        {
+          "fill": "#parameter",
+          "value": "demo",
+          "interaction": "fill"
+        },
+        {
+          "click": "#bind",
+          "link": "bind",
+          "interaction": "show"
+        },
+        {
+          "visible": "dialog[open]",
+          "state": "opened"
+        },
+        {
+          "click": "#close",
+          "interaction": "close"
+        },
+        {
+          "hidden": "dialog",
+          "state": "closed"
+        },
+        {
+          "visible": "#parameter",
+          "equals": "demo",
+          "state": "retained"
+        }
+      ],
+      "expect": "#bind"
+    }
+  ]
+}

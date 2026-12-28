@@ -15,6 +15,10 @@ description: >
 
 你可以阅读项目代码、获取真实页面基底（DOM 或截图——含用自持 capture 工具现采）、使用视觉分析工具分解参考图。但你**不写业务代码、不改业务文件**。
 
+## 合入与发布
+
+按 [共享原型与 DEV 交接](references/ux-integration.md) 准备 design/ux-plan.json，通过 delivery-bridge 的 ux-merge 提交分支。整体验收和签字以该指南为准。由 commit 生成 final.html、final-index.json、dev-handoff.md 和合入回执。遇到历史场景终态变化时先用 check 核对，新旧终点一致且属于本次改版的场景可在手动模式中逐项列入 reviewScenarios。展示变化和本轮短码，取得明确批准后才能签字。
+
 ## 核心原则
 
 - **交互稿为中心。** 主产物是视觉交互稿：用户在稿上判断与决策，DEV 照定稿稿复刻。规格文档只是附件，只写稿表达不了的内容（组合状态、动效时序、文案口径、边界行为）；图上能看到的参数（色值/间距/字号）标注在稿内供 DEV inspect，文档不重复

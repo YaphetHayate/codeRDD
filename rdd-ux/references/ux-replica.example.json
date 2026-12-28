@@ -1,0 +1,36 @@
+{
+  "workspace": "action-detail",
+  "entry": "actions/default",
+  "modules": [{
+    "id": "actions/default",
+    "task": 1,
+    "dependsOn": [],
+    "scope": "动作详情入口与展开区",
+    "excludes": "导航、筛选和列表其他列",
+    "acceptance": "打开并关闭详情后仍在原列表",
+    "replica": {
+      "source": "runtime",
+      "route": "/actions",
+      "ready": "#action-detail",
+      "visualScope": "full-page",
+      "editable": ["action-detail"],
+      "reuse": [],
+      "states": ["default", "detail-open", "returned"],
+      "interactions": ["open-detail", "close-detail"]
+    }
+  }],
+  "links": [],
+  "tests": [{
+    "id": "detail-cycle",
+    "module": "actions/default",
+    "scenario": "从列表进入详情，再关闭回到列表",
+    "steps": [
+      {"visible": "#open", "state": "default"},
+      {"click": "#open", "interaction": "open-detail"},
+      {"visible": "#detail", "state": "detail-open"},
+      {"click": "#close", "interaction": "close-detail"},
+      {"hidden": "#detail", "state": "returned"}
+    ],
+    "expect": "#open"
+  }]
+}

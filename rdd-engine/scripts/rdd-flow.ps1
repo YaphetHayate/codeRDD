@@ -99,6 +99,7 @@ function Resolve-RepoRoot {
 }
 $repoRoot = Resolve-RepoRoot
 . "$PSScriptRoot/lib/execution.ps1"
+. "$PSScriptRoot/lib/ux-merge.ps1"
 
 # --- single-point session-reuse shared library (single-point-session-reuse) ---
 # lib/session-reuse.ps1: anchor sidecar CRUD / liveness probe mirror / reentry
@@ -645,6 +646,14 @@ function Convert-TaskToCleanEntry {
         currentWorker = @(Convert-CurrentWorkerToArray $Task.currentWorker)
         remark        = $Task.remark
         lifecycle     = $Task.lifecycle
+        ux_generation = if ($null -ne $Task.ux_generation) { [int]$Task.ux_generation } else { 0 }
+    }
+}
+
+function Bump-UxGeneration {
+    param($Task, $OldOwners, $NewOwners)
+    if (@($NewOwners) -contains 'UX' -and (@($OldOwners) -notcontains 'UX' -or $Command -in @('reject','reopen') -or $Task.lifecycle -eq 'completed')) {
+        $Task.ux_generation = 1 + $(if ($null -ne $Task.ux_generation) { [int]$Task.ux_generation } else { 0 })
     }
 }
 
@@ -1022,6 +1031,8 @@ function Resolve-TaskEntry {
     $worker = @(Convert-CurrentWorkerToArray $Task.currentWorker)
 
     $entry = Build-TaskEntryBase -Task $Task -Context $context -Title $title -Remark $remark -RequirementSummary $requirementSummary -Worker $worker
+    $uxContext = Get-UxTaskContext $ArchivePath ([int]$Task.id) $TargetRole
+    if ($uxContext) { $entry['ux'] = $uxContext }
 
     $entryWarnings = @()
     if ($null -ne $OverviewContext) {
@@ -1905,6 +1916,7 @@ function Convert-TaskDataToHashtable {
             currentWorker = @(Convert-CurrentWorkerToArray $t.currentWorker)
             remark        = if ($t.remark) { [string]$t.remark } else { "" }
             lifecycle     = if ($t.lifecycle) { [string]$t.lifecycle } else { "active" }
+            ux_generation = if ($null -ne $t.ux_generation) { [int]$t.ux_generation } else { 0 }
         }
     }
     return @{
@@ -2029,6 +2041,7 @@ function Invoke-Claim {
 
     $task = Find-TaskById -Tasks $data.tasks -Id $TaskId
     if ($null -eq $task) { Write-ErrorResult "TASK_NOT_FOUND" "TaskId $TaskId not found" 1 }
+    Assert-UxDesignReady $ArchivePath $TaskId $Role
 
     $lifecycle = if ($task.lifecycle) { $task.lifecycle } else { "active" }
     if ($lifecycle -ne "active") {
@@ -2158,6 +2171,7 @@ function ConvertTo-CleanInitTasks {
             currentWorker = @(Convert-CurrentWorkerToArray $t.currentWorker)
             remark        = if ($t.remark) { [string]$t.remark } else { "" }
             lifecycle     = if ($t.lifecycle) { [string]$t.lifecycle } else { "active" }
+            ux_generation = if ($null -ne $t.ux_generation) { [int]$t.ux_generation } else { 0 }
         }
         $nextId++
     }
@@ -2550,6 +2564,9 @@ function Invoke-SetRoute {
         Write-ErrorResult "HANDOFF_GATE_REJECTED" "Role handoff gate rejected this routing — nothing written. Problems: $($gateProblems -join '; '). Fix (DEV): run code-metrics.cmd -Command scan on the PowerShell change set (exit code 0 required), write the quality_scan credential JSON (full form: tool/base/files/thresholds/threshold_source/violation_count/exit_code; skip form: skip+reason when no PowerShell file changed), then retry with -QualityScanFile <path>. Protocol: rdd-dev/references/execution-rules.md" 1
     }
 
+    $oldOwners = @($task.currentOwners)
+    Assert-UxExit $ArchivePath $task $owners
+    Bump-UxGeneration $data.tasks[$taskIndex] $oldOwners $owners
     $data.tasks[$taskIndex].currentOwners = $owners
     $data.tasks[$taskIndex].phase = $newPhase
     if ($task.lifecycle -eq "completed") { $data.tasks[$taskIndex].lifecycle = "active" }
@@ -2796,6 +2813,9 @@ function Invoke-Reject {
     }
     if ($null -eq $task) { Write-ErrorResult "TASK_NOT_FOUND" "TaskId $TaskId not found" 1 }
 
+    $oldOwners = @($task.currentOwners)
+    Assert-UxExit $ArchivePath $task @($To)
+    Bump-UxGeneration $data.tasks[$taskIndex] $oldOwners @($To)
     $data.tasks[$taskIndex].currentOwners = @($To)
     # phase-model: owners are wholesale-rewritten here — re-derive phase from the
     # target (write-time rule) so the whitelist invariant survives the rejection
@@ -2992,6 +3012,7 @@ function Invoke-Complete {
     if ($taskIndex -lt 0) { Write-ErrorResult "TASK_NOT_FOUND" "TaskId $TaskId not found" 1 }
 
     # phase-model invariant: terminal lifecycle => phase=null (生死与推进正交).
+    Assert-UxExit $ArchivePath $data.tasks[$taskIndex] @()
     $data.tasks[$taskIndex].lifecycle = "completed"
     $data.tasks[$taskIndex].phase = $null
     Sync-TaskClaims -Tasks $data.tasks
@@ -3015,6 +3036,9 @@ function Invoke-Reopen {
     if ($taskIndex -lt 0) { Write-ErrorResult "TASK_NOT_FOUND" "TaskId $TaskId not found" 1 }
 
     $reopenOwners = Parse-OwnersString $To
+    $oldOwners = @($data.tasks[$taskIndex].currentOwners)
+    Assert-UxExit $ArchivePath $data.tasks[$taskIndex] $reopenOwners
+    Bump-UxGeneration $data.tasks[$taskIndex] $oldOwners $reopenOwners
     # phase-model: reopen re-initializes phase from the target owner set (write-time
     # rule — ["QA"] -> VERIFY); a spanning set degrades to null (legacy unconstrained)
     # rather than blocking the recovery path.
